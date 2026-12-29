@@ -39,7 +39,7 @@ def new_project_id() -> str:
 class WorldRepo(Protocol):
     async def create_project(self, name: str, owner_id: str | None = None) -> str: ...
     async def get_owner(self, project_id: str) -> str | None: ...
-    async def list_projects(self, owner_id: str) -> list[ProjectInfo]: ...
+    async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]: ...  # None: every project
     async def save_user(self, user_id: str, email: str | None, name: str | None) -> None: ...
     async def get_state(self, project_id: str) -> tuple[int, WorldState]: ...
     async def commit_patch(self, project_id: str, patch: WorldPatch) -> int: ...
@@ -82,8 +82,8 @@ class InMemoryWorldRepo:
         self._versions(project_id)
         return self._info[project_id][1]
 
-    async def list_projects(self, owner_id: str) -> list[ProjectInfo]:
-        mine = [info for info, owner in self._info.values() if owner == owner_id]
+    async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]:
+        mine = [info for info, owner in self._info.values() if owner_id is None or owner == owner_id]
         return sorted(mine, key=lambda p: p.created_at, reverse=True)
 
     async def save_user(self, user_id: str, email: str | None, name: str | None) -> None:

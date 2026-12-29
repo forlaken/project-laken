@@ -68,3 +68,5 @@ def test_without_client_id_runs_as_local_user():
         assert client.get("/auth/me").json() == {"id": "local", "email": None, "name": "Local user", "auth": False}
         pid = client.post("/projects", json={"name": "x"}).json()["project_id"]
         assert client.get(f"/projects/{pid}/brief").status_code == 200
+        older = client.portal.call(client.app.state.rt.repo.create_project, "from the CLI")
+        assert {p["id"] for p in client.get("/projects").json()} == {pid, older}

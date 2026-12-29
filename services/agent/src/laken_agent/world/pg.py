@@ -83,9 +83,11 @@ class PgWorldRepo:
             raise ProjectNotFound(project_id)
         return row.owner_id
 
-    async def list_projects(self, owner_id: str) -> list[ProjectInfo]:
+    async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]:
         p = self.t.projects
-        query = select(p.c.id, p.c.name, p.c.created_at).where(p.c.owner_id == owner_id).order_by(p.c.created_at.desc())
+        query = select(p.c.id, p.c.name, p.c.created_at).order_by(p.c.created_at.desc())
+        if owner_id is not None:
+            query = query.where(p.c.owner_id == owner_id)
         async with self.engine.connect() as conn:
             return [ProjectInfo(**r._mapping) for r in (await conn.execute(query)).all()]
 

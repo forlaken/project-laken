@@ -122,7 +122,7 @@ def create_app(
 
     @app.get("/projects")
     async def list_projects(request: Request, user: CurrentUser) -> list[ProjectInfo]:
-        return await rt(request).repo.list_projects(user.id)
+        return await rt(request).repo.list_projects(user.id if client_id else None)
 
     @app.post("/projects")
     async def create_project(body: CreateProject, request: Request, user: CurrentUser) -> dict:
