@@ -115,3 +115,11 @@ def test_last_human_text_is_plain_str():
     from laken_agent.graph.build import _last_human_text
 
     assert type(_last_human_text([HumanMessage("hello")])) is str
+
+
+async def test_commit_without_mode_from_older_checkpoint():
+    rt = runtime(ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [patch("cove", ZONE)]}))
+    pid = await built_project(rt)
+    graph_state = {"project_id": pid, "draft": patch("cove", ZONE), "messages": []}
+    result = await rt.runner.graph.nodes["commit"].ainvoke(graph_state)
+    assert result["outcome"]["status"] == "committed"

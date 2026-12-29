@@ -116,7 +116,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         }
 
     def after_load(state: AgentState) -> str:
-        return "plan" if state["mode"] == "plan" else "route"
+        return "plan" if state.get("mode") == "plan" else "route"
 
     async def plan(state: AgentState) -> dict:
         pid = state["project_id"]
@@ -138,7 +138,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         return {"messages": [AIMessage(turn.reply)], "brief": brief.model_dump(mode="json")}
 
     def after_plan(state: AgentState) -> str:
-        return "draft_patch" if state["mode"] == "build" else END
+        return "draft_patch" if state.get("mode") == "build" else END
 
     async def route(state: AgentState) -> dict:
         decision = await structured(deps.llm, RouteDecision).ainvoke(
@@ -164,7 +164,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def draft_patch(state: AgentState) -> dict:
         attempts = state.get("attempts", 0) + 1
         errors = state.get("errors", [])
-        if state["mode"] == "build":
+        if state.get("mode") == "build":
             brief = CreativeBrief.model_validate(state["brief"])
             system = SystemMessage(prompts.build_prompt(state["context"], brief, errors))
         else:
@@ -187,7 +187,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         except PatchError as e:
             return {"errors": e.errors}
         errors = []
-        if state["mode"] == "build":
+        if state.get("mode") == "build":
             if not any(e.type == "hero" for e in built.entities.values()):
                 errors.append("the first build needs a hero entity for the player character")
             if not built.quests:
@@ -223,7 +223,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         except PatchError as e:
             return {"outcome": {"status": "failed", "errors": e.errors}}
         built = {}
-        if state["mode"] == "build":
+        if state.get("mode") == "build":
             brief = CreativeBrief.model_validate(state["brief"]).model_copy(update={"status": "built"})
             await deps.repo.save_brief(pid, brief)
             built = {"brief": brief.model_dump(mode="json")}
@@ -240,7 +240,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def respond(state: AgentState) -> dict:
         outcome = state.get("outcome") or {"status": "failed", "errors": state.get("errors", [])}
         match outcome["status"]:
-            case "committed" if state["mode"] == "build":
+            case "committed" if state.get("mode") == "build":
                 text = (
                     f"Your world is ready! {outcome['summary']}\n\n"
                     "Explore it, then tell me what you'd like to change or add next."
@@ -249,7 +249,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 text = f"Done. {outcome['summary']} (saved as version {outcome['version']})"
             case "cancelled":
                 text = "Okay, I left the world unchanged."
-            case _ if state["mode"] == "build":
+            case _ if state.get("mode") == "build":
                 errors = "\n".join(f"- {e}" for e in outcome.get("errors", []))
                 text = f"I hit a snag building the world from the plan:\n{errors}\nSay 'build it' to retry, or adjust the plan."
             case _:
