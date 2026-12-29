@@ -39,3 +39,8 @@ async def test_a_mechanic_stays_flagged_when_it_is_not_feasible_or_never_passes(
     assert mechanics["glide"].kind == "board"
     mechanics, _ = await built(*[MechanicCode(feasible=True, code="while (true) {}")] * 3)
     assert mechanics["glide"].code is None
+
+
+async def test_a_malformed_draft_costs_an_attempt_not_the_job():
+    mechanics, _ = await built({"feasible": "maybe"}, MechanicCode(feasible=True, code=GLIDE))
+    assert mechanics["glide"].code == GLIDE

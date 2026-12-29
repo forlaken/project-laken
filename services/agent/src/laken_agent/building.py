@@ -47,7 +47,11 @@ async def _build(mechanic: ManifestMechanic, manifest: WorldManifest, llm: Any) 
         HumanMessage(f"Mechanic: {mechanic.name}\nWhat the game can't play yet: {mechanic.missing}"),
     ]
     for _ in range(MAX_ATTEMPTS):
-        attempt: MechanicCode = await structured(llm, MechanicCode).ainvoke(messages)
+        try:
+            attempt: MechanicCode = await structured(llm, MechanicCode).ainvoke(messages)
+        except Exception:  # a malformed reply costs an attempt, never the whole generation job
+            log.warning("invalid mechanic draft for %s", mechanic.id, exc_info=True)
+            continue
         if not attempt.feasible:
             return mechanic
         problems = await asyncio.to_thread(run_node, "trial.mjs", json.dumps({"code": attempt.code, "manifest": world}))
