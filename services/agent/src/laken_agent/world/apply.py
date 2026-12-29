@@ -10,6 +10,7 @@ from .schema import (
     RemoveDialogue,
     RemoveEntity,
     RemoveQuest,
+    RemoveZone,
     SetDialogue,
     UnlockRule,
     UpdateEntity,
@@ -61,6 +62,9 @@ def _apply_op(state: WorldState, op) -> None:
             _add(state.zones, op.zone, "zone")
         case UpdateZone():
             _update(state.zones, op.zone_id, op, "zone", "zone_id")
+        case RemoveZone():
+            _require(state.zones, op.zone_id, "zone")
+            del state.zones[op.zone_id]
         case AddEntity():
             _add(state.entities, op.entity, "entity")
         case UpdateEntity():
