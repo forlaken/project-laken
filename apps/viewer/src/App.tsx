@@ -9,10 +9,14 @@ import { ZoneScene } from "./World";
 import { WorldMap } from "./WorldMap";
 
 const KEYS = [
-  { name: "forward", keys: ["KeyW", "ArrowUp"] },
-  { name: "back", keys: ["KeyS", "ArrowDown"] },
-  { name: "left", keys: ["KeyA", "ArrowLeft"] },
-  { name: "right", keys: ["KeyD", "ArrowRight"] },
+  { name: "forward", keys: ["KeyW"] },
+  { name: "back", keys: ["KeyS"] },
+  { name: "left", keys: ["KeyA"] },
+  { name: "right", keys: ["KeyD"] },
+  { name: "lookUp", keys: ["ArrowUp"] },
+  { name: "lookDown", keys: ["ArrowDown"] },
+  { name: "lookLeft", keys: ["ArrowLeft"] },
+  { name: "lookRight", keys: ["ArrowRight"] },
   { name: "run", keys: ["ShiftLeft", "ShiftRight"] },
   { name: "jump", keys: ["Space"] },
 ];
@@ -106,7 +110,7 @@ export function App() {
             </option>
           ))}
         </select>
-        <div>Click to look around · WASD move · Shift run · Space jump · M map · Esc frees the mouse</div>
+        <div>Click or arrows to look around · WASD move · Shift run · Space jump · M map · Esc frees the mouse</div>
       </div>
     </KeyboardControls>
   );

@@ -14,6 +14,7 @@ const JUMP = 7;
 const GRAVITY = -20;
 const CAMERA_DISTANCE = 6;
 const MOUSE_SPEED = 0.003;
+const TURN_SPEED = 2; // radians per second when turning the camera with the arrow keys
 
 /** Where the player is and which way the camera looks (yaw 0 looks toward -Z); updated every frame. */
 export interface Pose {
@@ -45,12 +46,16 @@ export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; 
   }, [world]);
   useEffect(() => () => world.removeCharacterController(controller), [world, controller]);
 
+  /** Turns the camera: positive `yaw` turns left, positive `pitch` raises the camera to look down. */
+  const turn = (yaw: number, pitch: number) => {
+    const v = view.current;
+    v.yaw += yaw;
+    v.pitch = Math.min(1.2, Math.max(-0.2, v.pitch + pitch));
+  };
+
   useEffect(() => {
     const look = (e: MouseEvent) => {
-      if (!document.pointerLockElement) return;
-      const v = view.current;
-      v.yaw -= e.movementX * MOUSE_SPEED;
-      v.pitch = Math.min(1.2, Math.max(-0.2, v.pitch + e.movementY * MOUSE_SPEED));
+      if (document.pointerLockElement) turn(-e.movementX * MOUSE_SPEED, e.movementY * MOUSE_SPEED);
     };
     addEventListener("mousemove", look);
     return () => removeEventListener("mousemove", look);
@@ -63,6 +68,10 @@ export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; 
     const dt = Math.min(delta, 0.05);
     const v = view.current;
     const keys = getKeys();
+    turn(
+      (Number(keys.lookLeft) - Number(keys.lookRight)) * TURN_SPEED * dt,
+      (Number(keys.lookDown) - Number(keys.lookUp)) * TURN_SPEED * dt,
+    );
 
     // Move relative to the camera: forward is where the camera looks.
     const f = Number(keys.forward) - Number(keys.back);
