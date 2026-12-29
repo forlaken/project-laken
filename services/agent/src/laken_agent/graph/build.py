@@ -90,7 +90,7 @@ GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_trans
 
 def _plan_summary(brief: CreativeBrief) -> str:
     """The known parts of the plan, shown when the user asks to build before having seen a summary."""
-    known = "\n".join(line for line in brief.render().splitlines() if not line.endswith("(unknown)"))
+    known = "\n".join(line for line in brief.render().splitlines() if not line.endswith(": (unknown)"))
     return f"Here's the plan before I build it:\n{known}\n\nAnything to add or change, or shall I build it?"
 
 
