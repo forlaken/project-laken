@@ -9,7 +9,8 @@ Vec3 = Annotated[
     list[float], Field(min_length=3, max_length=3, description="[x, y, z]; y is resolved by terrain grounding")
 ]
 
-EntityType = Literal["hero", "npc", "creature", "prop", "item", "landmark"]
+# "area" is a named place inside a zone (a village, a resort); the manifest compiler spreads areas apart.
+EntityType = Literal["hero", "npc", "creature", "prop", "item", "landmark", "area"]
 Biome = Literal["forest", "meadow", "desert", "snow", "swamp", "coast", "mountain", "cave", "village"]
 RuleCategory = Literal["art_style", "lore", "gameplay"]
 
@@ -28,6 +29,8 @@ class Placement(BaseModel):
 
 
 class Zone(BaseModel):
+    """One continuous walkable map with its own terrain. Places within it are `area` entities."""
+
     id: Id
     name: str
     biome: Biome

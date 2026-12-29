@@ -2,9 +2,9 @@ import { useKeyboardControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CapsuleCollider, RigidBody, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef } from "react";
-import type * as THREE from "three";
-import type { Point, Terrain } from "./manifest";
-import { heightAt } from "./terrain";
+import * as THREE from "three";
+import type { Point } from "./manifest";
+import { heightAt, type Ground } from "./terrain";
 
 const HEIGHT = 1.8; // same as the hero placeholder
 const RADIUS = 0.35;
@@ -17,9 +17,10 @@ const MOUSE_SPEED = 0.003;
 
 /**
  * The hero: a capsule moved by Rapier's character controller (it slides along walls, climbs
- * slopes and steps), with a third-person camera that orbits it while the mouse is locked.
+ * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
+ * in front of any hill that would hide the player.
  */
-export function Player({ spawn, terrain }: { spawn: Point; terrain: Terrain }) {
+export function Player({ spawn, ground }: { spawn: Point; ground: Ground }) {
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
@@ -48,7 +49,7 @@ export function Player({ spawn, terrain }: { spawn: Point; terrain: Terrain }) {
     return () => removeEventListener("mousemove", look);
   }, []);
 
-  const start: Point = [spawn[0], heightAt(terrain, spawn[0], spawn[2]) + HEIGHT / 2 + 0.5, spawn[2]];
+  const start: Point = [spawn[0], heightAt(ground, spawn[0], spawn[2]) + HEIGHT / 2 + 0.5, spawn[2]];
 
   useFrame((_, delta) => {
     if (!body.current || !collider.current) return;
@@ -75,12 +76,19 @@ export function Player({ spawn, terrain }: { spawn: Point; terrain: Terrain }) {
     body.current.setNextKinematicTranslation(next);
     if (model.current && (x || z)) model.current.rotation.y = Math.atan2(x, z);
 
-    // Third-person camera behind the player, kept above the ground.
-    const reach = CAMERA_DISTANCE * Math.cos(v.pitch);
-    const cx = next.x + sin * reach, cz = next.z + cos * reach;
-    const cy = Math.max(next.y + 1 + CAMERA_DISTANCE * Math.sin(v.pitch), heightAt(terrain, cx, cz) + 0.5);
-    camera.position.set(cx, cy, cz);
-    camera.lookAt(next.x, next.y + 1, next.z);
+    // Third-person camera behind the player, pulled in where the ground would block the view.
+    const target = new THREE.Vector3(next.x, next.y + 1, next.z);
+    const back = new THREE.Vector3(sin * Math.cos(v.pitch), Math.sin(v.pitch), cos * Math.cos(v.pitch));
+    let reach = CAMERA_DISTANCE;
+    for (let d = 0.5; d <= CAMERA_DISTANCE; d += 0.5) {
+      const probe = target.clone().addScaledVector(back, d);
+      if (probe.y < heightAt(ground, probe.x, probe.z) + 0.3) {
+        reach = Math.max(d - 0.5, 0.5);
+        break;
+      }
+    }
+    camera.position.copy(target).addScaledVector(back, reach);
+    camera.lookAt(target);
   });
 
   return (

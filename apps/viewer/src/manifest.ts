@@ -22,12 +22,12 @@ export interface Zone {
 export interface Instance {
   id: string;
   zone_id: string;
-  type: "hero" | "npc" | "creature" | "prop" | "item" | "landmark";
+  type: "hero" | "npc" | "creature" | "prop" | "item" | "landmark" | "area"; // an area is a named place, not an object
   name: string;
   position: Point; // y is 0: the viewer puts it on the terrain
   rotation_y: number; // degrees
   asset: string | null;
-  placeholder: "capsule" | "box";
+  placeholder: "capsule" | "box" | "none";
   asset_query: string;
   dialogue_graph_id: string | null;
 }
