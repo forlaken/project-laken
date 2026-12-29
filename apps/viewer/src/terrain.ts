@@ -1,6 +1,6 @@
 /** Deterministic terrain: the same Terrain params always give the same ground. */
 import * as THREE from "three";
-import type { Point, Terrain } from "./manifest";
+import type { Manifest, Point, Terrain } from "./manifest";
 
 const SEGMENTS = 128; // grid cells per side of the terrain mesh
 const FEATURE = 48; // metres between the largest hills
@@ -28,6 +28,16 @@ function noise(seed: number, x: number, z: number): number {
   const a = hash(seed, xi, zi), b = hash(seed, xi + 1, zi);
   const c = hash(seed, xi, zi + 1), d = hash(seed, xi + 1, zi + 1);
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+/** Each zone's ground, gentle at its spawn and areas. Built once per manifest so colliders stay put. */
+export function groundsOf(m: Manifest): Record<string, Ground> {
+  return Object.fromEntries(
+    m.zones.map((z) => {
+      const areas = m.instances.filter((i) => i.zone_id === z.id && i.type === "area").map((a) => a.position);
+      return [z.id, { terrain: z.terrain, flats: [z.spawn, ...areas] }];
+    }),
+  );
 }
 
 /**

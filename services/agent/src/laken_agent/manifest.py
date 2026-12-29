@@ -57,6 +57,17 @@ class ZoneManifest(BaseModel):
     spawn: Point
 
 
+class Tested(BaseModel):
+    """How the tuning stage's scripted rider did on the world's terrain, in metres per second."""
+
+    avg_speed: float
+    top_speed: float
+
+
+class ManifestMechanic(Mechanic):
+    tested: Tested | None = None  # set by the tuning stage for catalog mechanics
+
+
 class WorldManifest(BaseModel):
     """Everything the runtime needs to load one immutable world version."""
 
@@ -68,7 +79,7 @@ class WorldManifest(BaseModel):
     quests: list[Quest]
     dialogues: list[DialogueGraph]
     rules: list[Rule]
-    mechanics: list[Mechanic] = []
+    mechanics: list[ManifestMechanic] = []
 
 
 class ManifestError(Exception):
@@ -225,5 +236,5 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
         quests=list(world.quests.values()),
         dialogues=list(world.dialogues.values()),
         rules=list(world.rules.values()),
-        mechanics=list(world.mechanics.values()),
+        mechanics=[ManifestMechanic(**m.model_dump()) for m in world.mechanics.values()],
     )

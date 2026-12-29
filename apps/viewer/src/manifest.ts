@@ -40,6 +40,7 @@ export interface Mechanic {
   speed: number;
   grip: number;
   missing: string | null;
+  tested?: { avg_speed: number; top_speed: number } | null; // set by the tuning stage
 }
 
 export interface Manifest {
