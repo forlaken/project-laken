@@ -2,6 +2,7 @@ from fakes import HashEmbedding, ScriptedLLM
 from fastapi.testclient import TestClient
 
 from laken_agent.api import create_app
+from laken_agent.config import Settings
 from laken_agent.graph.build import EditDraft, RouteDecision
 from laken_agent.memory.semantic import load_seed_props
 from laken_agent.runtime import build_memory_runtime
@@ -17,7 +18,7 @@ def make_client():
         await rt.memory.upsert_props(load_seed_props())
         return rt
 
-    return TestClient(create_app(factory))
+    return TestClient(create_app(factory, Settings(google_client_id=None)))
 
 
 def test_chat_history_rollback_and_props():

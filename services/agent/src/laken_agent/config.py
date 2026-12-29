@@ -13,6 +13,9 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
     max_draft_attempts: int = 3
+    # Google sign-in. Without a client id the API runs unauthenticated as a single local user (localhost only).
+    google_client_id: str | None = None
+    session_secret: str | None = None
 
     @property
     def sqlalchemy_url(self) -> str:
