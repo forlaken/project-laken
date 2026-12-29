@@ -9,8 +9,10 @@ from .schema import (
     LockRule,
     RemoveDialogue,
     RemoveEntity,
+    RemoveMechanic,
     RemoveQuest,
     SetDialogue,
+    SetMechanic,
     UnlockRule,
     UpdateEntity,
     UpdateQuest,
@@ -88,6 +90,11 @@ def _apply_op(state: WorldState, op) -> None:
         case UnlockRule():
             _require(state.rules, op.rule_id, "rule")
             del state.rules[op.rule_id]
+        case SetMechanic():
+            state.mechanics[op.mechanic.id] = op.mechanic
+        case RemoveMechanic():
+            _require(state.mechanics, op.mechanic_id, "mechanic")
+            del state.mechanics[op.mechanic_id]
         case _:
             raise PatchError([f"unsupported op {op!r}"])
 

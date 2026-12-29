@@ -125,3 +125,13 @@ def test_removing_dialogue_unlinks_entities():
     state = apply_patch(base(), patch(dlg, link))
     state = apply_patch(state, patch({"op": "REMOVE_DIALOGUE", "dialogue_id": "dlg_smith"}))
     assert state.entities["npc_smith"].dialogue_graph_id is None
+
+
+def test_mechanics_are_set_replaced_and_removed():
+    board = {"id": "snowboarding", "name": "snowboarding", "kind": "board", "grip": 0.2}
+    state = apply_patch(WorldState(), patch({"op": "SET_MECHANIC", "mechanic": board}))
+    assert state.mechanics["snowboarding"].kind == "board" and state.mechanics["snowboarding"].speed == 1.0
+    hunting = {"id": "hunting", "name": "hunting", "kind": None, "missing": "aiming and shooting"}
+    state = apply_patch(state, patch({"op": "SET_MECHANIC", "mechanic": hunting}))
+    state = apply_patch(state, patch({"op": "REMOVE_MECHANIC", "mechanic_id": "snowboarding"}))
+    assert list(state.mechanics) == ["hunting"] and state.mechanics["hunting"].kind is None

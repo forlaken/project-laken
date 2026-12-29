@@ -3,7 +3,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { CapsuleCollider, RigidBody, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import type { Point } from "./manifest";
+import type { Mechanic, Point } from "./manifest";
+import { ride } from "./mechanics";
 import { heightAt, type Ground } from "./terrain";
 
 const HEIGHT = 1.8; // same as the hero placeholder
@@ -14,6 +15,7 @@ const JUMP = 7;
 const GRAVITY = -20;
 const CAMERA_DISTANCE = 6;
 const MOUSE_SPEED = 0.003;
+const CARVE = 1.5; // radians per second when steering a board
 const TURN_SPEED = 2; // radians per second when turning the camera with the arrow keys
 
 /** Where the player is and which way the camera looks (yaw 0 looks toward -Z); updated every frame. */
@@ -28,11 +30,11 @@ export interface Pose {
  * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
  * in front of any hill or object that would hide the player.
  */
-export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; pose: Pose }) {
+export function Player({ spawn, ground, pose, board }: { spawn: Point; ground: Ground; pose: Pose; board?: Mechanic }) {
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
-  const view = useRef({ yaw: 0, pitch: 0.35, fall: 0 });
+  const view = useRef({ yaw: 0, pitch: 0.35, fall: 0, speed: 0 });
   const [, getKeys] = useKeyboardControls();
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
@@ -74,13 +76,26 @@ export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; 
     );
 
     // Move relative to the camera: forward is where the camera looks.
-    const f = Number(keys.forward) - Number(keys.back);
-    const r = Number(keys.right) - Number(keys.left);
+    if (board) turn((Number(keys.left) - Number(keys.right)) * CARVE * dt, 0); // A/D carve the board
     const sin = Math.sin(v.yaw), cos = Math.cos(v.yaw);
-    let x = -sin * f + cos * r, z = -cos * f - sin * r;
-    const speed = ((keys.run ? RUN : WALK) * dt) / (Math.hypot(x, z) || 1);
-    x *= speed;
-    z *= speed;
+    let x: number, z: number;
+    if (board) {
+      // Riding: the board travels where the camera looks, at the speed the slope gives it.
+      const p = body.current.translation();
+      v.speed = ride(board, ground, p.x, p.z, v.yaw, v.speed, { push: keys.forward, brake: keys.back }, dt);
+      x = -sin * v.speed * dt;
+      z = -cos * v.speed * dt;
+    } else {
+      // Walking: move relative to the camera.
+      const f = Number(keys.forward) - Number(keys.back);
+      const r = Number(keys.right) - Number(keys.left);
+      x = -sin * f + cos * r;
+      z = -cos * f - sin * r;
+      const speed = ((keys.run ? RUN : WALK) * dt) / (Math.hypot(x, z) || 1);
+      x *= speed;
+      z *= speed;
+      v.speed = 0;
+    }
 
     const grounded = controller.computedGrounded();
     v.fall = grounded ? (keys.jump ? JUMP : -1) : v.fall + GRAVITY * dt;
@@ -110,6 +125,12 @@ export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; 
           <capsuleGeometry args={[RADIUS, HEIGHT - 2 * RADIUS]} />
           <meshStandardMaterial color="#3b82f6" />
         </mesh>
+        {board && (
+          <mesh position={[0, -HEIGHT / 2 + 0.05, 0]}>
+            <boxGeometry args={[0.3, 0.06, 1.5]} />
+            <meshStandardMaterial color="#ef4444" />
+          </mesh>
+        )}
         <mesh position={[0, 0.5, RADIUS]}>
           <boxGeometry args={[0.2, 0.15, 0.2]} />
           <meshStandardMaterial color="#1e3a8a" />

@@ -13,6 +13,9 @@ Vec3 = Annotated[
 EntityType = Literal["hero", "npc", "creature", "prop", "item", "landmark", "area"]
 Biome = Literal["forest", "meadow", "desert", "snow", "swamp", "coast", "mountain", "cave", "village"]
 RuleCategory = Literal["art_style", "lore", "gameplay"]
+# The runtime's mechanic catalog: mechanics the viewer implements in code (apps/viewer/src/mechanics.ts).
+# Worlds pick and tune these; a new kind needs runtime code first.
+MechanicKind = Literal["board"]
 
 
 class TerrainParams(BaseModel):
@@ -84,12 +87,26 @@ class Rule(BaseModel):
     text: str
 
 
+class Mechanic(BaseModel):
+    """A gameplay mechanic the user wants, played by a catalog mechanic or flagged as not playable yet."""
+
+    id: Id
+    name: str = Field(description="The mechanic in the user's words, e.g. 'snowboarding'")
+    kind: MechanicKind | None = Field(
+        description="The catalog mechanic that plays it, or the closest stand-in; null if none"
+    )
+    speed: float = Field(default=1.0, gt=0, le=3, description="Top speed multiplier")
+    grip: float = Field(default=0.5, ge=0, le=1, description="0 slides freely (ice), 1 drags (sand)")
+    missing: str | None = Field(default=None, description="What the catalog can't play yet, e.g. 'aiming and shooting'")
+
+
 class WorldState(BaseModel):
     zones: dict[str, Zone] = {}
     entities: dict[str, Entity] = {}
     quests: dict[str, Quest] = {}
     dialogues: dict[str, DialogueGraph] = {}
     rules: dict[str, Rule] = {}
+    mechanics: dict[str, Mechanic] = {}
 
 
 class AddZone(BaseModel):
@@ -168,6 +185,16 @@ class UnlockRule(BaseModel):
     rule_id: Id
 
 
+class SetMechanic(BaseModel):
+    op: Literal["SET_MECHANIC"]
+    mechanic: Mechanic
+
+
+class RemoveMechanic(BaseModel):
+    op: Literal["REMOVE_MECHANIC"]
+    mechanic_id: Id
+
+
 PatchOp = Annotated[
     AddZone
     | UpdateZone
@@ -180,11 +207,13 @@ PatchOp = Annotated[
     | SetDialogue
     | RemoveDialogue
     | LockRule
-    | UnlockRule,
+    | UnlockRule
+    | SetMechanic
+    | RemoveMechanic,
     Field(discriminator="op"),
 ]
 
-DESTRUCTIVE_OPS = frozenset({"REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE"})
+DESTRUCTIVE_OPS = frozenset({"REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE", "REMOVE_MECHANIC"})
 
 
 class WorldPatch(BaseModel):

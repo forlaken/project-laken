@@ -2,7 +2,7 @@ import { KeyboardControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { loadManifest, type Manifest, type Point } from "./manifest";
+import { loadManifest, type Manifest, type Mechanic, type Point } from "./manifest";
 import { Player, type Pose } from "./Player";
 import type { Ground } from "./terrain";
 import { ZoneScene } from "./World";
@@ -56,11 +56,19 @@ function groundsOf(m: Manifest): Record<string, Ground> {
   );
 }
 
+/** A HUD line for a mechanic: its controls, and what isn't playable yet. */
+function mechanicHint(m: Mechanic, riding: boolean): string {
+  const use = m.kind === "board" ? (riding ? "riding: A/D carve, W push, S brake, B to walk" : "B to ride") : "";
+  const gap = m.missing ? `not playable yet: ${m.missing}` : m.kind ? "" : "not playable yet";
+  return [m.name, use, gap].filter(Boolean).join(" · ");
+}
+
 /** Loads the manifest from the URL and lets the player walk around one zone at a time. */
 export function App() {
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [error, setError] = useState("");
+  const [riding, setRiding] = useState(false);
   const pose = useRef<Pose>({ x: 0, z: 0, yaw: 0 }).current;
   const grounds = useMemo(() => (manifest ? groundsOf(manifest) : {}), [manifest]);
 
@@ -73,6 +81,14 @@ export function App() {
       .catch((e: Error) => setError(e.message));
   }, []);
 
+  useEffect(() => {
+    const toggle = (e: KeyboardEvent) => {
+      if (e.code === "KeyB" || e.key.toLowerCase() === "b") setRiding((r) => !r);
+    };
+    addEventListener("keydown", toggle);
+    return () => removeEventListener("keydown", toggle);
+  }, []);
+
   if (error) return <div className="msg">{error}</div>;
   if (!manifest) return <div className="msg">Loading…</div>;
   const zone = manifest.zones.find((z) => z.id === spot?.zoneId);
@@ -80,6 +96,7 @@ export function App() {
   // The player stands in for the hero, so the hero isn't drawn twice.
   const instances = manifest.instances.filter((i) => i.zone_id === zone.id && i.type !== "hero");
   const places = placesOf(manifest);
+  const board = manifest.mechanics?.find((m) => m.kind === "board");
   const goTo = (id: string) => {
     const place = places.find((p) => p.id === id);
     if (place) setSpot({ zoneId: place.zoneId, position: place.position, visit: spot.visit + 1 });
@@ -92,7 +109,7 @@ export function App() {
           <Suspense fallback={null}>
             <Physics timeStep="vary">
               <ZoneScene key={zone.id} zone={zone} ground={grounds[zone.id]} instances={instances} />
-              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} />
+              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} board={riding ? board : undefined} />
             </Physics>
           </Suspense>
         </Canvas>
@@ -110,6 +127,7 @@ export function App() {
             </option>
           ))}
         </select>
+        {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, riding)}</div>)}
         <div>Click or arrows to look around · WASD move · Shift run · Space jump · M map · Esc frees the mouse</div>
       </div>
     </KeyboardControls>

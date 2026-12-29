@@ -137,3 +137,10 @@ async def test_worker_restart_fails_running_jobs():
     await jobs.fail_interrupted()
     assert (await jobs.latest("proj_x")).status == "failed"
     assert (await jobs.create("proj_x", 1))[1]
+
+
+def test_mechanics_carry_into_the_manifest():
+    board = {"id": "snowboarding", "name": "snowboarding", "kind": "board", "speed": 1.5, "grip": 0.1}
+    zone = {"id": "slope", "name": "Slope", "biome": "snow"}
+    world = WorldState.model_validate({"zones": {"slope": zone}, "mechanics": {"snowboarding": board}})
+    assert compile_manifest("proj_x", 1, world, {}).mechanics[0].model_dump() == {**board, "missing": None}

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from .memory.semantic import Prop
 from .world.apply import validate_world
-from .world.schema import DialogueGraph, Entity, EntityType, Quest, Rule, TerrainParams, WorldState
+from .world.schema import DialogueGraph, Entity, EntityType, Mechanic, Quest, Rule, TerrainParams, WorldState
 
 SCHEMA_VERSION = 1
 MIN_GAP = 2.0  # metres kept between computed positions in a zone
@@ -68,6 +68,7 @@ class WorldManifest(BaseModel):
     quests: list[Quest]
     dialogues: list[DialogueGraph]
     rules: list[Rule]
+    mechanics: list[Mechanic] = []
 
 
 class ManifestError(Exception):
@@ -224,4 +225,5 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
         quests=list(world.quests.values()),
         dialogues=list(world.dialogues.values()),
         rules=list(world.rules.values()),
+        mechanics=list(world.mechanics.values()),
     )

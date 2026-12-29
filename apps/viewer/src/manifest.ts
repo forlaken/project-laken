@@ -32,12 +32,23 @@ export interface Instance {
   dialogue_graph_id: string | null;
 }
 
+/** A gameplay mechanic the world wants: `kind` is the catalog mechanic that plays it (see mechanics.ts), if any. */
+export interface Mechanic {
+  id: string;
+  name: string;
+  kind: "board" | null;
+  speed: number;
+  grip: number;
+  missing: string | null;
+}
+
 export interface Manifest {
   schema_version: number;
   project_id: string;
   world_version: number;
   zones: Zone[];
   instances: Instance[];
+  mechanics?: Mechanic[]; // missing in manifests compiled before mechanics existed
 }
 
 /** Load the manifest named in the page URL: /play/?project=<id>&job=<id>. */
