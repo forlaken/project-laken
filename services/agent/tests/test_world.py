@@ -101,3 +101,27 @@ def test_rules_lock_and_unlock():
 def test_destructive_ops():
     p = patch({"op": "REMOVE_ENTITY", "entity_id": "item_lantern"}, ZONE)
     assert [op.op for op in p.destructive_ops] == ["REMOVE_ENTITY"]
+
+
+def test_partial_nested_update_keeps_other_fields():
+    state = apply_patch(
+        base(), patch({"op": "UPDATE_ENTITY", "entity_id": "item_lantern", "placement": {"rotation_y": 1.5}})
+    )
+    assert state.entities["item_lantern"].placement.near == "npc_smith"
+    assert state.entities["item_lantern"].placement.rotation_y == 1.5
+
+
+def test_removing_dialogue_unlinks_entities():
+    dlg = {
+        "op": "SET_DIALOGUE",
+        "dialogue": {
+            "id": "dlg_smith",
+            "entity_id": "npc_smith",
+            "start_node": "hi",
+            "nodes": [{"id": "hi", "speaker": "Smith", "text": "Hello"}],
+        },
+    }
+    link = {"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "dialogue_graph_id": "dlg_smith"}
+    state = apply_patch(base(), patch(dlg, link))
+    state = apply_patch(state, patch({"op": "REMOVE_DIALOGUE", "dialogue_id": "dlg_smith"}))
+    assert state.entities["npc_smith"].dialogue_graph_id is None

@@ -38,11 +38,19 @@ def _require(coll: dict, key: str, kind: str):
     return coll[key]
 
 
+def _merge(base: dict, changes: dict) -> dict:
+    """Deep-merge so a partial nested update (e.g. only `placement.rotation_y`) keeps the other nested fields."""
+    out = dict(base)
+    for k, v in changes.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 def _update(coll: dict, key: str, op: BaseModel, kind: str, id_field: str) -> None:
     current = _require(coll, key, kind)
     changes = op.model_dump(exclude={"op", id_field}, exclude_none=True)
     try:
-        coll[key] = type(current).model_validate({**current.model_dump(), **changes})
+        coll[key] = type(current).model_validate(_merge(current.model_dump(), changes))
     except ValidationError as e:
         raise PatchError([f"{kind} '{key}': {err['msg']}" for err in e.errors()]) from e
 
@@ -72,6 +80,9 @@ def _apply_op(state: WorldState, op) -> None:
         case RemoveDialogue():
             _require(state.dialogues, op.dialogue_id, "dialogue")
             del state.dialogues[op.dialogue_id]
+            for e in state.entities.values():
+                if e.dialogue_graph_id == op.dialogue_id:
+                    e.dialogue_graph_id = None
         case LockRule():
             state.rules[op.rule.id] = op.rule
         case UnlockRule():
