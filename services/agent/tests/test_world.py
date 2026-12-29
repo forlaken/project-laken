@@ -135,3 +135,12 @@ def test_mechanics_are_set_replaced_and_removed():
     state = apply_patch(state, patch({"op": "SET_MECHANIC", "mechanic": hunting}))
     state = apply_patch(state, patch({"op": "REMOVE_MECHANIC", "mechanic_id": "snowboarding"}))
     assert list(state.mechanics) == ["hunting"] and state.mechanics["hunting"].kind is None
+
+
+def test_remove_zone_only_once_it_is_empty():
+    peak = {"op": "ADD_ZONE", "zone": {"id": "peak", "name": "Peak", "biome": "snow"}}
+    with pytest.raises(PatchError, match="unknown zone 'cove'"):
+        apply_patch(base(), patch(peak, {"op": "REMOVE_ZONE", "zone_id": "cove"}))
+    moves = [{"op": "UPDATE_ENTITY", "entity_id": e, "zone_id": "peak"} for e in ("npc_smith", "item_lantern")]
+    state = apply_patch(base(), patch(peak, *moves, {"op": "REMOVE_ZONE", "zone_id": "cove"}))
+    assert list(state.zones) == ["peak"] and state.entities["npc_smith"].zone_id == "peak"

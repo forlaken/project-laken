@@ -117,7 +117,8 @@ export function App() {
       <WorldMap zone={zone} ground={grounds[zone.id]} instances={instances} pose={pose} onGo={goTo} />
       <div className="hud">
         <b>World v{manifest.world_version}</b> · {zone.name}
-        <select value="" onChange={(e) => goTo(e.target.value)}>
+        {/* Blur after choosing, so arrow keys turn the camera instead of picking another place. */}
+        <select value="" onChange={(e) => (goTo(e.target.value), e.target.blur())}>
           <option value="" disabled>
             Go to…
           </option>
