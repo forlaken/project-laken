@@ -44,7 +44,7 @@ class JobStore(Protocol):
     ) -> None: ...
     async def manifest(self, project_id: str, job_id: str) -> dict | None: ...
     async def fail_interrupted(self) -> None:
-        """Mark jobs left active by a server restart as failed, so they don't block new ones."""
+        """Mark jobs left active by a previous server process as failed; call once when the API starts."""
 
 
 def _new_job(project_id: str, world_version: int) -> Job:

@@ -60,6 +60,7 @@ def create_app(
     async def lifespan(app: FastAPI):
         factory = runtime_factory or (lambda: build_pg_runtime(settings))
         app.state.rt = await factory()
+        await app.state.rt.jobs.fail_interrupted()  # jobs run inside this server, so none survive a restart
         try:
             yield
         finally:
