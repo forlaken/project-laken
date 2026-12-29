@@ -160,7 +160,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
 
     async def answer(state: AgentState) -> dict:
         msg = await deps.llm.ainvoke([SystemMessage(prompts.answer_prompt(state["context"])), *history(state)])
-        return {"messages": [msg]}
+        return {"messages": [AIMessage(str(msg.text))]}
 
     async def draft_patch(state: AgentState) -> dict:
         attempts = state.get("attempts", 0) + 1

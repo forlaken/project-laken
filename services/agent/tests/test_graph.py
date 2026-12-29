@@ -101,6 +101,13 @@ async def test_answer_path_changes_nothing():
     assert (await rt.repo.get_state(pid))[0] == 0
 
 
+async def test_answer_with_content_blocks_is_plain_text():
+    blocks = [{"type": "text", "text": "Hello "}, {"type": "text", "text": "there"}]
+    rt = runtime(ScriptedLLM({RouteDecision: [RouteDecision(intent="answer")]}, answers=[blocks]))
+    pid = await built_project(rt)
+    assert (await rt.runner.send(pid, "hi")).replies == ["Hello there"]
+
+
 async def test_string_false_in_approval_dict_is_not_consent():
     from laken_agent.graph.build import _is_approval
 
