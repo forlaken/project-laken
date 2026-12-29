@@ -58,7 +58,7 @@ def _last_human_text(messages: list[AnyMessage]) -> str:
 
 def _is_approval(answer: Any) -> bool:
     if isinstance(answer, dict):
-        return bool(answer.get("approved"))
+        return _is_approval(answer.get("approved"))
     if isinstance(answer, str):
         return answer.strip().lower() in APPROVALS
     return answer is True

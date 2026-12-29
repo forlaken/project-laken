@@ -92,3 +92,11 @@ async def test_answer_path_changes_nothing():
     result = await rt.runner.send(pid, "what's in my world?")
     assert result.replies == ["The world is empty so far."]
     assert (await rt.repo.get_state(pid))[0] == 0
+
+
+async def test_string_false_in_approval_dict_is_not_consent():
+    from laken_agent.graph.build import _is_approval
+
+    assert not _is_approval({"approved": "false"})
+    assert not _is_approval({"approved": "no"})
+    assert _is_approval({"approved": "yes"}) and _is_approval({"approved": True})
