@@ -34,11 +34,18 @@ async def _seed_props() -> None:
 async def _chat(project_id: str | None, name: str) -> None:
     from .config import Settings
     from .runtime import build_pg_runtime
+    from .world.brief import CreativeBrief
 
     rt = await build_pg_runtime(Settings())
     try:
         project_id = project_id or await rt.repo.create_project(name)
-        print(f"Project {project_id}. Type /world, /history, /rollback N, or /quit.")
+        print(f"Project {project_id}. Type /world, /plan, /history, /rollback N, or /quit.")
+        brief = await rt.repo.get_brief(project_id)
+        if (await rt.repo.get_state(project_id))[0] == 0 and (brief is None or brief.status == "interviewing"):
+            print(
+                "director> Hi! Before we build anything, let's plan your game together. What's the idea? "
+                "Tell me about the world you picture and what the player does there."
+            )
         thread_id = None
         while True:
             line = (await asyncio.to_thread(input, "you> ")).strip()
@@ -49,6 +56,9 @@ async def _chat(project_id: str | None, name: str) -> None:
             if line == "/world":
                 version, state = await rt.repo.get_state(project_id)
                 print(f"v{version}", json.dumps(state.model_dump(mode="json", exclude_defaults=True), indent=2))
+                continue
+            if line == "/plan":
+                print((await rt.repo.get_brief(project_id) or CreativeBrief()).render())
                 continue
             if line == "/history":
                 for v in await rt.repo.history(project_id):
@@ -64,12 +74,17 @@ async def _chat(project_id: str | None, name: str) -> None:
             while True:
                 for reply in result.replies:
                     print(f"director> {reply}")
+                if result.outcome and result.outcome.get("ops"):
+                    print(f"  [saved v{result.outcome['version']}]\n  " + result.outcome["ops"].replace("\n", "\n  "))
                 if not result.interrupt:
                     break
                 if result.interrupt["type"] == "clarify":
                     prompt = f"director> {result.interrupt['question']}\nyou> "
                 else:
-                    prompt = f"director> {result.interrupt['summary']} — this removes data. Apply? [y/N] "
+                    removed = ", ".join(
+                        next(v for k, v in op.items() if k != "op") for op in result.interrupt["destructive_ops"]
+                    )
+                    prompt = f"director> {result.interrupt['summary']}\nThis removes: {removed}. Apply? [y/N] "
                 answer = (await asyncio.to_thread(input, prompt)).strip()
                 result = await rt.runner.resume(project_id, thread_id, answer)
     finally:

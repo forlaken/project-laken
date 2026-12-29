@@ -16,6 +16,7 @@ from laken_agent.graph.structured import structured
 
 from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
+from ..world.brief import CreativeBrief, PlanTurn
 from ..world.repo import WorldRepo
 from ..world.schema import WorldPatch
 from . import prompts
@@ -32,6 +33,8 @@ class RouteDecision(BaseModel):
 class AgentState(TypedDict, total=False):
     messages: Annotated[list[AnyMessage], add_messages]
     project_id: str
+    brief: dict
+    mode: Literal["plan", "build", "edit"]
     context: dict
     route: dict
     draft: dict | None
@@ -81,28 +84,61 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     def history(state: AgentState) -> list[AnyMessage]:
         return state["messages"][-HISTORY_WINDOW:]
 
-    async def load_context(state: AgentState) -> dict:
-        pid = state["project_id"]
-        query = _last_human_text(state["messages"])
-        version, world = await deps.repo.get_state(pid)
-        rules = await deps.memory.relevant_rules(pid, query)
+    async def search_props(query: str) -> list[dict]:
         try:
             props = await deps.memory.search_props(query, k=8) if query else []
         except Exception:  # prop suggestions are optional context
             log.warning("prop search failed; continuing without prop suggestions", exc_info=True)
             props = []
+        return [p.model_dump(include={"id", "name", "description"}) for p in props]
+
+    async def load_context(state: AgentState) -> dict:
+        pid = state["project_id"]
+        query = _last_human_text(state["messages"])
+        version, world = await deps.repo.get_state(pid)
+        # Projects that already have a world (e.g. built before planning existed) skip the interview.
+        brief = await deps.repo.get_brief(pid) or CreativeBrief(status="built" if version else "interviewing")
+        planning = brief.status != "built"
+        rules = [] if planning else await deps.memory.relevant_rules(pid, query)
         return {
+            "brief": brief.model_dump(mode="json"),
+            "mode": "plan" if planning else "edit",
             "context": {
                 "version": version,
                 "world": prompts.dump_world(world),
                 "rules": [r.model_dump() for r in rules],
-                "props": [p.model_dump(include={"id", "name", "description"}) for p in props],
+                "props": [] if planning else await search_props(query),
             },
             "draft": None,
             "errors": [],
             "attempts": 0,
             "outcome": None,
         }
+
+    def after_load(state: AgentState) -> str:
+        return "plan" if state["mode"] == "plan" else "route"
+
+    async def plan(state: AgentState) -> dict:
+        pid = state["project_id"]
+        brief = CreativeBrief.model_validate(state["brief"])
+        turn = await structured(deps.llm, PlanTurn).ainvoke(
+            [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
+        )
+        summary_shown = brief.status == "review"
+        brief = brief.merge(turn)
+        complete = not brief.missing()
+        # Build only once every required item is known and the user has seen the summary.
+        if complete and turn.ready_to_build and summary_shown:
+            await deps.repo.save_brief(pid, brief)
+            context = {**state["context"], "props": await search_props(brief.render())}
+            return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
+        reviewed = complete and (summary_shown or turn.summarized)
+        brief = brief.model_copy(update={"status": "review" if reviewed else "interviewing"})
+        await deps.repo.save_brief(pid, brief)
+        return {"messages": [AIMessage(turn.reply)], "brief": brief.model_dump(mode="json")}
+
+    def after_plan(state: AgentState) -> str:
+        return "draft_patch" if state["mode"] == "build" else END
 
     async def route(state: AgentState) -> dict:
         decision = await structured(deps.llm, RouteDecision).ainvoke(
@@ -127,7 +163,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
 
     async def draft_patch(state: AgentState) -> dict:
         attempts = state.get("attempts", 0) + 1
-        system = SystemMessage(prompts.draft_prompt(state["context"], state.get("errors", [])))
+        errors = state.get("errors", [])
+        if state["mode"] == "build":
+            brief = CreativeBrief.model_validate(state["brief"])
+            system = SystemMessage(prompts.build_prompt(state["context"], brief, errors))
+        else:
+            system = SystemMessage(prompts.draft_prompt(state["context"], errors))
         try:
             patch = await structured(deps.llm, WorldPatch).ainvoke([system, *history(state)])
         except (
@@ -175,6 +216,11 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             version = await deps.repo.commit_patch(pid, patch)
         except PatchError as e:
             return {"outcome": {"status": "failed", "errors": e.errors}}
+        built = {}
+        if state["mode"] == "build":
+            brief = CreativeBrief.model_validate(state["brief"]).model_copy(update={"status": "built"})
+            await deps.repo.save_brief(pid, brief)
+            built = {"brief": brief.model_dump(mode="json")}
         _, world = await deps.repo.get_state(pid)
         try:
             await deps.memory.index_rules(pid, list(world.rules.values()))
@@ -182,16 +228,24 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             log.warning("rule indexing failed after committing v%s", version, exc_info=True)
         if deps.on_commit:
             await deps.on_commit(pid, version, patch)
-        return {"outcome": {"status": "committed", "version": version, "summary": patch.summary}}
+        ops = prompts.describe_ops(patch.model_dump(mode="json")["ops"])
+        return {"outcome": {"status": "committed", "version": version, "summary": patch.summary, "ops": ops}, **built}
 
     async def respond(state: AgentState) -> dict:
         outcome = state.get("outcome") or {"status": "failed", "errors": state.get("errors", [])}
         match outcome["status"]:
+            case "committed" if state["mode"] == "build":
+                text = (
+                    f"Your world is ready! {outcome['summary']}\n\n"
+                    "Explore it, then tell me what you'd like to change or add next."
+                )
             case "committed":
-                ops = prompts.describe_ops(state["draft"]["ops"])
-                text = f"{outcome['summary']} (world v{outcome['version']})\n{ops}"
+                text = f"Done. {outcome['summary']} (saved as version {outcome['version']})"
             case "cancelled":
                 text = "Okay, I left the world unchanged."
+            case _ if state["mode"] == "build":
+                errors = "\n".join(f"- {e}" for e in outcome.get("errors", []))
+                text = f"I hit a snag building the world from the plan:\n{errors}\nSay 'build it' to retry, or adjust the plan."
             case _:
                 errors = "\n".join(f"- {e}" for e in outcome.get("errors", []))
                 text = f"I couldn't turn that into a valid change:\n{errors}\nCould you rephrase or give more detail?"
@@ -200,6 +254,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     g = StateGraph(AgentState)
     for name, fn in [
         ("load_context", load_context),
+        ("plan", plan),
         ("route", route),
         ("clarify", clarify),
         ("answer", answer),
@@ -212,7 +267,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         # commit writes a new version, so a retry would duplicate it.
         g.add_node(name, fn, retry_policy=None if name == "commit" else GEMINI_RETRY)
     g.add_edge(START, "load_context")
-    g.add_edge("load_context", "route")
+    g.add_conditional_edges("load_context", after_load, ["plan", "route"])
+    g.add_conditional_edges("plan", after_plan, ["draft_patch", END])
     g.add_conditional_edges("route", after_route, ["clarify", "draft_patch", "answer"])
     g.add_edge("clarify", "load_context")
     g.add_edge("answer", END)

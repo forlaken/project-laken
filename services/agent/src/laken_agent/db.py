@@ -52,6 +52,13 @@ class Tables:
             )
             for name in PROJECTION_TABLES
         }
+        self.project_briefs = Table(
+            "project_briefs",
+            md,
+            Column("project_id", Text, ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True),
+            Column("data", JSONB, nullable=False),
+            Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
+        )
         self.rule_embeddings = Table(
             "rule_embeddings",
             md,

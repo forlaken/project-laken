@@ -3,6 +3,7 @@ from langchain_core.exceptions import OutputParserException
 
 from laken_agent.graph.build import RouteDecision
 from laken_agent.runtime import build_memory_runtime
+from laken_agent.world.brief import CreativeBrief
 from laken_agent.world.schema import WorldPatch
 
 EDIT = RouteDecision(intent="edit")
@@ -19,13 +20,19 @@ def runtime(llm, attempts=3):
     return build_memory_runtime(llm, HashEmbedding(size=16), max_draft_attempts=attempts)
 
 
+async def built_project(rt):
+    pid = await rt.repo.create_project("t")
+    await rt.repo.save_brief(pid, CreativeBrief(status="built"))
+    return pid
+
+
 async def test_edit_commits_patch_and_indexes_rules():
     llm = ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [patch("Added a cove with a smith", ZONE, SMITH, STYLE)]})
     rt = runtime(llm)
-    pid = await rt.repo.create_project("t")
+    pid = await built_project(rt)
     result = await rt.runner.send(pid, "Make a cel-shaded cove with a blacksmith")
-    assert result.outcome == {"status": "committed", "version": 1, "summary": "Added a cove with a smith"}
-    assert "world v1" in result.replies[0]
+    assert result.outcome["version"] == 1 and result.outcome["summary"] == "Added a cove with a smith"
+    assert "version 1" in result.replies[0]
     version, world = await rt.repo.get_state(pid)
     assert version == 1 and set(world.entities) == {"npc_smith"}
     assert [r.id for r in await rt.memory.relevant_rules(pid, "style")] == ["style_cel"]
@@ -35,7 +42,7 @@ async def test_invalid_patch_is_redrafted_with_errors():
     bad = patch("smith", SMITH)
     llm = ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [bad, patch("ok", ZONE, SMITH)]})
     rt = runtime(llm)
-    pid = await rt.repo.create_project("t")
+    pid = await built_project(rt)
     result = await rt.runner.send(pid, "add a smith")
     assert result.outcome["status"] == "committed"
     drafts = [msgs for name, msgs in llm.calls if name == "WorldPatch"]
@@ -46,7 +53,7 @@ async def test_gives_up_after_max_attempts():
     bad = patch("smith", SMITH)
     llm = ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [bad, OutputParserException("garbled")]})
     rt = runtime(llm, attempts=2)
-    pid = await rt.repo.create_project("t")
+    pid = await built_project(rt)
     result = await rt.runner.send(pid, "add a smith")
     assert result.outcome["status"] == "failed"
     assert "couldn't turn that into a valid change" in result.replies[0]
@@ -57,7 +64,7 @@ async def test_clarify_interrupt_then_resume():
     ask = RouteDecision(intent="clarify", clarifying_question="Which biome?")
     llm = ScriptedLLM({RouteDecision: [ask, EDIT], WorldPatch: [patch("cove", ZONE)]})
     rt = runtime(llm)
-    pid = await rt.repo.create_project("t")
+    pid = await built_project(rt)
     first = await rt.runner.send(pid, "make a zone")
     assert first.interrupt == {"type": "clarify", "question": "Which biome?"}
     assert first.outcome is None
@@ -70,7 +77,7 @@ async def test_destructive_edit_needs_confirmation():
     remove = patch("Removed the smith", {"op": "REMOVE_ENTITY", "entity_id": "npc_smith"})
     llm = ScriptedLLM({RouteDecision: [EDIT, EDIT, EDIT], WorldPatch: [patch("setup", ZONE, SMITH), remove, remove]})
     rt = runtime(llm)
-    pid = await rt.repo.create_project("t")
+    pid = await built_project(rt)
     setup = await rt.runner.send(pid, "setup")
 
     pending = await rt.runner.send(pid, "remove the smith", setup.thread_id)
@@ -88,7 +95,7 @@ async def test_destructive_edit_needs_confirmation():
 async def test_answer_path_changes_nothing():
     llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="answer")]}, answers=["The world is empty so far."])
     rt = runtime(llm)
-    pid = await rt.repo.create_project("t")
+    pid = await built_project(rt)
     result = await rt.runner.send(pid, "what's in my world?")
     assert result.replies == ["The world is empty so far."]
     assert (await rt.repo.get_state(pid))[0] == 0

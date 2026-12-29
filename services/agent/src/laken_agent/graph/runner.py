@@ -9,6 +9,7 @@ from pydantic import BaseModel
 class TurnResult(BaseModel):
     thread_id: str
     replies: list[str]
+    phase: str | None = None
     interrupt: dict | None = None
     outcome: dict | None = None
 
@@ -34,6 +35,7 @@ class AgentRunner:
         return TurnResult(
             thread_id=thread_id,
             replies=[m.text for m in new if isinstance(m, AIMessage)],
+            phase=(after.values.get("brief") or {}).get("status"),
             interrupt=pending,
             outcome=None if pending else after.values.get("outcome"),
         )

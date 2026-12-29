@@ -7,6 +7,7 @@ from typing import Protocol
 from pydantic import BaseModel
 
 from .apply import apply_patch
+from .brief import CreativeBrief
 from .schema import WorldPatch, WorldState
 
 
@@ -35,11 +36,14 @@ class WorldRepo(Protocol):
     async def commit_patch(self, project_id: str, patch: WorldPatch) -> int: ...
     async def rollback(self, project_id: str, version: int) -> int: ...
     async def history(self, project_id: str) -> list[WorldVersion]: ...
+    async def get_brief(self, project_id: str) -> CreativeBrief | None: ...
+    async def save_brief(self, project_id: str, brief: CreativeBrief) -> None: ...
 
 
 class InMemoryWorldRepo:
     def __init__(self) -> None:
         self._projects: dict[str, list[tuple[WorldVersion, WorldState]]] = {}
+        self._briefs: dict[str, CreativeBrief] = {}
 
     def _versions(self, project_id: str):
         if project_id not in self._projects:
@@ -76,3 +80,12 @@ class InMemoryWorldRepo:
 
     async def history(self, project_id: str) -> list[WorldVersion]:
         return [meta for meta, _ in self._versions(project_id)]
+
+    async def get_brief(self, project_id: str) -> CreativeBrief | None:
+        self._versions(project_id)
+        brief = self._briefs.get(project_id)
+        return brief.model_copy(deep=True) if brief else None
+
+    async def save_brief(self, project_id: str, brief: CreativeBrief) -> None:
+        self._versions(project_id)
+        self._briefs[project_id] = brief.model_copy(deep=True)

@@ -71,3 +71,14 @@ async def test_rules_and_hybrid_prop_search(rt):
     await rt.memory.upsert_props(load_seed_props())
     assert (await rt.memory.search_props("wooden barrel", k=3))[0].id == "barrel_wood"
     assert (await rt.memory.search_props("a brass lantern", k=3))[0].id == "lantern_iron"
+
+
+async def test_brief_persists(rt):
+    from laken_agent.world.brief import CreativeBrief
+
+    pid = await rt.repo.create_project("pg")
+    assert await rt.repo.get_brief(pid) is None
+    await rt.repo.save_brief(pid, CreativeBrief(premise="a lost lighthouse", key_characters=["Keeper"]))
+    await rt.repo.save_brief(pid, CreativeBrief(premise="a found lighthouse", status="review"))
+    brief = await rt.repo.get_brief(pid)
+    assert brief.premise == "a found lighthouse" and brief.status == "review" and brief.key_characters == []

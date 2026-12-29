@@ -23,7 +23,7 @@ def make_client():
 
 def test_chat_history_rollback_and_props():
     with make_client() as client:
-        pid = client.post("/projects", json={"name": "demo"}).json()["project_id"]
+        pid = client.post("/projects", json={"name": "demo", "skip_planning": True}).json()["project_id"]
         turn = client.post(f"/projects/{pid}/chat", json={"message": "make a cove"}).json()
         assert turn["outcome"]["version"] == 1
         assert client.get(f"/projects/{pid}/world").json()["world"]["zones"]["cove"]["biome"] == "coast"
@@ -36,3 +36,9 @@ def test_chat_history_rollback_and_props():
 def test_unknown_project_is_404():
     with make_client() as client:
         assert client.post("/projects/proj_missing/chat", json={"message": "hi"}).status_code == 404
+
+
+def test_new_project_starts_with_empty_brief():
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo"}).json()["project_id"]
+        assert client.get(f"/projects/{pid}/brief").json()["status"] == "interviewing"

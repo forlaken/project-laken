@@ -1,8 +1,10 @@
 from sqlalchemy import delete, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ..db import Tables
 from .apply import apply_patch
+from .brief import CreativeBrief
 from .repo import ProjectNotFound, VersionNotFound, WorldVersion, new_project_id
 from .schema import WorldPatch, WorldState
 
@@ -101,3 +103,17 @@ class PgWorldRepo:
         if not rows:
             raise ProjectNotFound(project_id)
         return [WorldVersion(**r._mapping) for r in rows]
+
+    async def get_brief(self, project_id: str) -> CreativeBrief | None:
+        await self.get_state(project_id)
+        b = self.t.project_briefs
+        async with self.engine.connect() as conn:
+            data = (await conn.execute(select(b.c.data).where(b.c.project_id == project_id))).scalar_one_or_none()
+        return CreativeBrief.model_validate(data) if data is not None else None
+
+    async def save_brief(self, project_id: str, brief: CreativeBrief) -> None:
+        b = self.t.project_briefs
+        stmt = pg_insert(b).values(project_id=project_id, data=brief.model_dump(mode="json"))
+        upsert = stmt.on_conflict_do_update(index_elements=[b.c.project_id], set_={"data": stmt.excluded.data})
+        async with self.engine.begin() as conn:
+            await conn.execute(upsert)

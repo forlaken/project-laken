@@ -9,11 +9,13 @@ from pydantic import BaseModel
 from .config import Settings
 from .graph.runner import TurnResult
 from .runtime import Runtime, build_pg_runtime
+from .world.brief import CreativeBrief
 from .world.repo import ProjectNotFound, VersionNotFound, WorldVersion
 
 
 class CreateProject(BaseModel):
     name: str
+    skip_planning: bool = False
 
 
 class ChatRequest(BaseModel):
@@ -50,7 +52,15 @@ def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) 
 
     @app.post("/projects")
     async def create_project(body: CreateProject, request: Request) -> dict:
-        return {"project_id": await rt(request).repo.create_project(body.name)}
+        repo = rt(request).repo
+        project_id = await repo.create_project(body.name)
+        if body.skip_planning:
+            await repo.save_brief(project_id, CreativeBrief(status="built"))
+        return {"project_id": project_id}
+
+    @app.get("/projects/{project_id}/brief")
+    async def get_brief(project_id: str, request: Request) -> CreativeBrief:
+        return await rt(request).repo.get_brief(project_id) or CreativeBrief()
 
     @app.get("/projects/{project_id}/world")
     async def get_world(project_id: str, request: Request) -> dict:
