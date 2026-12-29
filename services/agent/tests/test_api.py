@@ -42,3 +42,9 @@ def test_new_project_starts_with_empty_brief():
     with make_client() as client:
         pid = client.post("/projects", json={"name": "demo"}).json()["project_id"]
         assert client.get(f"/projects/{pid}/brief").json()["status"] == "interviewing"
+
+
+def test_chat_page_is_served():
+    with make_client() as client:
+        res = client.get("/")
+        assert res.status_code == 200 and "Creative Director" in res.text

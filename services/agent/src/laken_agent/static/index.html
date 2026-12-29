@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laken · Creative Director</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e6e8ee; --muted:#8b93a7; --accent:#7aa2f7; --ok:#9ece6a; --warn:#e0af68; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:12px; padding:10px 18px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .id { color:var(--muted); font-size:12px; }
+  header button { margin-left:auto; }
+  main { flex:1; display:grid; grid-template-columns:1fr 360px; min-height:0; }
+  #chat { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
+  #log { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
+  .msg { max-width:75%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
+  .user { align-self:flex-end; background:#2a3550; border-bottom-right-radius:4px; }
+  .director { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .system { align-self:center; color:var(--muted); font-size:13px; }
+  .ops { font-family:ui-monospace, Consolas, monospace; font-size:12px; color:var(--muted); margin-top:6px; }
+  .actions { display:flex; gap:8px; margin-top:8px; }
+  form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  textarea { flex:1; resize:none; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; height:60px; }
+  button { background:var(--accent); color:#0f1115; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  aside { overflow-y:auto; padding:16px 18px; }
+  aside h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:18px 0 8px; }
+  aside h2:first-child { margin-top:0; }
+  .phase { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:var(--line); }
+  .field { padding:6px 0; border-bottom:1px solid var(--line); }
+  .field .k { font-size:12px; color:var(--muted); }
+  .field .v.empty { color:#4c5366; font-style:italic; }
+  .field.req .k::after { content:" *"; color:var(--warn); }
+  .field.done .k::before { content:"✓ "; color:var(--ok); }
+  .ent { font-size:13px; padding:3px 0; }
+  .ent .t { color:var(--muted); font-size:11px; text-transform:uppercase; margin-right:6px; }
+  .typing { color:var(--muted); font-style:italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Laken · Creative Director</h1>
+  <span class="id" id="pid"></span>
+  <button class="secondary" id="new">New game</button>
+</header>
+<main>
+  <section id="chat">
+    <div id="log"></div>
+    <form id="form">
+      <textarea id="input" placeholder="Describe your game… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button id="send">Send</button>
+    </form>
+  </section>
+  <aside>
+    <h2>Plan <span class="phase" id="phase">interviewing</span></h2>
+    <div id="brief"></div>
+    <h2>World <span class="phase" id="version">v0</span></h2>
+    <div id="world"><div class="field"><span class="v empty">Nothing built yet</span></div></div>
+  </aside>
+</main>
+<script>
+const FIELDS = [
+  ["title","Title"],["premise","Premise",1],["genre_tone","Genre & tone",1],["art_style","Art style",1],
+  ["setting","Setting",1],["starting_area","Starting area",1],["player_character","Player",1],
+  ["main_quest","Main quest",1],["key_characters","Key characters",1],["mechanics","Mechanics"],["lore","Lore"],
+  ["inspirations","Inspirations"],["mood","Mood"],["scope","Scope"],["notes","Notes"],
+];
+const GREETING = "Hi! Before we build anything, let's plan your game together. What's the idea? Tell me about the world you picture and what the player does there.";
+const $ = (id) => document.getElementById(id);
+let state = JSON.parse(localStorage.getItem("laken") || "{}");
+let pending = null;
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error(res.status + ": " + await res.text());
+  return res.json();
+}
+function project(path) { return "/projects/" + state.pid + path; }
+function save() { localStorage.setItem("laken", JSON.stringify(state)); }
+function add(role, text, extra) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.textContent = text;
+  if (extra) el.appendChild(extra);
+  $("log").appendChild(el);
+  $("log").scrollTop = $("log").scrollHeight;
+  if (role !== "system" && !extra) { state.log = (state.log || []).concat([[role, text]]); save(); }
+  return el;
+}
+function row(box, type, name) {
+  const d = document.createElement("div");
+  d.className = "ent";
+  const t = document.createElement("span"); t.className = "t"; t.textContent = type;
+  const n = document.createElement("span"); n.textContent = name;
+  d.append(t, n);
+  box.appendChild(d);
+}
+
+async function refresh() {
+  if (!state.pid) return;
+  const [brief, world] = await Promise.all([api(project("/brief")), api(project("/world"))]);
+  $("phase").textContent = brief.status;
+  $("brief").innerHTML = "";
+  for (const [k, label, req] of FIELDS) {
+    let v = brief[k];
+    if (Array.isArray(v)) v = v.join("; ");
+    const d = document.createElement("div");
+    d.className = "field" + (req ? " req" : "") + (req && v ? " done" : "");
+    const kd = document.createElement("div"); kd.className = "k"; kd.textContent = label;
+    const vd = document.createElement("div"); vd.className = "v" + (v ? "" : " empty"); vd.textContent = v || "—";
+    d.append(kd, vd);
+    $("brief").appendChild(d);
+  }
+  $("version").textContent = "v" + world.version;
+  const w = world.world, box = $("world");
+  box.innerHTML = "";
+  const zones = Object.values(w.zones || {}), ents = Object.values(w.entities || {});
+  if (!zones.length && !ents.length) { box.innerHTML = '<div class="field"><span class="v empty">Nothing built yet</span></div>'; return; }
+  zones.forEach(z => row(box, "zone", z.name + " (" + z.biome + ")"));
+  ents.forEach(e => row(box, e.type, e.name));
+  Object.values(w.quests || {}).forEach(q => row(box, "quest", q.title));
+  Object.values(w.rules || {}).forEach(r => row(box, r.category.replace("_", " "), r.text));
+}
+
+function show(result) {
+  state.thread = result.thread_id; save();
+  for (const r of result.replies) add("director", r);
+  if (result.outcome && result.outcome.ops) {
+    const ops = document.createElement("div"); ops.className = "ops"; ops.textContent = result.outcome.ops;
+    add("system", "Saved version " + result.outcome.version, ops);
+  }
+  pending = result.interrupt;
+  if (pending && pending.type === "confirm") {
+    const removed = pending.destructive_ops.map(op => Object.entries(op).find(([k]) => k !== "op")[1]).join(", ");
+    const bar = document.createElement("div"); bar.className = "actions";
+    const yes = document.createElement("button"); yes.textContent = "Apply";
+    const no = document.createElement("button"); no.textContent = "Cancel"; no.className = "secondary";
+    bar.append(yes, no);
+    const el = add("director", pending.summary + "\nThis removes: " + removed + ".", bar);
+    yes.onclick = () => { el.removeChild(bar); submit(true, "Apply"); };
+    no.onclick = () => { el.removeChild(bar); submit(false, "Cancel"); };
+  } else if (pending && pending.type === "clarify") {
+    add("director", pending.question);
+  }
+}
+
+async function submit(value, label) {
+  $("send").disabled = true;
+  add("user", label === undefined ? value : label);
+  const typing = add("system", "Director is thinking…"); typing.classList.add("typing");
+  try {
+    const result = pending
+      ? await api(project("/chat/" + state.thread + "/resume"), {value: value})
+      : await api(project("/chat"), {message: value, thread_id: state.thread});
+    typing.remove();
+    show(result);
+  } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
+  $("send").disabled = false;
+  $("input").focus();
+  refresh();
+}
+
+async function newGame() {
+  state = {pid: (await api("/projects", {name: "Untitled game"})).project_id, log: []};
+  save(); start();
+}
+function start() {
+  $("pid").textContent = state.pid;
+  $("log").innerHTML = "";
+  pending = null;
+  const log = state.log || [];
+  state.log = [];
+  if (!log.length) add("director", GREETING); else log.forEach(([r, t]) => add(r, t));
+  refresh().catch(() => newGame());
+}
+
+$("form").onsubmit = (e) => { e.preventDefault(); const v = $("input").value.trim(); if (v && !$("send").disabled) { $("input").value = ""; submit(v); } };
+$("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("form").requestSubmit(); } };
+$("new").onclick = () => { if (confirm("Start a new game? The current one stays saved on the server.")) newGame(); };
+state.pid ? start() : newGame();
+</script>
+</body>
+</html>

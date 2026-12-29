@@ -1,9 +1,10 @@
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 from .config import Settings
@@ -49,6 +50,10 @@ def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) 
 
     def rt(request: Request) -> Runtime:
         return request.app.state.rt
+
+    @app.get("/", include_in_schema=False)
+    async def chat_page() -> FileResponse:
+        return FileResponse(Path(__file__).parent / "static" / "index.html")
 
     @app.post("/projects")
     async def create_project(body: CreateProject, request: Request) -> dict:
