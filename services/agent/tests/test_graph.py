@@ -100,3 +100,11 @@ async def test_string_false_in_approval_dict_is_not_consent():
     assert not _is_approval({"approved": "false"})
     assert not _is_approval({"approved": "no"})
     assert _is_approval({"approved": "yes"}) and _is_approval({"approved": True})
+
+
+def test_last_human_text_is_plain_str():
+    from langchain_core.messages import HumanMessage
+
+    from laken_agent.graph.build import _last_human_text
+
+    assert type(_last_human_text([HumanMessage("hello")])) is str

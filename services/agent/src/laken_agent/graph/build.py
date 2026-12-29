@@ -52,7 +52,8 @@ class AgentDeps:
 def _last_human_text(messages: list[AnyMessage]) -> str:
     for m in reversed(messages):
         if isinstance(m, HumanMessage):
-            return m.text if isinstance(m.text, str) else str(m.content)
+            # str(): langchain-core returns a str subclass that google-genai serializes as {}
+            return str(m.text)
     return ""
 
 
