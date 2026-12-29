@@ -1,4 +1,5 @@
 import contextlib
+import logging
 from dataclasses import dataclass
 
 from langchain_core.embeddings import Embeddings
@@ -25,7 +26,10 @@ class Runtime:
     async def reindex_rules(self, project_id: str) -> None:
         """Sync semantic rule memory with the current world version (e.g. after a rollback)."""
         _, world = await self.repo.get_state(project_id)
-        await self.memory.index_rules(project_id, list(world.rules.values()))
+        try:
+            await self.memory.index_rules(project_id, list(world.rules.values()))
+        except Exception:  # the rollback is already saved; a stale index must not report it as failed
+            logging.getLogger(__name__).warning("rule re-indexing failed for %s", project_id, exc_info=True)
 
     async def aclose(self) -> None:
         await self.stack.aclose()
