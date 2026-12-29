@@ -1,0 +1,84 @@
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from .config import Settings
+from .graph.runner import TurnResult
+from .runtime import Runtime, build_pg_runtime
+from .world.repo import ProjectNotFound, VersionNotFound, WorldVersion
+
+
+class CreateProject(BaseModel):
+    name: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    thread_id: str | None = None
+
+
+class ResumeRequest(BaseModel):
+    value: Any
+
+
+class RollbackRequest(BaseModel):
+    version: int
+
+
+def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        factory = runtime_factory or (lambda: build_pg_runtime(Settings()))
+        app.state.rt = await factory()
+        try:
+            yield
+        finally:
+            await app.state.rt.aclose()
+
+    app = FastAPI(title="Laken Creative Director", lifespan=lifespan)
+
+    @app.exception_handler(ProjectNotFound)
+    async def _project_missing(_: Request, exc: ProjectNotFound):
+        return JSONResponse(status_code=404, content={"detail": f"project {exc.args[0]} not found"})
+
+    def rt(request: Request) -> Runtime:
+        return request.app.state.rt
+
+    @app.post("/projects")
+    async def create_project(body: CreateProject, request: Request) -> dict:
+        return {"project_id": await rt(request).repo.create_project(body.name)}
+
+    @app.get("/projects/{project_id}/world")
+    async def get_world(project_id: str, request: Request) -> dict:
+        version, state = await rt(request).repo.get_state(project_id)
+        return {"version": version, "world": state.model_dump(mode="json")}
+
+    @app.get("/projects/{project_id}/history")
+    async def history(project_id: str, request: Request) -> list[WorldVersion]:
+        return await rt(request).repo.history(project_id)
+
+    @app.post("/projects/{project_id}/rollback")
+    async def rollback(project_id: str, body: RollbackRequest, request: Request) -> dict:
+        try:
+            return {"version": await rt(request).repo.rollback(project_id, body.version)}
+        except VersionNotFound:
+            raise HTTPException(404, f"version {body.version} not found")
+
+    @app.post("/projects/{project_id}/chat")
+    async def chat(project_id: str, body: ChatRequest, request: Request) -> TurnResult:
+        await rt(request).repo.get_state(project_id)
+        return await rt(request).runner.send(project_id, body.message, body.thread_id)
+
+    @app.post("/projects/{project_id}/chat/{thread_id}/resume")
+    async def resume(project_id: str, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:
+        return await rt(request).runner.resume(project_id, thread_id, body.value)
+
+    @app.get("/props/search")
+    async def search_props(q: str, request: Request, k: int = 8) -> list[dict]:
+        return [p.model_dump() for p in await rt(request).memory.search_props(q, k)]
+
+    return app

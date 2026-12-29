@@ -1,0 +1,94 @@
+import argparse
+import asyncio
+import json
+import sys
+
+
+def _run(coro):
+    # psycopg's async driver needs a selector event loop on Windows.
+    return asyncio.run(coro, loop_factory=asyncio.SelectorEventLoop if sys.platform == "win32" else None)
+
+
+async def _serve(host: str, port: int) -> None:
+    import uvicorn
+
+    from .api import create_app
+
+    await uvicorn.Server(uvicorn.Config(create_app(), host=host, port=port)).serve()
+
+
+async def _seed_props() -> None:
+    from .config import Settings
+    from .memory.semantic import load_seed_props
+    from .runtime import build_pg_runtime
+
+    rt = await build_pg_runtime(Settings())
+    try:
+        props = load_seed_props()
+        await rt.memory.upsert_props(props)
+        print(f"Seeded {len(props)} props")
+    finally:
+        await rt.aclose()
+
+
+async def _chat(project_id: str | None, name: str) -> None:
+    from .config import Settings
+    from .runtime import build_pg_runtime
+
+    rt = await build_pg_runtime(Settings())
+    try:
+        project_id = project_id or await rt.repo.create_project(name)
+        print(f"Project {project_id}. Type /world, /history, /rollback N, or /quit.")
+        thread_id = None
+        while True:
+            line = (await asyncio.to_thread(input, "you> ")).strip()
+            if not line:
+                continue
+            if line == "/quit":
+                return
+            if line == "/world":
+                version, state = await rt.repo.get_state(project_id)
+                print(f"v{version}", json.dumps(state.model_dump(mode="json", exclude_defaults=True), indent=2))
+                continue
+            if line == "/history":
+                for v in await rt.repo.history(project_id):
+                    print(f"v{v.version}  {v.summary}")
+                continue
+            if line.startswith("/rollback"):
+                print(f"Now at v{await rt.repo.rollback(project_id, int(line.split()[1]))}")
+                continue
+            result = await rt.runner.send(project_id, line, thread_id)
+            thread_id = result.thread_id
+            while True:
+                for reply in result.replies:
+                    print(f"director> {reply}")
+                if not result.interrupt:
+                    break
+                if result.interrupt["type"] == "clarify":
+                    prompt = f"director> {result.interrupt['question']}\nyou> "
+                else:
+                    prompt = f"director> {result.interrupt['summary']} — this removes data. Apply? [y/N] "
+                answer = (await asyncio.to_thread(input, prompt)).strip()
+                result = await rt.runner.resume(project_id, thread_id, answer)
+    finally:
+        await rt.aclose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="laken-agent")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    serve = sub.add_parser("serve", help="run the HTTP API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    sub.add_parser("seed-props", help="load the starter prop library into pgvector")
+    chat = sub.add_parser("chat", help="chat with the Creative Director in the terminal")
+    chat.add_argument("--project", help="existing project id")
+    chat.add_argument("--name", default="Untitled world")
+    args = parser.parse_args()
+
+    if args.cmd == "serve":
+        _run(_serve(args.host, args.port))
+    elif args.cmd == "seed-props":
+        _run(_seed_props())
+    else:
+        _run(_chat(args.project, args.name))
