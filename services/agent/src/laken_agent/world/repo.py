@@ -1,4 +1,4 @@
-"""World Graph persistence: every commit stores a full snapshot so any version can be restored."""
+"""World Graph persistence: every version stores a full world snapshot and the plan, so any version can be restored."""
 
 import uuid
 from datetime import UTC, datetime
@@ -44,6 +44,7 @@ class InMemoryWorldRepo:
     def __init__(self) -> None:
         self._projects: dict[str, list[tuple[WorldVersion, WorldState]]] = {}
         self._briefs: dict[str, CreativeBrief] = {}
+        self._version_briefs: dict[tuple[str, int], CreativeBrief] = {}
 
     def _versions(self, project_id: str):
         if project_id not in self._projects:
@@ -55,6 +56,8 @@ class InMemoryWorldRepo:
         version = len(versions)
         meta = WorldVersion(version=version, summary=summary, patch=patch, created_at=datetime.now(UTC))
         versions.append((meta, state))
+        if project_id in self._briefs:
+            self._version_briefs[project_id, version] = self._briefs[project_id]
         return version
 
     async def create_project(self, name: str) -> str:
@@ -76,6 +79,8 @@ class InMemoryWorldRepo:
         versions = self._versions(project_id)
         if not 0 <= version < len(versions):
             raise VersionNotFound(version)
+        if (project_id, version) in self._version_briefs:
+            self._briefs[project_id] = self._version_briefs[project_id, version]
         return self._append(project_id, versions[version][1].model_copy(deep=True), f"Rollback to v{version}", None)
 
     async def history(self, project_id: str) -> list[WorldVersion]:
@@ -87,5 +92,5 @@ class InMemoryWorldRepo:
         return brief.model_copy(deep=True) if brief else None
 
     async def save_brief(self, project_id: str, brief: CreativeBrief) -> None:
-        self._versions(project_id)
-        self._briefs[project_id] = brief.model_copy(deep=True)
+        current = self._versions(project_id)[-1][0].version
+        self._briefs[project_id] = self._version_briefs[project_id, current] = brief.model_copy(deep=True)

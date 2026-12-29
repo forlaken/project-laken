@@ -138,3 +138,24 @@ async def test_rollback_to_empty_world_keeps_planning():
     pid = await rt.repo.create_project("t")
     await rt.repo.rollback(pid, 0)
     assert (await rt.runner.send(pid, "a lake game")).phase == "interviewing"
+
+
+async def test_rollback_restores_the_plan_of_that_version():
+    rt = runtime(ScriptedLLM())
+    pid = await rt.repo.create_project("t")
+    await rt.repo.commit_patch(pid, WorldPatch.model_validate(BUILD))
+    await rt.repo.save_brief(pid, CreativeBrief(**FULL, status="built"))
+    await rt.repo.commit_patch(
+        pid,
+        WorldPatch.model_validate(
+            {
+                "summary": "rule",
+                "ops": [{"op": "LOCK_RULE", "rule": {"id": "r2", "category": "lore", "text": "Hunting"}}],
+            }
+        ),
+    )
+    await rt.repo.save_brief(pid, CreativeBrief(**{**FULL, "premise": "hunting"}, status="built"))
+    await rt.repo.rollback(pid, 1)
+    assert (await rt.repo.get_brief(pid)).premise == FULL["premise"]
+    await rt.repo.rollback(pid, 2)
+    assert (await rt.repo.get_brief(pid)).premise == "hunting"

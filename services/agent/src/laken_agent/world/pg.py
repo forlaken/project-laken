@@ -33,6 +33,8 @@ class PgWorldRepo:
     async def _write(
         self, conn: AsyncConnection, project_id: str, version: int, state: WorldState, summary: str, patch: dict | None
     ) -> int:
+        b = self.t.project_briefs
+        brief = (await conn.execute(select(b.c.data).where(b.c.project_id == project_id))).scalar_one_or_none()
         await conn.execute(
             insert(self.t.world_versions).values(
                 project_id=project_id,
@@ -40,6 +42,7 @@ class PgWorldRepo:
                 summary=summary,
                 patch=patch,
                 snapshot=state.model_dump(mode="json"),
+                brief=brief,
             )
         )
         for name, table in self.t.projections.items():
@@ -88,6 +91,12 @@ class PgWorldRepo:
         async with self.engine.begin() as conn:
             current = await self._lock_current(conn, project_id)
             state = await self._snapshot(conn, project_id, version)
+            wv = self.t.world_versions
+            brief = (
+                await conn.execute(select(wv.c.brief).where(wv.c.project_id == project_id, wv.c.version == version))
+            ).scalar_one_or_none()
+            if brief is not None:
+                await conn.execute(self._upsert_brief(project_id, brief))
             return await self._write(conn, project_id, current + 1, state, f"Rollback to v{version}", None)
 
     async def history(self, project_id: str) -> list[WorldVersion]:
@@ -111,9 +120,17 @@ class PgWorldRepo:
             data = (await conn.execute(select(b.c.data).where(b.c.project_id == project_id))).scalar_one_or_none()
         return CreativeBrief.model_validate(data) if data is not None else None
 
-    async def save_brief(self, project_id: str, brief: CreativeBrief) -> None:
+    def _upsert_brief(self, project_id: str, data: dict):
         b = self.t.project_briefs
-        stmt = pg_insert(b).values(project_id=project_id, data=brief.model_dump(mode="json"))
-        upsert = stmt.on_conflict_do_update(index_elements=[b.c.project_id], set_={"data": stmt.excluded.data})
+        stmt = pg_insert(b).values(project_id=project_id, data=data)
+        return stmt.on_conflict_do_update(index_elements=[b.c.project_id], set_={"data": stmt.excluded.data})
+
+    async def save_brief(self, project_id: str, brief: CreativeBrief) -> None:
+        data = brief.model_dump(mode="json")
+        wv = self.t.world_versions
         async with self.engine.begin() as conn:
-            await conn.execute(upsert)
+            current = await self._lock_current(conn, project_id)
+            await conn.execute(self._upsert_brief(project_id, data))
+            await conn.execute(
+                update(wv).where(wv.c.project_id == project_id, wv.c.version == current).values(brief=data)
+            )

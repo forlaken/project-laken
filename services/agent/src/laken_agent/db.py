@@ -38,6 +38,7 @@ class Tables:
             Column("summary", Text, nullable=False),
             Column("patch", JSONB),
             Column("snapshot", JSONB, nullable=False),
+            Column("brief", JSONB),
             Column("created_at", DateTime(timezone=True), server_default=func.now()),
             PrimaryKeyConstraint("project_id", "version"),
         )
@@ -87,3 +88,4 @@ class Tables:
         async with engine.begin() as conn:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(self.metadata.create_all)
+            await conn.execute(text("ALTER TABLE world_versions ADD COLUMN IF NOT EXISTS brief JSONB"))

@@ -82,3 +82,16 @@ async def test_brief_persists(rt):
     await rt.repo.save_brief(pid, CreativeBrief(premise="a found lighthouse", status="review"))
     brief = await rt.repo.get_brief(pid)
     assert brief.premise == "a found lighthouse" and brief.status == "review" and brief.key_characters == []
+
+
+async def test_rollback_restores_plan(rt):
+    from laken_agent.world.brief import CreativeBrief
+
+    pid = await rt.repo.create_project("pg")
+    await rt.repo.save_brief(pid, CreativeBrief(premise="planning"))
+    await rt.repo.commit_patch(pid, WorldPatch.model_validate({"summary": "cove", "ops": [ZONE]}))
+    await rt.repo.save_brief(pid, CreativeBrief(premise="built", status="built"))
+    await rt.repo.rollback(pid, 0)
+    assert (await rt.repo.get_brief(pid)).premise == "planning"
+    await rt.repo.rollback(pid, 1)
+    assert (await rt.repo.get_brief(pid)).status == "built"
