@@ -55,7 +55,9 @@ async def _chat(project_id: str | None, name: str) -> None:
                     print(f"v{v.version}  {v.summary}")
                 continue
             if line.startswith("/rollback"):
-                print(f"Now at v{await rt.repo.rollback(project_id, int(line.split()[1]))}")
+                version = await rt.repo.rollback(project_id, int(line.split()[1]))
+                await rt.reindex_rules(project_id)
+                print(f"Now at v{version}")
                 continue
             result = await rt.runner.send(project_id, line, thread_id)
             thread_id = result.thread_id

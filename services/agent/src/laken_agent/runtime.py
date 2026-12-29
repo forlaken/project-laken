@@ -22,6 +22,11 @@ class Runtime:
     runner: AgentRunner
     stack: contextlib.AsyncExitStack
 
+    async def reindex_rules(self, project_id: str) -> None:
+        """Sync semantic rule memory with the current world version (e.g. after a rollback)."""
+        _, world = await self.repo.get_state(project_id)
+        await self.memory.index_rules(project_id, list(world.rules.values()))
+
     async def aclose(self) -> None:
         await self.stack.aclose()
 

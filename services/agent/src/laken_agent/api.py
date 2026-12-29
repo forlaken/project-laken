@@ -64,9 +64,11 @@ def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) 
     @app.post("/projects/{project_id}/rollback")
     async def rollback(project_id: str, body: RollbackRequest, request: Request) -> dict:
         try:
-            return {"version": await rt(request).repo.rollback(project_id, body.version)}
+            version = await rt(request).repo.rollback(project_id, body.version)
         except VersionNotFound:
             raise HTTPException(404, f"version {body.version} not found")
+        await rt(request).reindex_rules(project_id)
+        return {"version": version}
 
     @app.post("/projects/{project_id}/chat")
     async def chat(project_id: str, body: ChatRequest, request: Request) -> TurnResult:
