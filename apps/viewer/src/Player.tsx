@@ -101,6 +101,7 @@ export function Player({ spawn, ground, pose, board }: { spawn: Point; ground: G
     v.fall = grounded ? (keys.jump ? JUMP : -1) : v.fall + GRAVITY * dt;
     controller.computeColliderMovement(collider.current, { x, y: v.fall * dt, z });
     const move = controller.computedMovement();
+    if (board) v.speed = Math.min(v.speed, Math.hypot(move.x, move.z) / dt); // a blocked board loses its speed
     const p = body.current.translation();
     let next = { x: p.x + move.x, y: p.y + move.y, z: p.z + move.z };
     if (next.y < -100) next = { x: start[0], y: start[1], z: start[2] }; // fell off the world
