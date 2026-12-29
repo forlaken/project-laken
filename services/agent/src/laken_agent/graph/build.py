@@ -175,7 +175,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         except PatchError as e:
             return {"outcome": {"status": "failed", "errors": e.errors}}
         _, world = await deps.repo.get_state(pid)
-        await deps.memory.index_rules(pid, list(world.rules.values()))
+        try:
+            await deps.memory.index_rules(pid, list(world.rules.values()))
+        except Exception:  # noqa: BLE001 - the patch is already saved; never re-run the commit
+            log.warning("rule indexing failed after committing v%s", version, exc_info=True)
         if deps.on_commit:
             await deps.on_commit(pid, version, patch)
         return {"outcome": {"status": "committed", "version": version, "summary": patch.summary}}
@@ -205,7 +208,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         ("commit", commit),
         ("respond", respond),
     ]:
-        g.add_node(name, fn, retry_policy=GEMINI_RETRY)
+        # commit writes a new version, so a retry would duplicate it.
+        g.add_node(name, fn, retry_policy=None if name == "commit" else GEMINI_RETRY)
     g.add_edge(START, "load_context")
     g.add_edge("load_context", "route")
     g.add_conditional_edges("route", after_route, ["clarify", "draft_patch", "answer"])
