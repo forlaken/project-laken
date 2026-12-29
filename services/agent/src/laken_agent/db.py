@@ -69,6 +69,18 @@ class Tables:
             Column("data", JSONB, nullable=False),
             Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
         )
+        self.generation_jobs = Table(
+            "generation_jobs",
+            md,
+            Column("id", Text, primary_key=True),
+            Column("project_id", Text, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
+            Column("world_version", Integer, nullable=False),
+            Column("status", Text, nullable=False),
+            Column("error", Text),
+            Column("manifest", JSONB),
+            Column("created_at", DateTime(timezone=True), nullable=False),
+            Column("finished_at", DateTime(timezone=True)),
+        )
         self.rule_embeddings = Table(
             "rule_embeddings",
             md,

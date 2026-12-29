@@ -106,6 +106,10 @@ class PgWorldRepo:
                 raise ProjectNotFound(project_id)
             return version, await self._snapshot(conn, project_id, version)
 
+    async def get_version(self, project_id: str, version: int) -> WorldState:
+        async with self.engine.connect() as conn:
+            return await self._snapshot(conn, project_id, version)
+
     async def commit_patch(self, project_id: str, patch: WorldPatch) -> int:
         async with self.engine.begin() as conn:
             current = await self._lock_current(conn, project_id)

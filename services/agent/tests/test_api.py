@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from laken_agent.api import create_app
 from laken_agent.config import Settings
 from laken_agent.graph.build import EditDraft, RouteDecision
+from laken_agent.jobs import run_job
 from laken_agent.memory.semantic import load_seed_props
 from laken_agent.runtime import build_memory_runtime
 
@@ -48,3 +49,19 @@ def test_chat_page_is_served():
     with make_client() as client:
         res = client.get("/")
         assert res.status_code == 200 and "Creative Director" in res.text
+
+
+def test_generate_game_compiles_a_manifest():
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo", "skip_planning": True}).json()["project_id"]
+        assert client.post(f"/projects/{pid}/generate").status_code == 409  # nothing built yet
+        assert client.get(f"/projects/{pid}/jobs/latest").json() is None
+        client.post(f"/projects/{pid}/chat", json={"message": "make a cove"})
+        job = client.post(f"/projects/{pid}/generate").json()
+        assert (job["world_version"], job["status"]) == (1, "queued")
+        rt = client.app.state.rt  # stand in for the worker process
+        client.portal.call(run_job, client.portal.call(rt.jobs.claim), rt.repo, rt.jobs, rt.memory.search_props)
+        assert client.get(f"/projects/{pid}/jobs/latest").json()["status"] == "done"
+        manifest = client.get(f"/projects/{pid}/jobs/{job['id']}/manifest").json()
+        assert manifest["world_version"] == 1 and manifest["zones"][0]["id"] == "cove"
+        assert client.get(f"/projects/{pid}/jobs/job_missing/manifest").status_code == 404
