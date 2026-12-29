@@ -39,10 +39,13 @@ PATCH_GUIDELINES = (
   creatures and landmarks, write a vivid visual description in asset_query for 3D generation.
 - A zone is one continuous walkable map (256 m across by default; walking 100 m takes 20 s). Each distinct place
   in it (a village, a resort, a lakeshore) is an "area" entity in that zone. Add another zone only for a separate
-  map the player travels to, such as a cave or an interior.
+  map the player travels to, such as a cave or an interior. To join separate zones into one map, add an area
+  per place in the zone you keep, move each entity there with UPDATE_ENTITY (zone_id, placement near its area,
+  position null), then REMOVE_ZONE the emptied zones.
 - Keep terrain walkable: height_scale 10-40 m for rolling ground, up to 60 m for dramatic mountains.
 - Leave placement.position null unless the user gives coordinates: put each entity near its area, or near
   something in that area, with placement.near. Layout spreads the areas across the zone and arranges the rest.
+- The summary describes only what the ops do; never claim a change the ops don't make.
 - Quests need an npc giver and an existing target; avoid prerequisite cycles.
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
