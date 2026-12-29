@@ -1,11 +1,12 @@
 import { KeyboardControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { Physics } from "@react-three/rapier";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadManifest, type Manifest, type Point } from "./manifest";
-import { Player } from "./Player";
+import { Player, type Pose } from "./Player";
 import type { Ground } from "./terrain";
 import { ZoneScene } from "./World";
+import { WorldMap } from "./WorldMap";
 
 const KEYS = [
   { name: "forward", keys: ["KeyW", "ArrowUp"] },
@@ -56,6 +57,7 @@ export function App() {
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [error, setError] = useState("");
+  const pose = useRef<Pose>({ x: 0, z: 0, yaw: 0 }).current;
   const grounds = useMemo(() => (manifest ? groundsOf(manifest) : {}), [manifest]);
 
   useEffect(() => {
@@ -86,11 +88,12 @@ export function App() {
           <Suspense fallback={null}>
             <Physics timeStep="vary">
               <ZoneScene key={zone.id} zone={zone} ground={grounds[zone.id]} instances={instances} />
-              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} />
+              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} />
             </Physics>
           </Suspense>
         </Canvas>
       </div>
+      <WorldMap zone={zone} ground={grounds[zone.id]} instances={instances} pose={pose} onGo={goTo} />
       <div className="hud">
         <b>World v{manifest.world_version}</b> · {zone.name}
         <select value="" onChange={(e) => goTo(e.target.value)}>
@@ -103,7 +106,7 @@ export function App() {
             </option>
           ))}
         </select>
-        <div>Click to look around · WASD move · Shift run · Space jump · Esc frees the mouse</div>
+        <div>Click to look around · WASD move · Shift run · Space jump · M map · Esc frees the mouse</div>
       </div>
     </KeyboardControls>
   );

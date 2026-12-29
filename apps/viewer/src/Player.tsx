@@ -15,12 +15,19 @@ const GRAVITY = -20;
 const CAMERA_DISTANCE = 6;
 const MOUSE_SPEED = 0.003;
 
+/** Where the player is and which way the camera looks (yaw 0 looks toward -Z); updated every frame. */
+export interface Pose {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
 /**
  * The hero: a capsule moved by Rapier's character controller (it slides along walls, climbs
  * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
  * in front of any hill or object that would hide the player.
  */
-export function Player({ spawn, ground }: { spawn: Point; ground: Ground }) {
+export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; pose: Pose }) {
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
@@ -74,6 +81,7 @@ export function Player({ spawn, ground }: { spawn: Point; ground: Ground }) {
     let next = { x: p.x + move.x, y: p.y + move.y, z: p.z + move.z };
     if (next.y < -100) next = { x: start[0], y: start[1], z: start[2] }; // fell off the world
     body.current.setNextKinematicTranslation(next);
+    Object.assign(pose, { x: next.x, z: next.z, yaw: v.yaw });
     if (model.current && (x || z)) model.current.rotation.y = Math.atan2(x, z);
 
     // Third-person camera behind the player, pulled in front of whatever collider blocks the view.
