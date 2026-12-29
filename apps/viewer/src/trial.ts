@@ -4,7 +4,7 @@
  * back to the model that wrote the code.
  */
 import type { Manifest } from "./manifest";
-import { loadMechanic, type MoveInput, type MoveState, type Step } from "./sandbox.ts";
+import { GRAVITY, JUMP, loadMechanic, type MoveInput, type MoveState, type Step } from "./sandbox.ts";
 import { groundsOf, heightAt, type Ground } from "./terrain.ts";
 
 const DT = 1 / 30;
@@ -31,6 +31,7 @@ const MAX_HEIGHT = 200; // metres above the ground
 function play(step: Step, ground: Ground, start: [number, number], keys: Partial<MoveInput>, seconds: number): number {
   let [x, z] = start,
     y = heightAt(ground, x, z),
+    fall = 0,
     travelled = 0;
   let state: MoveState = { speed: 0, yaw: 0, vy: null };
   for (let t = 0; t < seconds; t += DT) {
@@ -51,7 +52,10 @@ function play(step: Step, ground: Ground, start: [number, number], keys: Partial
     x += dx;
     z += dz;
     travelled += Math.hypot(dx, dz);
-    y = Math.max(heightAt(ground, x, z), state.vy == null ? heightAt(ground, x, z) : y + state.vy * DT);
+    // Vertical motion as in Player: normal gravity and jumping unless the mechanic sets vy.
+    fall = y <= floor + 0.05 ? (keys.jump ? JUMP : -1) : fall + GRAVITY * DT;
+    if (state.vy != null) fall = state.vy;
+    y = Math.max(heightAt(ground, x, z), y + fall * DT);
     if (y - heightAt(ground, x, z) > MAX_HEIGHT) throw new Error(`flew more than ${MAX_HEIGHT} m above the ground`);
   }
   return travelled;

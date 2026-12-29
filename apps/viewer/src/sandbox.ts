@@ -12,6 +12,10 @@
  */
 import { getQuickJS, shouldInterruptAfterDeadline } from "quickjs-emscripten";
 
+/** Normal gravity, used while a mechanic returns `vy: null`: jump speed and pull, in metres per second (squared). */
+export const JUMP = 7;
+export const GRAVITY = -20;
+
 export interface MoveState {
   speed: number;
   yaw: number;

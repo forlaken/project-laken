@@ -5,15 +5,13 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Mechanic, Point } from "./manifest";
 import { ride } from "./mechanics";
-import type { MoveInput, MoveState, Step } from "./sandbox";
+import { GRAVITY, JUMP, type MoveInput, type MoveState, type Step } from "./sandbox";
 import { heightAt, type Ground } from "./terrain";
 
 const HEIGHT = 1.8; // same as the hero placeholder
 const RADIUS = 0.35;
 const WALK = 5; // metres per second
 const RUN = 9;
-const JUMP = 7;
-const GRAVITY = -20;
 const CAMERA_DISTANCE = 6;
 const MOUSE_SPEED = 0.003;
 const CARVE = 1.5; // radians per second when steering a board
