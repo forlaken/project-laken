@@ -26,7 +26,8 @@ step(state, input, world) returning the next state:
   downhill), whether the player is on the ground, and metres above the ground.
 Speeds are capped at 40 m/s and holding W must move the player. The code is played on the world's terrain
 before it ships. Only movement is possible: set feasible to false if the mechanic mainly needs aiming,
-items, menus or other characters, and describe in still_missing any part your code leaves out."""
+items, menus or other characters. Describe in controls how to play it, and in still_missing any part your
+code leaves out."""
 
 
 PATCH_GUIDELINES = (

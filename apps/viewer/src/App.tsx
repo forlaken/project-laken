@@ -49,10 +49,10 @@ function placesOf(m: Manifest): Place[] {
 
 /** A HUD line for a mechanic: its controls, and what isn't playable yet. */
 function mechanicHint(m: Mechanic, playable: boolean, on: boolean): string {
-  const controls = m.kind === "board" ? "A/D carve, W push, S brake" : "WASD and Space, AI-built";
+  const controls = m.kind === "board" ? "A/D carve, W push, S brake" : `AI-built: ${m.controls || "WASD and Space"}`;
   const use = playable ? (on ? `on: ${controls}, B to switch` : "B to switch to it") : "";
   const tested = m.tested && `tuned: ${m.tested.avg_speed} m/s average, ${m.tested.top_speed} m/s top`;
-  const gap = m.missing ? `not playable yet: ${m.missing}` : m.kind ? "" : "not playable yet";
+  const gap = m.missing ? `${playable ? "not included yet" : "not playable yet"}: ${m.missing}` : playable ? "" : "not playable yet";
   return [m.name, use, tested, gap].filter(Boolean).join(" · ");
 }
 

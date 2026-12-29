@@ -148,4 +148,5 @@ def test_mechanics_carry_into_the_manifest():
         "missing": None,
         "tested": None,
         "code": None,
+        "controls": None,
     }

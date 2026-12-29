@@ -29,6 +29,7 @@ class MechanicCode(BaseModel):
 
     feasible: bool = Field(description="False if the mechanic mainly needs more than moving the player")
     code: str = Field(default="", description="Plain JavaScript defining step(state, input, world)")
+    controls: str = Field(default="", description="How to play it, e.g. 'Space to jump, Shift in the air to glide'")
     still_missing: str | None = Field(default=None, description="What the code doesn't cover, e.g. 'shooting'")
 
 
@@ -51,7 +52,14 @@ async def _build(mechanic: ManifestMechanic, manifest: WorldManifest, llm: Any) 
             return mechanic
         problems = await asyncio.to_thread(run_node, "trial.mjs", json.dumps({"code": attempt.code, "manifest": world}))
         if not problems:
-            return mechanic.model_copy(update={"kind": None, "code": attempt.code, "missing": attempt.still_missing})
+            return mechanic.model_copy(
+                update={
+                    "kind": None,
+                    "code": attempt.code,
+                    "controls": attempt.controls,
+                    "missing": attempt.still_missing,
+                }
+            )
         messages += [AIMessage(attempt.code), HumanMessage("The trial run found problems:\n- " + "\n- ".join(problems))]
     log.warning("couldn't build mechanic %s in %d attempts", mechanic.id, MAX_ATTEMPTS)
     return mechanic
