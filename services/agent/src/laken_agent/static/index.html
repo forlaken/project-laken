@@ -72,6 +72,7 @@ const GREETING = "Hi! Before we build anything, let's plan your game together. W
 const $ = (id) => document.getElementById(id);
 let state = JSON.parse(localStorage.getItem("laken") || "{}");
 let pending = null;
+let actionBar = null;
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -140,15 +141,17 @@ function show(result) {
     const yes = document.createElement("button"); yes.textContent = "Apply";
     const no = document.createElement("button"); no.textContent = "Cancel"; no.className = "secondary";
     bar.append(yes, no);
+    actionBar = bar;
     const el = add("director", pending.summary + "\nThis removes: " + removed + ".", bar);
-    yes.onclick = () => { el.removeChild(bar); submit(true, "Apply"); };
-    no.onclick = () => { el.removeChild(bar); submit(false, "Cancel"); };
+    yes.onclick = () => submit(true, "Apply");
+    no.onclick = () => submit(false, "Cancel");
   } else if (pending && pending.type === "clarify") {
     add("director", pending.question);
   }
 }
 
 async function submit(value, label) {
+  if (actionBar) { actionBar.remove(); actionBar = null; }
   $("send").disabled = true;
   add("user", label === undefined ? value : label);
   const typing = add("system", "Director is thinking…"); typing.classList.add("typing");
