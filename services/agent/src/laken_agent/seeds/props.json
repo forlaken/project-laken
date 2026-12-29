@@ -1,0 +1,22 @@
+[
+  {"id": "tree_oak", "name": "Oak tree", "description": "Broad leafy deciduous tree with a thick trunk", "tags": ["tree", "forest", "foliage", "nature"]},
+  {"id": "tree_pine", "name": "Pine tree", "description": "Tall conifer with layered needle branches", "tags": ["tree", "forest", "snow", "mountain", "nature"]},
+  {"id": "tree_palm", "name": "Palm tree", "description": "Curved trunk with large fronds", "tags": ["tree", "coast", "beach", "tropical"]},
+  {"id": "bush_round", "name": "Round bush", "description": "Small leafy shrub", "tags": ["bush", "foliage", "meadow", "forest"]},
+  {"id": "rock_boulder", "name": "Boulder", "description": "Large mossy rock", "tags": ["rock", "stone", "mountain", "nature"]},
+  {"id": "rock_cluster", "name": "Rock cluster", "description": "Group of small stones", "tags": ["rock", "stone", "path"]},
+  {"id": "barrel_wood", "name": "Wooden barrel", "description": "Banded oak barrel for storage", "tags": ["barrel", "container", "village", "tavern"]},
+  {"id": "crate_wood", "name": "Wooden crate", "description": "Nailed plank crate", "tags": ["crate", "box", "container", "village", "dock"]},
+  {"id": "fence_wood", "name": "Wooden fence", "description": "Rustic split-rail fence segment", "tags": ["fence", "farm", "village", "boundary"]},
+  {"id": "lantern_iron", "name": "Iron lantern", "description": "Hanging lantern with a warm candle glow", "tags": ["lantern", "light", "village", "item"]},
+  {"id": "campfire", "name": "Campfire", "description": "Ring of stones around crackling logs", "tags": ["fire", "camp", "light", "rest"]},
+  {"id": "well_stone", "name": "Stone well", "description": "Round village well with a wooden roof and bucket", "tags": ["well", "water", "village", "landmark"]},
+  {"id": "market_stall", "name": "Market stall", "description": "Wooden stall with a striped canvas awning", "tags": ["market", "shop", "village", "merchant"]},
+  {"id": "signpost", "name": "Signpost", "description": "Wooden direction sign with arrows", "tags": ["sign", "path", "road", "navigation"]},
+  {"id": "bridge_wood", "name": "Wooden bridge", "description": "Short plank footbridge over a stream", "tags": ["bridge", "river", "path"]},
+  {"id": "tent_canvas", "name": "Canvas tent", "description": "Small A-frame camping tent", "tags": ["tent", "camp"]},
+  {"id": "anvil", "name": "Anvil", "description": "Blacksmith's iron anvil on a stump", "tags": ["anvil", "blacksmith", "forge", "village"]},
+  {"id": "haystack", "name": "Haystack", "description": "Round bale of golden hay", "tags": ["hay", "farm", "meadow"]},
+  {"id": "chest_treasure", "name": "Treasure chest", "description": "Wooden chest with iron bands and a lock", "tags": ["chest", "treasure", "loot", "item"]},
+  {"id": "statue_stone", "name": "Stone statue", "description": "Weathered statue of an ancient hero", "tags": ["statue", "ruins", "landmark"]}
+]

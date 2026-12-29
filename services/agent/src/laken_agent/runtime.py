@@ -1,0 +1,73 @@
+import contextlib
+import logging
+from dataclasses import dataclass
+
+from langchain_core.embeddings import Embeddings
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from .config import Settings
+from .db import Tables
+from .graph.build import AgentDeps, build_graph
+from .graph.runner import AgentRunner
+from .memory.semantic import InMemorySemanticMemory, PgSemanticMemory, SemanticMemory
+from .world.pg import PgWorldRepo
+from .world.repo import InMemoryWorldRepo, WorldRepo
+
+
+@dataclass
+class Runtime:
+    repo: WorldRepo
+    memory: SemanticMemory
+    runner: AgentRunner
+    stack: contextlib.AsyncExitStack
+
+    async def reindex_rules(self, project_id: str) -> None:
+        """Sync semantic rule memory with the current world version (e.g. after a rollback)."""
+        _, world = await self.repo.get_state(project_id)
+        try:
+            await self.memory.index_rules(project_id, list(world.rules.values()))
+        except Exception:  # the rollback is already saved; a stale index must not report it as failed
+            logging.getLogger(__name__).warning("rule re-indexing failed for %s", project_id, exc_info=True)
+
+    async def aclose(self) -> None:
+        await self.stack.aclose()
+
+
+def gemini_models(settings: Settings):
+    from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+
+    key = settings.resolved_gemini_key()
+    if not key:
+        raise RuntimeError("Set GEMINI_API_KEY (or LAKEN_GEMINI_API_KEY) to use Gemini")
+    extra = {} if settings.chat_temperature is None else {"temperature": settings.chat_temperature}
+    llm = ChatGoogleGenerativeAI(model=settings.chat_model, google_api_key=key, max_retries=3, **extra)
+    embeddings = GoogleGenerativeAIEmbeddings(
+        model=settings.embedding_model, google_api_key=key, output_dimensionality=settings.embedding_dim
+    )
+    return llm, embeddings
+
+
+async def build_pg_runtime(settings: Settings, llm=None, embeddings: Embeddings | None = None) -> Runtime:
+    if llm is None or embeddings is None:
+        default_llm, default_embeddings = gemini_models(settings)
+        llm, embeddings = llm or default_llm, embeddings or default_embeddings
+    stack = contextlib.AsyncExitStack()
+    engine = create_async_engine(settings.sqlalchemy_url)
+    stack.push_async_callback(engine.dispose)
+    tables = Tables(settings.embedding_dim)
+    await tables.create_all(engine)
+    checkpointer = await stack.enter_async_context(AsyncPostgresSaver.from_conn_string(settings.database_url))
+    await checkpointer.setup()
+    repo = PgWorldRepo(engine, tables)
+    memory = PgSemanticMemory(engine, tables, embeddings)
+    deps = AgentDeps(llm=llm, repo=repo, memory=memory, max_draft_attempts=settings.max_draft_attempts)
+    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), stack)
+
+
+def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 3) -> Runtime:
+    repo = InMemoryWorldRepo()
+    memory = InMemorySemanticMemory(embeddings)
+    deps = AgentDeps(llm=llm, repo=repo, memory=memory, max_draft_attempts=max_draft_attempts)
+    return Runtime(repo, memory, AgentRunner(build_graph(deps, InMemorySaver())), contextlib.AsyncExitStack())

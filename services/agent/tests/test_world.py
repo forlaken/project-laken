@@ -1,0 +1,127 @@
+import pytest
+
+from laken_agent.world.apply import PatchError, apply_patch
+from laken_agent.world.schema import WorldPatch, WorldState
+
+
+def patch(*ops):
+    return WorldPatch.model_validate({"summary": "test", "ops": list(ops)})
+
+
+ZONE = {"op": "ADD_ZONE", "zone": {"id": "cove", "name": "Cove", "biome": "coast"}}
+SMITH = {"op": "ADD_ENTITY", "entity": {"id": "npc_smith", "zone_id": "cove", "type": "npc", "name": "Smith"}}
+LANTERN = {
+    "op": "ADD_ENTITY",
+    "entity": {
+        "id": "item_lantern",
+        "zone_id": "cove",
+        "type": "item",
+        "name": "Lantern",
+        "placement": {"near": "npc_smith"},
+    },
+}
+
+
+def base() -> WorldState:
+    return apply_patch(WorldState(), patch(ZONE, SMITH, LANTERN))
+
+
+def test_add_and_update():
+    state = apply_patch(base(), patch({"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "name": "Old Smith"}))
+    assert state.entities["npc_smith"].name == "Old Smith"
+    assert state.entities["npc_smith"].zone_id == "cove"
+
+
+def test_patch_is_not_applied_in_place():
+    state = base()
+    apply_patch(state, patch({"op": "REMOVE_ENTITY", "entity_id": "item_lantern"}))
+    assert "item_lantern" in state.entities
+
+
+def test_unknown_zone_and_duplicate_ids_are_reported_together():
+    bad_zone = {"op": "ADD_ENTITY", "entity": {"id": "rock", "zone_id": "nowhere", "type": "prop", "name": "Rock"}}
+    with pytest.raises(PatchError) as e:
+        apply_patch(base(), patch(SMITH, bad_zone))
+    assert any("already exists" in m for m in e.value.errors)
+    assert any("unknown zone 'nowhere'" in m for m in e.value.errors)
+
+
+def test_removing_referenced_entity_fails():
+    with pytest.raises(PatchError, match="placed near unknown entity 'npc_smith'"):
+        apply_patch(base(), patch({"op": "REMOVE_ENTITY", "entity_id": "npc_smith"}))
+
+
+def test_quest_cycle_is_a_soft_lock():
+    q = lambda qid, pre: {
+        "op": "ADD_QUEST",
+        "quest": {"id": qid, "title": qid, "giver": "npc_smith", "target_entity": "item_lantern", "prerequisites": pre},
+    }
+    with pytest.raises(PatchError, match="cycle"):
+        apply_patch(base(), patch(q("q_a", ["q_b"]), q("q_b", ["q_a"])))
+
+
+def test_quest_giver_must_be_npc():
+    quest = {
+        "op": "ADD_QUEST",
+        "quest": {"id": "q_x", "title": "x", "giver": "item_lantern", "target_entity": "npc_smith"},
+    }
+    with pytest.raises(PatchError, match="must be an npc"):
+        apply_patch(base(), patch(quest))
+
+
+def test_dialogue_links_are_checked():
+    dlg = {
+        "op": "SET_DIALOGUE",
+        "dialogue": {
+            "id": "dlg_smith",
+            "entity_id": "npc_smith",
+            "start_node": "hi",
+            "nodes": [
+                {"id": "hi", "speaker": "Smith", "text": "Hello", "choices": [{"text": "Bye", "next": "missing"}]}
+            ],
+        },
+    }
+    with pytest.raises(PatchError, match="unknown node 'missing'"):
+        apply_patch(base(), patch(dlg))
+
+
+def test_single_hero():
+    hero = lambda i: {"op": "ADD_ENTITY", "entity": {"id": i, "zone_id": "cove", "type": "hero", "name": i}}
+    with pytest.raises(PatchError, match="only one hero"):
+        apply_patch(base(), patch(hero("hero_a"), hero("hero_b")))
+
+
+def test_rules_lock_and_unlock():
+    rule = {"op": "LOCK_RULE", "rule": {"id": "style_cel", "category": "art_style", "text": "Cel-shaded, warm palette"}}
+    state = apply_patch(base(), patch(rule))
+    assert state.rules["style_cel"].category == "art_style"
+    assert "style_cel" not in apply_patch(state, patch({"op": "UNLOCK_RULE", "rule_id": "style_cel"})).rules
+
+
+def test_destructive_ops():
+    p = patch({"op": "REMOVE_ENTITY", "entity_id": "item_lantern"}, ZONE)
+    assert [op.op for op in p.destructive_ops] == ["REMOVE_ENTITY"]
+
+
+def test_partial_nested_update_keeps_other_fields():
+    state = apply_patch(
+        base(), patch({"op": "UPDATE_ENTITY", "entity_id": "item_lantern", "placement": {"rotation_y": 1.5}})
+    )
+    assert state.entities["item_lantern"].placement.near == "npc_smith"
+    assert state.entities["item_lantern"].placement.rotation_y == 1.5
+
+
+def test_removing_dialogue_unlinks_entities():
+    dlg = {
+        "op": "SET_DIALOGUE",
+        "dialogue": {
+            "id": "dlg_smith",
+            "entity_id": "npc_smith",
+            "start_node": "hi",
+            "nodes": [{"id": "hi", "speaker": "Smith", "text": "Hello"}],
+        },
+    }
+    link = {"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "dialogue_graph_id": "dlg_smith"}
+    state = apply_patch(base(), patch(dlg, link))
+    state = apply_patch(state, patch({"op": "REMOVE_DIALOGUE", "dialogue_id": "dlg_smith"}))
+    assert state.entities["npc_smith"].dialogue_graph_id is None

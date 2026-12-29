@@ -1,0 +1,49 @@
+from fakes import HashEmbedding, ScriptedLLM
+from fastapi.testclient import TestClient
+
+from laken_agent.api import create_app
+from laken_agent.graph.build import EditDraft, RouteDecision
+from laken_agent.memory.semantic import load_seed_props
+from laken_agent.runtime import build_memory_runtime
+
+ZONE = {"op": "ADD_ZONE", "zone": {"id": "cove", "name": "Cove", "biome": "coast"}}
+
+
+def make_client():
+    llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="edit")], EditDraft: [{"summary": "cove", "ops": [ZONE]}]})
+
+    async def factory():
+        rt = build_memory_runtime(llm, HashEmbedding(size=16))
+        await rt.memory.upsert_props(load_seed_props())
+        return rt
+
+    return TestClient(create_app(factory))
+
+
+def test_chat_history_rollback_and_props():
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo", "skip_planning": True}).json()["project_id"]
+        turn = client.post(f"/projects/{pid}/chat", json={"message": "make a cove"}).json()
+        assert turn["outcome"]["version"] == 1
+        assert client.get(f"/projects/{pid}/world").json()["world"]["zones"]["cove"]["biome"] == "coast"
+        assert client.post(f"/projects/{pid}/rollback", json={"version": 0}).json() == {"version": 2}
+        assert client.get(f"/projects/{pid}/world").json()["world"]["zones"] == {}
+        assert [v["version"] for v in client.get(f"/projects/{pid}/history").json()] == [0, 1, 2]
+        assert client.get("/props/search", params={"q": "wooden barrel"}).json()[0]["id"] == "barrel_wood"
+
+
+def test_unknown_project_is_404():
+    with make_client() as client:
+        assert client.post("/projects/proj_missing/chat", json={"message": "hi"}).status_code == 404
+
+
+def test_new_project_starts_with_empty_brief():
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo"}).json()["project_id"]
+        assert client.get(f"/projects/{pid}/brief").json()["status"] == "interviewing"
+
+
+def test_chat_page_is_served():
+    with make_client() as client:
+        res = client.get("/")
+        assert res.status_code == 200 and "Creative Director" in res.text

@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: mirror.gcr.io/pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: laken
+      POSTGRES_PASSWORD: laken
+      POSTGRES_DB: laken
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U laken"]
+      interval: 2s
+      retries: 30
+
+  valkey:
+    image: mirror.gcr.io/valkey/valkey:8
+    ports:
+      - "127.0.0.1:6379:6379"
+
+volumes:
+  pgdata:

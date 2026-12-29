@@ -1,0 +1,175 @@
+"""Pure functions that apply a WorldPatch to a WorldState and check world invariants."""
+
+from pydantic import BaseModel, ValidationError
+
+from .schema import (
+    AddEntity,
+    AddQuest,
+    AddZone,
+    LockRule,
+    RemoveDialogue,
+    RemoveEntity,
+    RemoveQuest,
+    SetDialogue,
+    UnlockRule,
+    UpdateEntity,
+    UpdateQuest,
+    UpdateZone,
+    WorldPatch,
+    WorldState,
+)
+
+
+class PatchError(Exception):
+    def __init__(self, errors: list[str]):
+        super().__init__("; ".join(errors))
+        self.errors = errors
+
+
+def _add(coll: dict, obj: BaseModel, kind: str) -> None:
+    if obj.id in coll:
+        raise PatchError([f"{kind} '{obj.id}' already exists"])
+    coll[obj.id] = obj
+
+
+def _require(coll: dict, key: str, kind: str):
+    if key not in coll:
+        raise PatchError([f"{kind} '{key}' does not exist"])
+    return coll[key]
+
+
+def _merge(base: dict, changes: dict) -> dict:
+    """Deep-merge so a partial nested update (e.g. only `placement.rotation_y`) keeps the other nested fields."""
+    out = dict(base)
+    for k, v in changes.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _update(coll: dict, key: str, op: BaseModel, kind: str, id_field: str) -> None:
+    current = _require(coll, key, kind)
+    changes = op.model_dump(exclude={"op", id_field}, exclude_none=True)
+    try:
+        coll[key] = type(current).model_validate(_merge(current.model_dump(), changes))
+    except ValidationError as e:
+        raise PatchError([f"{kind} '{key}': {err['msg']}" for err in e.errors()]) from e
+
+
+def _apply_op(state: WorldState, op) -> None:
+    match op:
+        case AddZone():
+            _add(state.zones, op.zone, "zone")
+        case UpdateZone():
+            _update(state.zones, op.zone_id, op, "zone", "zone_id")
+        case AddEntity():
+            _add(state.entities, op.entity, "entity")
+        case UpdateEntity():
+            _update(state.entities, op.entity_id, op, "entity", "entity_id")
+        case RemoveEntity():
+            _require(state.entities, op.entity_id, "entity")
+            del state.entities[op.entity_id]
+        case AddQuest():
+            _add(state.quests, op.quest, "quest")
+        case UpdateQuest():
+            _update(state.quests, op.quest_id, op, "quest", "quest_id")
+        case RemoveQuest():
+            _require(state.quests, op.quest_id, "quest")
+            del state.quests[op.quest_id]
+        case SetDialogue():
+            state.dialogues[op.dialogue.id] = op.dialogue
+        case RemoveDialogue():
+            _require(state.dialogues, op.dialogue_id, "dialogue")
+            del state.dialogues[op.dialogue_id]
+            for e in state.entities.values():
+                if e.dialogue_graph_id == op.dialogue_id:
+                    e.dialogue_graph_id = None
+        case LockRule():
+            state.rules[op.rule.id] = op.rule
+        case UnlockRule():
+            _require(state.rules, op.rule_id, "rule")
+            del state.rules[op.rule_id]
+        case _:
+            raise PatchError([f"unsupported op {op!r}"])
+
+
+def apply_patch(state: WorldState, patch: WorldPatch) -> WorldState:
+    new = state.model_copy(deep=True)
+    errors: list[str] = []
+    for i, op in enumerate(patch.ops):
+        try:
+            _apply_op(new, op)
+        except PatchError as e:
+            errors += [f"ops[{i}] {op.op}: {msg}" for msg in e.errors]
+    errors += validate_world(new)
+    if errors:
+        raise PatchError(errors)
+    return new
+
+
+def _quest_cycle(state: WorldState) -> list[str] | None:
+    visiting: set[str] = set()
+    done: set[str] = set()
+
+    def dfs(qid: str, path: list[str]) -> list[str] | None:
+        if qid in visiting:
+            return path[path.index(qid) :] + [qid]
+        if qid in done or qid not in state.quests:
+            return None
+        visiting.add(qid)
+        for pre in state.quests[qid].prerequisites:
+            if cycle := dfs(pre, path + [qid]):
+                return cycle
+        visiting.discard(qid)
+        done.add(qid)
+        return None
+
+    for qid in state.quests:
+        if cycle := dfs(qid, []):
+            return cycle
+    return None
+
+
+def validate_world(state: WorldState) -> list[str]:
+    errors: list[str] = []
+    ents = state.entities
+
+    heroes = [e.id for e in ents.values() if e.type == "hero"]
+    if len(heroes) > 1:
+        errors.append(f"only one hero is allowed, found {heroes}")
+
+    for e in ents.values():
+        if e.zone_id not in state.zones:
+            errors.append(f"entity '{e.id}' is in unknown zone '{e.zone_id}'")
+        near = e.placement.near
+        if near is not None and (near == e.id or near not in ents):
+            errors.append(f"entity '{e.id}' is placed near unknown entity '{near}'")
+        if e.dialogue_graph_id and e.dialogue_graph_id not in state.dialogues:
+            errors.append(f"entity '{e.id}' references unknown dialogue '{e.dialogue_graph_id}'")
+
+    for q in state.quests.values():
+        if q.giver not in ents:
+            errors.append(f"quest '{q.id}' giver '{q.giver}' does not exist")
+        elif ents[q.giver].type not in ("npc", "hero"):
+            errors.append(f"quest '{q.id}' giver '{q.giver}' must be an npc")
+        if q.target_entity not in ents:
+            errors.append(f"quest '{q.id}' target '{q.target_entity}' does not exist")
+        for pre in q.prerequisites:
+            if pre not in state.quests:
+                errors.append(f"quest '{q.id}' prerequisite '{pre}' does not exist")
+    if cycle := _quest_cycle(state):
+        errors.append("quest prerequisites form a cycle (soft-lock): " + " -> ".join(cycle))
+
+    for d in state.dialogues.values():
+        if d.entity_id not in ents:
+            errors.append(f"dialogue '{d.id}' belongs to unknown entity '{d.entity_id}'")
+        node_ids = [n.id for n in d.nodes]
+        if len(node_ids) != len(set(node_ids)):
+            errors.append(f"dialogue '{d.id}' has duplicate node ids")
+        if d.start_node not in node_ids:
+            errors.append(f"dialogue '{d.id}' start_node '{d.start_node}' does not exist")
+        for n in d.nodes:
+            for c in n.choices:
+                if c.next is not None and c.next not in node_ids:
+                    errors.append(f"dialogue '{d.id}' node '{n.id}' links to unknown node '{c.next}'")
+
+    return errors
