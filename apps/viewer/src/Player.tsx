@@ -88,7 +88,7 @@ export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; 
     const target = new THREE.Vector3(next.x, next.y + 1, next.z);
     const back = new THREE.Vector3(sin * Math.cos(v.pitch), Math.sin(v.pitch), cos * Math.cos(v.pitch));
     const hit = world.castRay(new rapier.Ray(target, back), CAMERA_DISTANCE, true, undefined, undefined, collider.current);
-    const reach = hit ? Math.max(hit.timeOfImpact - 0.3, 0.5) : CAMERA_DISTANCE;
+    const reach = hit ? Math.max(hit.timeOfImpact - 0.3, hit.timeOfImpact / 2) : CAMERA_DISTANCE;
     camera.position.copy(target).addScaledVector(back, reach);
     camera.lookAt(target);
   });
