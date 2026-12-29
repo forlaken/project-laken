@@ -63,6 +63,16 @@ async def test_build_request_before_summary_does_not_build():
     assert (await rt.repo.get_state(pid))[0] == 0
 
 
+async def test_build_request_without_summary_shows_the_plan_instead_of_claiming_a_build():
+    turns = [PlanTurn(**FULL, ready_to_build=True, reply="Building it now!")]
+    rt = runtime(ScriptedLLM({PlanTurn: turns}))
+    pid = await rt.repo.create_project("t")
+    result = await rt.runner.send(pid, "everything at once, build it")
+    assert result.phase == "review" and result.outcome is None
+    assert result.replies[0].startswith("Here's the plan") and "Find the lost lure" in result.replies[0]
+    assert (await rt.repo.get_state(pid))[0] == 0
+
+
 async def test_unsummarized_complete_plan_stays_in_interview():
     rt = runtime(ScriptedLLM({PlanTurn: [PlanTurn(**FULL, reply="Great, and what about music?")]}))
     pid = await rt.repo.create_project("t")
