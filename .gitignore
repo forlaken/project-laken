@@ -6,3 +6,5 @@ __pycache__/
 .env
 *.egg-info/
 dist/
+node_modules/
+services/agent/src/laken_agent/static/play/

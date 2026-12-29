@@ -1,0 +1,52 @@
+/** Types for world_manifest.json (services/agent/src/laken_agent/manifest.py) and how to load it. */
+
+export type Point = [number, number, number];
+
+export interface Terrain {
+  seed: number;
+  size: number;
+  height_scale: number;
+  roughness: number;
+}
+
+export interface Zone {
+  id: string;
+  name: string;
+  biome: string;
+  description: string;
+  sky_preset: string;
+  terrain: Terrain;
+  spawn: Point;
+}
+
+export interface Instance {
+  id: string;
+  zone_id: string;
+  type: "hero" | "npc" | "creature" | "prop" | "item" | "landmark";
+  name: string;
+  position: Point; // y is 0: the viewer puts it on the terrain
+  rotation_y: number; // degrees
+  asset: string | null;
+  placeholder: "capsule" | "box";
+  asset_query: string;
+  dialogue_graph_id: string | null;
+}
+
+export interface Manifest {
+  schema_version: number;
+  project_id: string;
+  world_version: number;
+  zones: Zone[];
+  instances: Instance[];
+}
+
+/** Load the manifest named in the page URL: /play/?project=<id>&job=<id>. */
+export async function loadManifest(search = location.search): Promise<Manifest> {
+  const params = new URLSearchParams(search);
+  const project = params.get("project");
+  const job = params.get("job");
+  if (!project || !job) throw new Error("Open the viewer from the Play link in the chat page.");
+  const res = await fetch(`/projects/${encodeURIComponent(project)}/jobs/${encodeURIComponent(job)}/manifest`);
+  if (!res.ok) throw new Error(`Could not load the manifest (${res.status}): ${await res.text()}`);
+  return res.json();
+}
