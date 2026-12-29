@@ -40,11 +40,15 @@ function run(board: Mechanic, ground: Ground, [x, , z]: Point): Tested {
   return { avg_speed: distance / SECONDS, top_speed: top };
 }
 
-/** Rides from around every spawn and area: the mean average speed and the highest top speed. */
+/** Rides from around every spawn and area, on the map: the mean average speed and the highest top speed. */
 function measure(board: Mechanic, m: Manifest): Tested {
   const grounds = groundsOf(m);
   const rides = Object.values(grounds).flatMap((g) =>
-    g.flats.flatMap(([x, y, z]) => OFFSETS.map(([dx, dz]) => run(board, g, [x + dx, y, z + dz]))),
+    g.flats.flatMap(([x, y, z]) =>
+      OFFSETS.filter(([dx, dz]) => Math.max(Math.abs(x + dx), Math.abs(z + dz)) <= g.terrain.size / 2).map(([dx, dz]) =>
+        run(board, g, [x + dx, y, z + dz]),
+      ),
+    ),
   );
   return {
     avg_speed: rides.reduce((s, r) => s + r.avg_speed, 0) / rides.length,
@@ -52,11 +56,11 @@ function measure(board: Mechanic, m: Manifest): Tested {
   };
 }
 
-/** A board tuned for this world: top speed capped, then grip lowered until riding doesn't stall. */
+/** A board tuned for this world: grip lowered until riding doesn't stall, then top speed capped. */
 export function tuneBoard(board: Mechanic, m: Manifest): Mechanic & { tested: Tested } {
   let tuned = { ...board };
-  if (measure(tuned, m).top_speed > MAX_TOP) tuned.speed = MAX_TOP / TOP_SPEED;
   for (let i = 0; i < 6 && measure(tuned, m).avg_speed < MIN_AVG; i++) tuned.grip /= 2;
+  if (measure(tuned, m).top_speed > MAX_TOP) tuned.speed = MAX_TOP / TOP_SPEED;
   const round = (n: number) => Math.round(n * 100) / 100;
   const tested = measure(tuned, m);
   tuned = { ...tuned, speed: round(tuned.speed), grip: round(tuned.grip) };
