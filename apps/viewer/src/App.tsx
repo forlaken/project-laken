@@ -4,6 +4,7 @@ import { Physics } from "@react-three/rapier";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadManifest, type Manifest, type Mechanic, type Point } from "./manifest";
 import { Player, type Pose } from "./Player";
+import { loadMechanic, type Step } from "./sandbox";
 import { groundsOf } from "./terrain";
 import { ZoneScene } from "./World";
 import { WorldMap } from "./WorldMap";
@@ -47,8 +48,9 @@ function placesOf(m: Manifest): Place[] {
 }
 
 /** A HUD line for a mechanic: its controls, and what isn't playable yet. */
-function mechanicHint(m: Mechanic, riding: boolean): string {
-  const use = m.kind === "board" ? (riding ? "riding: A/D carve, W push, S brake, B to walk" : "B to ride") : "";
+function mechanicHint(m: Mechanic, playable: boolean, on: boolean): string {
+  const controls = m.kind === "board" ? "A/D carve, W push, S brake" : "WASD and Space, AI-built";
+  const use = playable ? (on ? `on: ${controls}, B to switch` : "B to switch to it") : "";
   const tested = m.tested && `tuned: ${m.tested.avg_speed} m/s average, ${m.tested.top_speed} m/s top`;
   const gap = m.missing ? `not playable yet: ${m.missing}` : m.kind ? "" : "not playable yet";
   return [m.name, use, tested, gap].filter(Boolean).join(" · ");
@@ -59,7 +61,8 @@ export function App() {
   const [manifest, setManifest] = useState<Manifest | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   const [error, setError] = useState("");
-  const [riding, setRiding] = useState(false);
+  const [mode, setMode] = useState(0); // B cycles through walking and each playable mechanic
+  const [steps, setSteps] = useState<Record<string, Step>>({}); // generated mechanics, loaded into the sandbox
   const pose = useRef<Pose>({ x: 0, z: 0, yaw: 0 }).current;
   const grounds = useMemo(() => (manifest ? groundsOf(manifest) : {}), [manifest]);
 
@@ -73,8 +76,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    for (const m of manifest?.mechanics ?? [])
+      if (m.code)
+        loadMechanic(m.code)
+          .then((step) => setSteps((s) => ({ ...s, [m.id]: step })))
+          .catch((e) => console.warn(`mechanic ${m.id} didn't load`, e));
+  }, [manifest]);
+
+  useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
-      if (e.code === "KeyB" || e.key.toLowerCase() === "b") setRiding((r) => !r);
+      if (e.code === "KeyB" || e.key.toLowerCase() === "b") setMode((n) => n + 1);
     };
     addEventListener("keydown", toggle);
     return () => removeEventListener("keydown", toggle);
@@ -87,7 +98,8 @@ export function App() {
   // The player stands in for the hero, so the hero isn't drawn twice.
   const instances = manifest.instances.filter((i) => i.zone_id === zone.id && i.type !== "hero");
   const places = placesOf(manifest);
-  const board = manifest.mechanics?.find((m) => m.kind === "board");
+  const playable = manifest.mechanics?.filter((m) => m.kind === "board" || steps[m.id]) ?? [];
+  const current = playable[(mode % (playable.length + 1)) - 1]; // undefined while walking
   const goTo = (id: string) => {
     const place = places.find((p) => p.id === id);
     if (place) setSpot({ zoneId: place.zoneId, position: place.position, visit: spot.visit + 1 });
@@ -100,7 +112,7 @@ export function App() {
           <Suspense fallback={null}>
             <Physics timeStep="vary">
               <ZoneScene key={zone.id} zone={zone} ground={grounds[zone.id]} instances={instances} />
-              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} board={riding ? board : undefined} />
+              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} board={current?.kind === "board" ? current : undefined} step={current && steps[current.id]} />
             </Physics>
           </Suspense>
         </Canvas>
@@ -118,7 +130,7 @@ export function App() {
             </option>
           ))}
         </select>
-        {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, riding)}</div>)}
+        {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, playable.includes(m), m === current)}</div>)}
         <div>Click or arrows to look around · WASD move · Shift run · Space jump · M map · Esc frees the mouse</div>
       </div>
     </KeyboardControls>

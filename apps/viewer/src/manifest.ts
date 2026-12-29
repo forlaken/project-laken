@@ -41,6 +41,7 @@ export interface Mechanic {
   grip: number;
   missing: string | null;
   tested?: { avg_speed: number; top_speed: number } | null; // set by the tuning stage
+  code?: string | null; // set by the building stage: a generated step(), see sandbox.ts
 }
 
 export interface Manifest {

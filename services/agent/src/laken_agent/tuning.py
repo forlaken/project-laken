@@ -8,10 +8,11 @@ spawn and area; the stage caps its top speed, lowers its grip if riding stalls, 
 import json
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from .manifest import ManifestMechanic, WorldManifest
 
-TUNER = Path(__file__).resolve().parents[4] / "apps" / "viewer" / "tune.mjs"
+VIEWER = Path(__file__).resolve().parents[4] / "apps" / "viewer"
 TIMEOUT_SECONDS = 60
 
 
@@ -19,22 +20,27 @@ class TuningError(Exception):
     pass
 
 
-def tune_mechanics(manifest: WorldManifest) -> WorldManifest:
-    """The manifest with its catalog mechanics tuned for its terrain; unchanged when it has none."""
-    if not any(m.kind for m in manifest.mechanics):
-        return manifest
+def run_node(script: str, payload: str) -> Any:
+    """Run one of the viewer's headless entry points (e.g. `tune.mjs`) with `payload` on stdin; its JSON output."""
     try:
         done = subprocess.run(
-            ["node", "--experimental-strip-types", str(TUNER)],  # Node 22.6+ runs the TypeScript directly
+            ["node", "--experimental-strip-types", str(VIEWER / script)],  # Node 22.6+ runs the TypeScript directly
             check=False,
-            input=manifest.model_dump_json(),
+            input=payload,
             capture_output=True,
             text=True,
             timeout=TIMEOUT_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise TuningError(f"mechanic tuning couldn't run: {e}") from e
+        raise TuningError(f"{script} couldn't run: {e}") from e
     if done.returncode:
-        raise TuningError(f"mechanic tuning failed: {done.stderr.strip()[-500:]}")
-    tuned = [ManifestMechanic.model_validate(m) for m in json.loads(done.stdout)]
+        raise TuningError(f"{script} failed: {done.stderr.strip()[-500:]}")
+    return json.loads(done.stdout)
+
+
+def tune_mechanics(manifest: WorldManifest) -> WorldManifest:
+    """The manifest with its catalog mechanics tuned for its terrain; unchanged when it has none."""
+    if not any(m.kind for m in manifest.mechanics):
+        return manifest
+    tuned = [ManifestMechanic.model_validate(m) for m in run_node("tune.mjs", manifest.model_dump_json())]
     return manifest.model_copy(update={"mechanics": tuned})

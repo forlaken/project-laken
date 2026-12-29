@@ -15,6 +15,20 @@ MECHANICS = """The game runtime plays exploring, talking and quests, plus this f
 - board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
 Any other mechanic (e.g. hunting, fishing, crafting, combat) is not playable yet."""
 
+MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
+plain JavaScript (no imports, async, timers or globals other than your functions) that defines a function
+step(state, input, world) returning the next state:
+- state: {speed, yaw, vy, ...your own fields}. Each frame the game moves the player `speed` metres per second
+  along `yaw` radians (0 faces -Z; adding turns left) and `vy` metres per second upward. Return vy: null for
+  normal gravity and ground contact. Your own fields are kept between frames; start them from undefined.
+- input: {forward, back, left, right, jump, run} booleans for W, S, A, D, Space and Shift.
+- world: {dt, slope, grounded, height}: seconds this frame, ground steepness along yaw (positive is
+  downhill), whether the player is on the ground, and metres above the ground.
+Speeds are capped at 40 m/s and holding W must move the player. The code is played on the world's terrain
+before it ships. Only movement is possible: set feasible to false if the mechanic mainly needs aiming,
+items, menus or other characters, and describe in still_missing any part your code leaves out."""
+
+
 PATCH_GUIDELINES = (
     """Guidelines:
 - Ids are lowercase snake_case, unique, and descriptive (e.g. "npc_blacksmith", "emerald_cove").
