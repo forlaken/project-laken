@@ -93,8 +93,9 @@ def place_entities(world: WorldState) -> dict[str, Point]:
     """Give every entity an exact position.
 
     Positions written in the world are kept as is. "Near X" entities are put on a ring around X,
-    and the rest are scattered inside their zone. Computed positions keep MIN_GAP from everything
-    already placed in the same zone; entities are handled in id order so the layout is stable.
+    and the rest are scattered inside their zone. Computed positions stay inside the zone and keep
+    MIN_GAP from everything else in it. Fixed positions go first, then the rest in id order, so the
+    layout is stable.
     """
     placed: dict[str, Point] = {}
     resolving: set[str] = set()
@@ -128,13 +129,14 @@ def place_entities(world: WorldState) -> dict[str, Point]:
                 x, z = anchor[0] + radius * math.cos(angle), anchor[2] + radius * math.sin(angle)
             else:
                 x, z = (2 * _unit(key + ":x") - 1) * half, (2 * _unit(key + ":z") - 1) * half
-            if free(entity.zone_id, x, z):
+            if abs(x) <= half and abs(z) <= half and free(entity.zone_id, x, z):
                 break
         resolving.discard(entity.id)
+        x, z = min(max(x, -half), half), min(max(z, -half), half)
         placed[entity.id] = (round(x, 2), 0.0, round(z, 2))
         return placed[entity.id]
 
-    for entity in sorted(world.entities.values(), key=lambda e: e.id):
+    for entity in sorted(world.entities.values(), key=lambda e: (e.placement.position is None, e.id)):
         place(entity)
     return placed
 

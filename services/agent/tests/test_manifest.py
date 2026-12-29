@@ -23,6 +23,8 @@ def entity(id, type, name, **extra):
 
 def village() -> WorldState:
     mushrooms = {f"mushroom_{i}": entity(f"mushroom_{i}", "prop", "Glowing mushroom") for i in range(10)}
+    # Lamps sort before their anchor at the zone edge: they must stay inside and keep clear of it.
+    lamps = {f"lamp_{i}": entity(f"lamp_{i}", "prop", "Lamp", placement={"near": "well"}) for i in range(8)}
     return WorldState.model_validate(
         {
             "zones": {"village": {"id": "village", "name": "Village", "biome": "village", "terrain": {"size": 64}}},
@@ -30,7 +32,9 @@ def village() -> WorldState:
                 "hero": entity("hero", "hero", "Mira", placement={"position": [1, 0, 2]}),
                 "baker": entity("baker", "npc", "Baker", placement={"near": "hero"}),
                 "barrel": entity("barrel", "prop", "Barrel", asset_query="wooden barrel"),
+                "well": entity("well", "landmark", "Obelisk", placement={"position": [25, 0, 25]}),
                 **mushrooms,
+                **lamps,
             },
             "quests": {
                 "quest_bread": {"id": "quest_bread", "title": "Bread", "giver": "baker", "target_entity": "barrel"}
