@@ -35,6 +35,10 @@ export function Player(props: { spawn: Point; ground: Ground; pose: Pose; board?
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
   const view = useRef({ yaw: 0, pitch: 0.35, fall: 0, speed: 0, move: { speed: 0, yaw: 0, vy: null } as MoveState });
+  // Each generated mechanic starts from a fresh state, so one mechanic's own fields never reach another's step().
+  useEffect(() => {
+    view.current.move = { speed: 0, yaw: view.current.yaw, vy: null };
+  }, [step]);
   const [, getKeys] = useKeyboardControls();
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
