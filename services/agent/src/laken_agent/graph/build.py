@@ -87,7 +87,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         rules = await deps.memory.relevant_rules(pid, query)
         try:
             props = await deps.memory.search_props(query, k=8) if query else []
-        except Exception:
+        except Exception:  # the patch is already saved; never re-run the commit
             log.warning("prop search failed; continuing without prop suggestions", exc_info=True)
             props = []
         return {
@@ -177,7 +177,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         _, world = await deps.repo.get_state(pid)
         try:
             await deps.memory.index_rules(pid, list(world.rules.values()))
-        except Exception:  # noqa: BLE001 - the patch is already saved; never re-run the commit
+        except Exception:  # the patch is already saved; never re-run the commit
             log.warning("rule indexing failed after committing v%s", version, exc_info=True)
         if deps.on_commit:
             await deps.on_commit(pid, version, patch)
