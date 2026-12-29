@@ -89,3 +89,11 @@ class Tables:
             await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(self.metadata.create_all)
             await conn.execute(text("ALTER TABLE world_versions ADD COLUMN IF NOT EXISTS brief JSONB"))
+            # Databases from before plan snapshots: give each project's current version its saved plan.
+            await conn.execute(
+                text(
+                    "UPDATE world_versions wv SET brief = pb.data FROM projects p, project_briefs pb "
+                    "WHERE wv.brief IS NULL AND p.id = wv.project_id AND wv.version = p.current_version "
+                    "AND pb.project_id = p.id"
+                )
+            )
