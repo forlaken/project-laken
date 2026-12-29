@@ -37,7 +37,7 @@ function placesOf(m: Manifest): Place[] {
     const prefix = m.zones.length > 1 ? `${z.name} · ` : "";
     return areas.length
       ? areas.map((a) => ({ id: a.id, label: prefix + a.name, zoneId: z.id, position: a.position }))
-      : [{ id: z.id, label: z.name, zoneId: z.id, position: z.spawn }];
+      : [{ id: `zone:${z.id}`, label: z.name, zoneId: z.id, position: z.spawn }]; // zone ids may repeat area ids
   });
 }
 
