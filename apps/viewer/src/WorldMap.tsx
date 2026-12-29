@@ -41,7 +41,7 @@ export function WorldMap({ zone, ground, instances, pose, onGo }: {
 
   useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
-      if (e.code !== "KeyM") return;
+      if (e.key.toLowerCase() !== "m") return; // the letter M on any keyboard layout
       document.exitPointerLock(); // free the mouse so areas can be clicked
       setOpen((o) => !o);
     };
