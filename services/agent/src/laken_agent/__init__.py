@@ -31,6 +31,21 @@ async def _seed_props() -> None:
         await rt.aclose()
 
 
+async def _worker() -> None:
+    import logging
+
+    from .config import Settings
+    from .jobs import run_worker
+    from .runtime import build_pg_runtime
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    rt = await build_pg_runtime(Settings())
+    try:
+        await run_worker(rt.repo, rt.jobs, rt.memory.search_props)
+    finally:
+        await rt.aclose()
+
+
 async def _chat(project_id: str | None, name: str) -> None:
     from .config import Settings
     from .runtime import build_pg_runtime
@@ -98,6 +113,7 @@ def main() -> None:
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
     sub.add_parser("seed-props", help="load the starter prop library into pgvector")
+    sub.add_parser("worker", help="run queued generation jobs")
     chat = sub.add_parser("chat", help="chat with the Creative Director in the terminal")
     chat.add_argument("--project", help="existing project id")
     chat.add_argument("--name", default="Untitled world")
@@ -107,5 +123,7 @@ def main() -> None:
         _run(_serve(args.host, args.port))
     elif args.cmd == "seed-props":
         _run(_seed_props())
+    elif args.cmd == "worker":
+        _run(_worker())
     else:
         _run(_chat(args.project, args.name))

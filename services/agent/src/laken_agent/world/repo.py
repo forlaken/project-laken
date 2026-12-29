@@ -42,6 +42,7 @@ class WorldRepo(Protocol):
     async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]: ...  # None: every project
     async def save_user(self, user_id: str, email: str | None, name: str | None) -> None: ...
     async def get_state(self, project_id: str) -> tuple[int, WorldState]: ...
+    async def get_version(self, project_id: str, version: int) -> WorldState: ...
     async def commit_patch(self, project_id: str, patch: WorldPatch) -> int: ...
     async def rollback(self, project_id: str, version: int) -> int: ...
     async def history(self, project_id: str) -> list[WorldVersion]: ...
@@ -92,6 +93,12 @@ class InMemoryWorldRepo:
     async def get_state(self, project_id: str) -> tuple[int, WorldState]:
         meta, state = self._versions(project_id)[-1]
         return meta.version, state.model_copy(deep=True)
+
+    async def get_version(self, project_id: str, version: int) -> WorldState:
+        versions = self._versions(project_id)
+        if not 0 <= version < len(versions):
+            raise VersionNotFound(version)
+        return versions[version][1].model_copy(deep=True)
 
     async def commit_patch(self, project_id: str, patch: WorldPatch) -> int:
         _, state = await self.get_state(project_id)

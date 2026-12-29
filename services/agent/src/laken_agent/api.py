@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -14,7 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import TurnResult
-from .jobs import Job, run_job
+from .jobs import Job
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
 from .world.repo import ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
@@ -60,7 +60,6 @@ def create_app(
     async def lifespan(app: FastAPI):
         factory = runtime_factory or (lambda: build_pg_runtime(settings))
         app.state.rt = await factory()
-        await app.state.rt.jobs.fail_interrupted()  # jobs run inside this server, so none survive a restart
         try:
             yield
         finally:
@@ -167,16 +166,13 @@ def create_app(
         return await rt(request).runner.resume(project_id, thread_id, body.value)
 
     @app.post("/projects/{project_id}/generate", status_code=202)
-    async def generate(project_id: Project, request: Request, background: BackgroundTasks) -> Job:
-        """Start compiling the current world version into a manifest; returns the already active job if any."""
+    async def generate(project_id: Project, request: Request) -> Job:
+        """Queue the current world version for the worker; returns the already active job if any."""
         r = rt(request)
         version, world = await r.repo.get_state(project_id)
         if not world.zones:
             raise HTTPException(409, "build the world before generating the game")
-        job, created = await r.jobs.create(project_id, version)
-        if created:
-            background.add_task(run_job, job, world, r.jobs, r.memory.search_props)
-        return job
+        return (await r.jobs.create(project_id, version))[0]
 
     @app.get("/projects/{project_id}/jobs/latest")
     async def latest_job(project_id: Project, request: Request) -> Job | None:

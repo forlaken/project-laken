@@ -16,10 +16,11 @@ load_context → route ─┬─ answer → END
 
 ## Generate game
 
-`POST /projects/{id}/generate` (the "Generate game" button) starts a background job that compiles the current
-world version into `world_manifest.json` (`manifest.py`): exact positions for every entity, a prop-library model
-or a placeholder for each, zone terrain and spawn points. The job and its manifest are stored in
-`generation_jobs`; read them with `GET /projects/{id}/jobs/latest` and `GET /projects/{id}/jobs/{job_id}/manifest`.
+`POST /projects/{id}/generate` (the "Generate game" button) queues a job in `generation_jobs`. The
+`laken-agent worker` process picks it up and compiles that world version into `world_manifest.json`
+(`manifest.py`): exact positions for every entity, a prop-library model or a placeholder for each, zone terrain
+and spawn points. Read results with `GET /projects/{id}/jobs/latest` and `GET /projects/{id}/jobs/{job_id}/manifest`.
+Jobs stay queued until a worker runs; run one worker, since a starting worker fails jobs left running.
 
 ## Run locally
 
@@ -31,6 +32,7 @@ export GEMINI_API_KEY=...             # or GOOGLE_API_KEY
 uv run laken-agent seed-props         # embed the starter prop library
 uv run laken-agent chat               # REPL: /world, /history, /rollback N, /quit
 uv run laken-agent serve              # FastAPI on :8000
+uv run laken-agent worker             # runs queued Generate game jobs
 ```
 
 Settings come from env vars prefixed `LAKEN_` (see `config.py`), e.g. `LAKEN_CHAT_MODEL`, `LAKEN_DATABASE_URL`.

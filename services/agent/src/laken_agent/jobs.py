@@ -1,9 +1,12 @@
-"""Generation jobs: compile a saved world version into a manifest in the background.
+"""Generation jobs: compile a saved world version into a manifest.
 
-A project has at most one active (queued or running) job, so repeated clicks don't start duplicates.
+The API queues jobs in the `generation_jobs` table and a separate `laken-agent worker` process runs them,
+so the table is the queue. A project has at most one active (queued or running) job, so repeated clicks
+don't start duplicates.
 Finished jobs keep their manifest and are never changed again.
 """
 
+import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -15,8 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .db import Tables
 from .manifest import PropSearch, compile_manifest, match_assets
-from .world.repo import ProjectNotFound
-from .world.schema import WorldState
+from .world.repo import ProjectNotFound, WorldRepo
 
 log = logging.getLogger(__name__)
 
@@ -39,12 +41,15 @@ class JobStore(Protocol):
         """Queue a job; if one is already active, return it instead. The bool is True when a job was created."""
 
     async def latest(self, project_id: str) -> Job | None: ...
+    async def claim(self) -> Job | None:
+        """Mark the oldest queued job running and return it; None when nothing is queued."""
+
     async def set_status(
         self, job_id: str, status: JobStatus, *, error: str | None = None, manifest: dict | None = None
     ) -> None: ...
     async def manifest(self, project_id: str, job_id: str) -> dict | None: ...
     async def fail_interrupted(self) -> None:
-        """Mark jobs left active by a previous server process as failed; call once when the API starts."""
+        """Mark running jobs as failed; call once when the worker starts, as they died with the previous one."""
 
 
 def _new_job(project_id: str, world_version: int) -> Job:
@@ -56,16 +61,32 @@ def _new_job(project_id: str, world_version: int) -> Job:
     )
 
 
-async def run_job(job: Job, world: WorldState, jobs: JobStore, search: PropSearch) -> None:
-    """Compile `world` (the state at `job.world_version`) and record the result on the job. Never raises."""
-    await jobs.set_status(job.id, "running")
+async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch) -> None:
+    """Compile the world at `job.world_version` and record the result on the job. Never raises."""
     try:
+        world = await repo.get_version(job.project_id, job.world_version)
         manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
         await jobs.set_status(job.id, "failed", error=str(e))
     else:
         await jobs.set_status(job.id, "done", manifest=manifest.model_dump(mode="json"))
+
+
+async def run_worker(repo: WorldRepo, jobs: JobStore, search: PropSearch, poll_seconds: float = 1.0) -> None:
+    """Run queued jobs one at a time, forever. Run a single worker: starting one fails running jobs."""
+    await jobs.fail_interrupted()
+    while True:
+        try:
+            job = await jobs.claim()
+        except Exception:  # e.g. Postgres restarting: keep the worker alive and retry
+            log.warning("claiming a job failed", exc_info=True)
+            job = None
+        if job is None:
+            await asyncio.sleep(poll_seconds)
+            continue
+        log.info("running job %s (%s v%d)", job.id, job.project_id, job.world_version)
+        await run_job(job, repo, jobs, search)
 
 
 class InMemoryJobStore:
@@ -85,6 +106,14 @@ class InMemoryJobStore:
         mine = [j for j in self._jobs.values() if j.project_id == project_id]
         return max(mine, key=lambda j: j.created_at).model_copy() if mine else None
 
+    async def claim(self) -> Job | None:
+        queued = [j for j in self._jobs.values() if j.status == "queued"]
+        if not queued:
+            return None
+        job = min(queued, key=lambda j: j.created_at)
+        await self.set_status(job.id, "running")
+        return self._jobs[job.id].model_copy()
+
     async def set_status(
         self, job_id: str, status: JobStatus, *, error: str | None = None, manifest: dict | None = None
     ) -> None:
@@ -100,8 +129,8 @@ class InMemoryJobStore:
         return self._manifests.get(job_id) if job and job.project_id == project_id else None
 
     async def fail_interrupted(self) -> None:
-        for job in [j for j in self._jobs.values() if j.status in ACTIVE]:
-            await self.set_status(job.id, "failed", error="interrupted by a server restart")
+        for job in [j for j in self._jobs.values() if j.status == "running"]:
+            await self.set_status(job.id, "failed", error="interrupted by a worker restart")
 
 
 class PgJobStore:
@@ -138,6 +167,22 @@ class PgJobStore:
             row = (await conn.execute(query)).first()
         return Job(**row._mapping) if row else None
 
+    async def claim(self) -> Job | None:
+        j = self.t.generation_jobs
+        # SKIP LOCKED lets several workers poll at once without taking the same job.
+        oldest = (
+            select(j.c.id)
+            .where(j.c.status == "queued")
+            .order_by(j.c.created_at)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .scalar_subquery()
+        )
+        claim = update(j).where(j.c.id == oldest).values(status="running").returning(*self._job_columns)
+        async with self.engine.begin() as conn:
+            row = (await conn.execute(claim)).first()
+        return Job(**row._mapping) if row else None
+
     async def set_status(
         self, job_id: str, status: JobStatus, *, error: str | None = None, manifest: dict | None = None
     ) -> None:
@@ -162,6 +207,6 @@ class PgJobStore:
         async with self.engine.begin() as conn:
             await conn.execute(
                 update(j)
-                .where(j.c.status.in_(ACTIVE))
-                .values(status="failed", error="interrupted by a server restart", finished_at=datetime.now(UTC))
+                .where(j.c.status == "running")
+                .values(status="failed", error="interrupted by a worker restart", finished_at=datetime.now(UTC))
             )

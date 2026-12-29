@@ -78,23 +78,37 @@ def test_inconsistent_or_empty_world_is_rejected():
         compile_manifest("proj_x", 1, WorldState(), {})
 
 
+class OneWorld:
+    """A repo whose only saved version is `world`."""
+
+    def __init__(self, world: WorldState):
+        self.world = world
+
+    async def get_version(self, project_id: str, version: int) -> WorldState:
+        return self.world
+
+
 async def test_job_store_allows_one_active_job_per_project():
     jobs = InMemoryJobStore()
     job, created = await jobs.create("proj_x", 1)
     assert created and await jobs.create("proj_x", 1) == (job, False)
-    await run_job(job, village(), jobs, await search())
+    assert (await jobs.claim()).status == "running" and await jobs.claim() is None
+    await run_job(job, OneWorld(village()), jobs, await search())
     assert (await jobs.latest("proj_x")).status == "done"
     assert (await jobs.manifest("proj_x", job.id))["world_version"] == 1
     assert await jobs.manifest("proj_other", job.id) is None
     failing, created = await jobs.create("proj_x", 2)
     assert created
-    await run_job(failing, WorldState(), jobs, await search())
+    await run_job(failing, OneWorld(WorldState()), jobs, await search())
     assert (await jobs.latest("proj_x")).error == "the world has no zones yet"
 
 
-async def test_restart_fails_interrupted_jobs():
+async def test_worker_restart_fails_running_jobs():
     jobs = InMemoryJobStore()
     await jobs.create("proj_x", 1)
+    await jobs.fail_interrupted()
+    assert (await jobs.latest("proj_x")).status == "queued"  # still waiting for the worker
+    await jobs.claim()
     await jobs.fail_interrupted()
     assert (await jobs.latest("proj_x")).status == "failed"
     assert (await jobs.create("proj_x", 1))[1]

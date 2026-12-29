@@ -102,12 +102,14 @@ async def test_generation_jobs(rt):
     job, created = await rt.jobs.create(pid, 0)
     again, created_again = await rt.jobs.create(pid, 0)
     assert created and not created_again and again.id == job.id
+    assert (await rt.jobs.claim()).id == job.id and await rt.jobs.claim() is None
     await rt.jobs.set_status(job.id, "done", manifest={"world_version": 0})
     assert (await rt.jobs.latest(pid)).status == "done"
     assert await rt.jobs.manifest(pid, job.id) == {"world_version": 0}
     assert await rt.jobs.manifest("proj_other", job.id) is None
     second, created = await rt.jobs.create(pid, 0)
     assert created
+    await rt.jobs.claim()
     await rt.jobs.fail_interrupted()
     latest = await rt.jobs.latest(pid)
     assert (latest.id, latest.status) == (second.id, "failed")
