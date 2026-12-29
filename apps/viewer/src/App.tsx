@@ -85,7 +85,7 @@ export function App() {
 
   useEffect(() => {
     const toggle = (e: KeyboardEvent) => {
-      if (e.code === "KeyB" || e.key.toLowerCase() === "b") setMode((n) => n + 1);
+      if (!e.repeat && (e.code === "KeyB" || e.key.toLowerCase() === "b")) setMode((n) => n + 1); // once per press
     };
     addEventListener("keydown", toggle);
     return () => removeEventListener("keydown", toggle);
