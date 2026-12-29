@@ -15,7 +15,7 @@ STUCK = "function step(s) { return { speed: 0, yaw: s.yaw, vy: null }; }"
 
 def manifest():
     zone = {"id": "peak", "name": "Peak", "biome": "snow", "terrain": {"seed": 3, "height_scale": 30}}
-    glide = {"id": "glide", "name": "gliding", "kind": None, "missing": "gliding"}
+    glide = {"id": "glide", "name": "gliding", "kind": "board", "missing": "gliding"}  # board as a stand-in
     board = {"id": "ride", "name": "snowboarding", "kind": "board"}
     state = WorldState.model_validate({"zones": {"peak": zone}, "mechanics": {"glide": glide, "ride": board}})
     return compile_manifest("proj_x", 1, state, {})
@@ -28,7 +28,7 @@ async def built(*attempts: MechanicCode):
 
 async def test_code_that_fails_its_trial_is_retried_with_the_problems():
     mechanics, llm = await built(MechanicCode(feasible=True, code=STUCK), MechanicCode(feasible=True, code=GLIDE))
-    assert mechanics["glide"].code == GLIDE and mechanics["glide"].missing is None
+    assert mechanics["glide"].code == GLIDE and mechanics["glide"].missing is None and mechanics["glide"].kind is None
     assert "holding W moved only 0.0 m" in llm.calls[1][1][-1].content
     assert mechanics["ride"].code is None  # catalog mechanics are left to the tuning stage
 
@@ -36,5 +36,6 @@ async def test_code_that_fails_its_trial_is_retried_with_the_problems():
 async def test_a_mechanic_stays_flagged_when_it_is_not_feasible_or_never_passes():
     mechanics, _ = await built(MechanicCode(feasible=False))
     assert mechanics["glide"].code is None and mechanics["glide"].missing == "gliding"
+    assert mechanics["glide"].kind == "board"
     mechanics, _ = await built(*[MechanicCode(feasible=True, code="while (true) {}")] * 3)
     assert mechanics["glide"].code is None

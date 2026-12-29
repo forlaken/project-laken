@@ -1,10 +1,10 @@
 """Mechanic-building stage of a generation job.
 
-For each mechanic the catalog can't play, Gemini writes a small movement module against the fixed
+For each mechanic the catalog can't fully play (no catalog mechanic, or only a stand-in), Gemini writes a small movement module against the fixed
 `step(state, input, world)` contract in apps/viewer/src/sandbox.ts. `node apps/viewer/trial.mjs` plays it
 in the QuickJS sandbox on the world's real terrain; any problems go back to Gemini, up to MAX_ATTEMPTS
 times. Code that passes is stored in the manifest, which never changes, so each world version keeps the
-exact code it was tested with. Mechanics that need more than movement (aiming, items, menus) stay flagged.
+exact code it was tested with. Passing code replaces the stand-in; mechanics that need more than movement (aiming, items, menus) stay flagged.
 """
 
 import asyncio
@@ -34,7 +34,7 @@ class MechanicCode(BaseModel):
 
 async def build_mechanics(manifest: WorldManifest, llm: Any) -> WorldManifest:
     """The manifest with code built for each mechanic that isn't playable yet, where it can be."""
-    built = [await _build(m, manifest, llm) if m.kind is None and m.missing else m for m in manifest.mechanics]
+    built = [await _build(m, manifest, llm) if m.missing else m for m in manifest.mechanics]
     return manifest.model_copy(update={"mechanics": built})
 
 
@@ -51,7 +51,7 @@ async def _build(mechanic: ManifestMechanic, manifest: WorldManifest, llm: Any) 
             return mechanic
         problems = await asyncio.to_thread(run_node, "trial.mjs", json.dumps({"code": attempt.code, "manifest": world}))
         if not problems:
-            return mechanic.model_copy(update={"code": attempt.code, "missing": attempt.still_missing})
+            return mechanic.model_copy(update={"kind": None, "code": attempt.code, "missing": attempt.still_missing})
         messages += [AIMessage(attempt.code), HumanMessage("The trial run found problems:\n- " + "\n- ".join(problems))]
     log.warning("couldn't build mechanic %s in %d attempts", mechanic.id, MAX_ATTEMPTS)
     return mechanic
