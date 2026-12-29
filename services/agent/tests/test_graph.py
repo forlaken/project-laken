@@ -1,10 +1,9 @@
 from fakes import HashEmbedding, ScriptedLLM
 from langchain_core.exceptions import OutputParserException
 
-from laken_agent.graph.build import RouteDecision
+from laken_agent.graph.build import EditDraft, RouteDecision
 from laken_agent.runtime import build_memory_runtime
 from laken_agent.world.brief import CreativeBrief
-from laken_agent.world.schema import WorldPatch
 
 EDIT = RouteDecision(intent="edit")
 ZONE = {"op": "ADD_ZONE", "zone": {"id": "cove", "name": "Cove", "biome": "coast"}}
@@ -27,7 +26,7 @@ async def built_project(rt):
 
 
 async def test_edit_commits_patch_and_indexes_rules():
-    llm = ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [patch("Added a cove with a smith", ZONE, SMITH, STYLE)]})
+    llm = ScriptedLLM({RouteDecision: [EDIT], EditDraft: [patch("Added a cove with a smith", ZONE, SMITH, STYLE)]})
     rt = runtime(llm)
     pid = await built_project(rt)
     result = await rt.runner.send(pid, "Make a cel-shaded cove with a blacksmith")
@@ -40,18 +39,18 @@ async def test_edit_commits_patch_and_indexes_rules():
 
 async def test_invalid_patch_is_redrafted_with_errors():
     bad = patch("smith", SMITH)
-    llm = ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [bad, patch("ok", ZONE, SMITH)]})
+    llm = ScriptedLLM({RouteDecision: [EDIT], EditDraft: [bad, patch("ok", ZONE, SMITH)]})
     rt = runtime(llm)
     pid = await built_project(rt)
     result = await rt.runner.send(pid, "add a smith")
     assert result.outcome["status"] == "committed"
-    drafts = [msgs for name, msgs in llm.calls if name == "WorldPatch"]
+    drafts = [msgs for name, msgs in llm.calls if name == "EditDraft"]
     assert "unknown zone 'cove'" in drafts[1][0].content
 
 
 async def test_gives_up_after_max_attempts():
     bad = patch("smith", SMITH)
-    llm = ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [bad, OutputParserException("garbled")]})
+    llm = ScriptedLLM({RouteDecision: [EDIT], EditDraft: [bad, OutputParserException("garbled")]})
     rt = runtime(llm, attempts=2)
     pid = await built_project(rt)
     result = await rt.runner.send(pid, "add a smith")
@@ -62,7 +61,7 @@ async def test_gives_up_after_max_attempts():
 
 async def test_clarify_interrupt_then_resume():
     ask = RouteDecision(intent="clarify", clarifying_question="Which biome?")
-    llm = ScriptedLLM({RouteDecision: [ask, EDIT], WorldPatch: [patch("cove", ZONE)]})
+    llm = ScriptedLLM({RouteDecision: [ask, EDIT], EditDraft: [patch("cove", ZONE)]})
     rt = runtime(llm)
     pid = await built_project(rt)
     first = await rt.runner.send(pid, "make a zone")
@@ -75,7 +74,7 @@ async def test_clarify_interrupt_then_resume():
 
 async def test_destructive_edit_needs_confirmation():
     remove = patch("Removed the smith", {"op": "REMOVE_ENTITY", "entity_id": "npc_smith"})
-    llm = ScriptedLLM({RouteDecision: [EDIT, EDIT, EDIT], WorldPatch: [patch("setup", ZONE, SMITH), remove, remove]})
+    llm = ScriptedLLM({RouteDecision: [EDIT, EDIT, EDIT], EditDraft: [patch("setup", ZONE, SMITH), remove, remove]})
     rt = runtime(llm)
     pid = await built_project(rt)
     setup = await rt.runner.send(pid, "setup")
@@ -125,8 +124,29 @@ def test_last_human_text_is_plain_str():
 
 
 async def test_commit_without_mode_from_older_checkpoint():
-    rt = runtime(ScriptedLLM({RouteDecision: [EDIT], WorldPatch: [patch("cove", ZONE)]}))
+    rt = runtime(ScriptedLLM({RouteDecision: [EDIT], EditDraft: [patch("cove", ZONE)]}))
     pid = await built_project(rt)
     graph_state = {"project_id": pid, "draft": patch("cove", ZONE), "messages": []}
     result = await rt.runner.graph.nodes["commit"].ainvoke(graph_state)
     assert result["outcome"]["status"] == "committed"
+
+
+async def test_edit_updates_plan_and_rewrites_conflicting_rule():
+    setup = patch("setup", ZONE, SMITH, STYLE)
+    restyle = {
+        **patch("Now watercolor", {**STYLE, "rule": {**STYLE["rule"], "text": "Watercolor"}}),
+        "plan": {"art_style": "watercolor"},
+    }
+    llm = ScriptedLLM({RouteDecision: [EDIT, EDIT], EditDraft: [setup, restyle]})
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    await rt.repo.save_brief(pid, CreativeBrief(art_style="cel-shaded", premise="cove", status="built"))
+    first = await rt.runner.send(pid, "set it up")
+    assert (await rt.repo.get_brief(pid)).art_style == "cel-shaded"
+    await rt.runner.send(pid, "make it watercolor instead", first.thread_id)
+    brief = await rt.repo.get_brief(pid)
+    assert (brief.art_style, brief.premise, brief.status) == ("watercolor", "cove", "built")
+    _, world = await rt.repo.get_state(pid)
+    assert [r.text for r in world.rules.values()] == ["Watercolor"]
+    draft_call = [msgs for name, msgs in llm.calls if name == "EditDraft"][1]
+    assert "art_style: cel-shaded" in draft_call[0].content

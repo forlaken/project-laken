@@ -21,7 +21,8 @@ PATCH_GUIDELINES = """Guidelines:
   [x, y, z] in meters; y is resolved later by terrain grounding, so use 0.
 - Quests need an npc giver and an existing target; avoid prerequisite cycles.
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
-- Never contradict a locked rule."""
+- Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
+  rule with LOCK_RULE using its existing id, instead of adding a second rule beside it."""
 
 
 def _context_block(ctx: dict) -> str:
@@ -29,7 +30,7 @@ def _context_block(ctx: dict) -> str:
     props = "\n".join(f"- {p['id']}: {p['name']} — {p['description']}" for p in ctx["props"]) or "(none)"
     return (
         f"## Current world (version {ctx['version']})\n{ctx['world']}\n\n"
-        f"## Locked creative rules (must never be contradicted)\n{rules}\n\n"
+        f"## Locked creative rules (follow them; change one only when the user explicitly does)\n{rules}\n\n"
         f"## Reusable props from the library relevant to this request\n{props}"
     )
 
@@ -62,12 +63,17 @@ If they seem to want a change, describe what you would do and invite them to con
 {_context_block(ctx)}"""
 
 
-def draft_prompt(ctx: dict, errors: list[str]) -> str:
+def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
 
 Produce a WorldPatch that implements the user's latest request against the current world.
 {PATCH_GUIDELINES}
 - Keep the change minimal: only what the user asked for plus what it strictly requires.
+- Keep the game plan current: if the change alters anything the plan below describes (premise, tone, player,
+  main quest, characters...), set plan to those fields rewritten to match; otherwise leave plan null.
+
+## Game plan
+{brief.render()}
 
 {_context_block(ctx)}{_retry(errors)}"""
 

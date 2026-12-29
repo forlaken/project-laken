@@ -2,16 +2,15 @@ from fakes import HashEmbedding, ScriptedLLM
 from fastapi.testclient import TestClient
 
 from laken_agent.api import create_app
-from laken_agent.graph.build import RouteDecision
+from laken_agent.graph.build import EditDraft, RouteDecision
 from laken_agent.memory.semantic import load_seed_props
 from laken_agent.runtime import build_memory_runtime
-from laken_agent.world.schema import WorldPatch
 
 ZONE = {"op": "ADD_ZONE", "zone": {"id": "cove", "name": "Cove", "biome": "coast"}}
 
 
 def make_client():
-    llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="edit")], WorldPatch: [{"summary": "cove", "ops": [ZONE]}]})
+    llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="edit")], EditDraft: [{"summary": "cove", "ops": [ZONE]}]})
 
     async def factory():
         rt = build_memory_runtime(llm, HashEmbedding(size=16))

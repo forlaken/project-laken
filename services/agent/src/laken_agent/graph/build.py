@@ -10,19 +10,27 @@ from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemM
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.types import RetryPolicy, interrupt
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from laken_agent.graph.structured import structured
 
 from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
-from ..world.brief import CreativeBrief, PlanTurn
+from ..world.brief import BriefFields, CreativeBrief, PlanTurn
 from ..world.repo import WorldRepo
 from ..world.schema import WorldPatch
 from . import prompts
 
 HISTORY_WINDOW = 20
 APPROVALS = {"y", "yes", "approve", "approved", "ok", "confirm", "do it"}
+
+
+class EditDraft(WorldPatch):
+    plan: BriefFields | None = Field(
+        None,
+        description="Only if this change alters something the game plan describes: those plan fields rewritten to "
+        "match (lists in full). Otherwise null.",
+    )
 
 
 class RouteDecision(BaseModel):
@@ -165,13 +173,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def draft_patch(state: AgentState) -> dict:
         attempts = state.get("attempts", 0) + 1
         errors = state.get("errors", [])
+        brief = CreativeBrief.model_validate(state.get("brief") or {})
         if state.get("mode") == "build":
-            brief = CreativeBrief.model_validate(state["brief"])
-            system = SystemMessage(prompts.build_prompt(state["context"], brief, errors))
+            model, system = WorldPatch, SystemMessage(prompts.build_prompt(state["context"], brief, errors))
         else:
-            system = SystemMessage(prompts.draft_prompt(state["context"], errors))
+            model, system = EditDraft, SystemMessage(prompts.draft_prompt(state["context"], brief, errors))
         try:
-            patch = await structured(deps.llm, WorldPatch).ainvoke([system, *history(state)])
+            patch = await structured(deps.llm, model).ainvoke([system, *history(state)])
         except (
             OutputParserException,
             ValidationError,
@@ -228,6 +236,14 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             brief = CreativeBrief.model_validate(state["brief"]).model_copy(update={"status": "built"})
             await deps.repo.save_brief(pid, brief)
             built = {"brief": brief.model_dump(mode="json")}
+        elif plan := state["draft"].get("plan"):
+            brief = CreativeBrief.model_validate(state.get("brief") or {"status": "built"})
+            brief = brief.merge(BriefFields.model_validate(plan))
+            try:
+                await deps.repo.save_brief(pid, brief)
+                built = {"brief": brief.model_dump(mode="json")}
+            except Exception:  # the patch is already saved; never re-run the commit
+                log.warning("plan update failed after committing v%s", version, exc_info=True)
         _, world = await deps.repo.get_state(pid)
         try:
             await deps.memory.index_rules(pid, list(world.rules.values()))
