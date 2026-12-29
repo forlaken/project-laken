@@ -5,7 +5,6 @@ from fakes import HashEmbedding
 
 from laken_agent.jobs import InMemoryJobStore, run_job
 from laken_agent.manifest import (
-    EDGE_MARGIN,
     MIN_GAP,
     NEAR_RADIUS,
     ManifestError,
@@ -56,8 +55,7 @@ def test_layout_is_stable_spaced_and_inside_the_zone():
     assert NEAR_RADIUS - 0.01 <= math.dist(positions["baker"], positions["hero"]) <= NEAR_RADIUS + 8 * MIN_GAP
     points = list(positions.values())
     assert all(math.dist(a, b) >= MIN_GAP for i, a in enumerate(points) for b in points[i + 1 :])
-    limit = 64 / 2 * EDGE_MARGIN
-    assert all(abs(x) <= limit and abs(z) <= limit for x, _, z in points)
+    assert all(abs(x) <= 32 and abs(z) <= 32 for x, _, z in points)  # zone size is 64
 
 
 async def test_manifest_matches_props_and_uses_placeholders():

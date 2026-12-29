@@ -121,18 +121,19 @@ def place_entities(world: WorldState) -> dict[str, Point]:
             return placed[entity.id]
         resolving.add(entity.id)
         anchor = anchor_of(entity)
-        half = world.zones[entity.zone_id].terrain.size / 2 * EDGE_MARGIN
+        half = world.zones[entity.zone_id].terrain.size / 2
+        limit = half if anchor else half * EDGE_MARGIN  # spots near an anchor may use the whole zone
         for attempt in range(MAX_TRIES):
             key = f"{entity.id}:{attempt}"
             if anchor:
                 angle, radius = 2 * math.pi * _unit(key), NEAR_RADIUS + MIN_GAP * (attempt // 8)
                 x, z = anchor[0] + radius * math.cos(angle), anchor[2] + radius * math.sin(angle)
             else:
-                x, z = (2 * _unit(key + ":x") - 1) * half, (2 * _unit(key + ":z") - 1) * half
-            if abs(x) <= half and abs(z) <= half and free(entity.zone_id, x, z):
+                x, z = (2 * _unit(key + ":x") - 1) * limit, (2 * _unit(key + ":z") - 1) * limit
+            if abs(x) <= limit and abs(z) <= limit and free(entity.zone_id, x, z):
                 break
         resolving.discard(entity.id)
-        x, z = min(max(x, -half), half), min(max(z, -half), half)
+        x, z = min(max(x, -limit), limit), min(max(z, -limit), limit)
         placed[entity.id] = (round(x, 2), 0.0, round(z, 2))
         return placed[entity.id]
 
