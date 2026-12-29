@@ -87,7 +87,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         rules = await deps.memory.relevant_rules(pid, query)
         try:
             props = await deps.memory.search_props(query, k=8) if query else []
-        except Exception:  # the patch is already saved; never re-run the commit
+        except Exception:  # prop suggestions are optional context
             log.warning("prop search failed; continuing without prop suggestions", exc_info=True)
             props = []
         return {
