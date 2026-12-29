@@ -49,9 +49,9 @@ def _merge(base: dict, changes: dict) -> dict:
 
 def _update(coll: dict, key: str, op: BaseModel, kind: str, id_field: str) -> None:
     current = _require(coll, key, kind)
-    # Unset or null top-level fields mean "keep"; inside a nested value an explicit null clears (e.g. position).
-    dumped = op.model_dump(exclude={"op", id_field}, exclude_unset=True)
-    changes = {k: v for k, v in dumped.items() if v is not None}
+    changes = op.model_dump(exclude={"op", id_field}, exclude_none=True)
+    if "near" in changes.get("placement", {}):
+        changes["placement"]["position"] = None  # anchoring near something replaces fixed coordinates
     try:
         coll[key] = type(current).model_validate(_merge(current.model_dump(), changes))
     except ValidationError as e:
