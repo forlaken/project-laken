@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
@@ -14,6 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import TurnResult
+from .jobs import Job, run_job
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
 from .world.repo import ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
@@ -163,6 +164,30 @@ def create_app(
     @app.post("/projects/{project_id}/chat/{thread_id}/resume")
     async def resume(project_id: Project, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:
         return await rt(request).runner.resume(project_id, thread_id, body.value)
+
+    @app.post("/projects/{project_id}/generate", status_code=202)
+    async def generate(project_id: Project, request: Request, background: BackgroundTasks) -> Job:
+        """Start compiling the current world version into a manifest; returns the already active job if any."""
+        r = rt(request)
+        version, world = await r.repo.get_state(project_id)
+        if not world.zones:
+            raise HTTPException(409, "build the world before generating the game")
+        job, created = await r.jobs.create(project_id, version)
+        if created:
+            background.add_task(run_job, job, world, r.jobs, r.memory.search_props)
+        return job
+
+    @app.get("/projects/{project_id}/jobs/latest")
+    async def latest_job(project_id: Project, request: Request) -> Job | None:
+        return await rt(request).jobs.latest(project_id)
+
+    @app.get("/projects/{project_id}/jobs/{job_id}/manifest")
+    async def job_manifest(project_id: Project, job_id: str, request: Request) -> dict:
+        """The world_manifest.json produced by a finished job."""
+        manifest = await rt(request).jobs.manifest(project_id, job_id)
+        if manifest is None:
+            raise HTTPException(404, f"no manifest for job {job_id}")
+        return manifest
 
     @app.get("/props/search")
     async def search_props(q: str, request: Request, _: CurrentUser, k: int = 8) -> list[dict]:

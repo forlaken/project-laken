@@ -14,6 +14,13 @@ load_context → route ─┬─ answer → END
 - **World Graph:** immutable snapshot per version in `world_versions`, plus projection tables (`world_zones`, `world_entities`, …). Rollback creates a new version.
 - **Semantic memory:** pgvector for locked rules and a hybrid (vector + full-text) prop library search.
 
+## Generate game
+
+`POST /projects/{id}/generate` (the "Generate game" button) starts a background job that compiles the current
+world version into `world_manifest.json` (`manifest.py`): exact positions for every entity, a prop-library model
+or a placeholder for each, zone terrain and spawn points. The job and its manifest are stored in
+`generation_jobs`; read them with `GET /projects/{id}/jobs/latest` and `GET /projects/{id}/jobs/{job_id}/manifest`.
+
 ## Run locally
 
 ```bash

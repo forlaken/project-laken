@@ -39,6 +39,7 @@
   .typing { color:var(--muted); font-style:italic; }
   #signin { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
   #signin p { color:var(--muted); margin:0; }
+  a { color:var(--accent); }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -67,6 +68,12 @@
     <div id="brief"></div>
     <h2>World <span class="phase" id="version">v0</span></h2>
     <div id="world"><div class="field"><span class="v empty">Nothing built yet</span></div></div>
+    <h2>Game <span class="phase" id="job">not generated</span></h2>
+    <div class="actions">
+      <button id="generate" disabled>Generate game</button>
+      <a id="manifest" target="_blank" hidden>View manifest</a>
+    </div>
+    <div class="ops" id="joberror"></div>
   </aside>
 </main>
 <script>
@@ -81,6 +88,7 @@ const $ = (id) => document.getElementById(id);
 let me = null, state = {};
 let pending = null;
 let actionBar = null;
+let canGenerate = false, jobTimer = null;
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -128,11 +136,34 @@ async function refresh() {
   const w = world.world, box = $("world");
   box.innerHTML = "";
   const zones = Object.values(w.zones || {}), ents = Object.values(w.entities || {});
+  canGenerate = zones.length > 0;
+  refreshJob();
   if (!zones.length && !ents.length) { box.innerHTML = '<div class="field"><span class="v empty">Nothing built yet</span></div>'; return; }
   zones.forEach(z => row(box, "zone", z.name + " (" + z.biome + ")"));
   ents.forEach(e => row(box, e.type, e.name));
   Object.values(w.quests || {}).forEach(q => row(box, "quest", q.title));
   Object.values(w.rules || {}).forEach(r => row(box, r.category.replace("_", " "), r.text));
+}
+
+// Shows the latest "Generate game" job and polls while it is queued or running.
+async function refreshJob() {
+  clearTimeout(jobTimer);
+  const pid = state.pid;
+  const job = await api(project("/jobs/latest"));
+  if (pid !== state.pid) return;
+  const active = !!job && (job.status === "queued" || job.status === "running");
+  $("job").textContent = job ? job.status + " · v" + job.world_version : "not generated";
+  $("generate").disabled = active || !canGenerate;
+  $("manifest").hidden = !job || job.status !== "done";
+  if (job && job.status === "done") $("manifest").href = project("/jobs/" + job.id + "/manifest");
+  $("joberror").textContent = (job && job.error) || "";
+  if (active) jobTimer = setTimeout(refreshJob, 1000);
+}
+
+async function generate() {
+  $("generate").disabled = true;
+  try { await api(project("/generate"), {}); } catch (e) { add("system", "Error: " + e.message); }
+  refreshJob();
 }
 
 function show(result) {
@@ -239,6 +270,7 @@ function start() {
 $("form").onsubmit = (e) => { e.preventDefault(); const v = $("input").value.trim(); if (v && !$("send").disabled) { $("input").value = ""; submit(v); } };
 $("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
 $("new").onclick = () => { if (confirm("Start a new game? The current one stays saved on the server.")) newGame(); };
+$("generate").onclick = generate;
 $("logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
 boot().catch((e) => { document.body.append("Error: " + e.message); });
 </script>

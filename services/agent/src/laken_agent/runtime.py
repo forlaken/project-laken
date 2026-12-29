@@ -11,6 +11,7 @@ from .config import Settings
 from .db import Tables
 from .graph.build import AgentDeps, build_graph
 from .graph.runner import AgentRunner
+from .jobs import InMemoryJobStore, JobStore, PgJobStore
 from .memory.semantic import InMemorySemanticMemory, PgSemanticMemory, SemanticMemory
 from .world.pg import PgWorldRepo
 from .world.repo import InMemoryWorldRepo, WorldRepo
@@ -21,6 +22,7 @@ class Runtime:
     repo: WorldRepo
     memory: SemanticMemory
     runner: AgentRunner
+    jobs: JobStore
     stack: contextlib.AsyncExitStack
 
     async def reindex_rules(self, project_id: str) -> None:
@@ -63,11 +65,14 @@ async def build_pg_runtime(settings: Settings, llm=None, embeddings: Embeddings 
     repo = PgWorldRepo(engine, tables)
     memory = PgSemanticMemory(engine, tables, embeddings)
     deps = AgentDeps(llm=llm, repo=repo, memory=memory, max_draft_attempts=settings.max_draft_attempts)
-    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), stack)
+    jobs = PgJobStore(engine, tables)
+    await jobs.fail_interrupted()
+    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), jobs, stack)
 
 
 def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 3) -> Runtime:
     repo = InMemoryWorldRepo()
     memory = InMemorySemanticMemory(embeddings)
     deps = AgentDeps(llm=llm, repo=repo, memory=memory, max_draft_attempts=max_draft_attempts)
-    return Runtime(repo, memory, AgentRunner(build_graph(deps, InMemorySaver())), contextlib.AsyncExitStack())
+    runner = AgentRunner(build_graph(deps, InMemorySaver()))
+    return Runtime(repo, memory, runner, InMemoryJobStore(), contextlib.AsyncExitStack())
