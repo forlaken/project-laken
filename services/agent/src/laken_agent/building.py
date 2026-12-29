@@ -12,8 +12,9 @@ import json
 import logging
 from typing import Any
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from .graph import prompts
 from .graph.structured import structured
@@ -49,7 +50,7 @@ async def _build(mechanic: ManifestMechanic, manifest: WorldManifest, llm: Any) 
     for _ in range(MAX_ATTEMPTS):
         try:
             attempt: MechanicCode = await structured(llm, MechanicCode).ainvoke(messages)
-        except Exception:  # a malformed reply costs an attempt, never the whole generation job
+        except (OutputParserException, ValidationError):  # a malformed draft costs an attempt; API errors fail the job
             log.warning("invalid mechanic draft for %s", mechanic.id, exc_info=True)
             continue
         if not attempt.feasible:
