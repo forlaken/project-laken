@@ -144,3 +144,17 @@ def test_remove_zone_only_once_it_is_empty():
     moves = [{"op": "UPDATE_ENTITY", "entity_id": e, "zone_id": "peak"} for e in ("npc_smith", "item_lantern")]
     state = apply_patch(base(), patch(peak, *moves, {"op": "REMOVE_ZONE", "zone_id": "cove"}))
     assert list(state.zones) == ["peak"] and state.entities["npc_smith"].zone_id == "peak"
+
+
+def test_update_with_null_position_clears_it_so_layout_places_the_entity():
+    pinned = {"op": "UPDATE_ENTITY", "entity_id": "item_lantern", "placement": {"position": [5, 0, 5]}}
+    state = apply_patch(base(), patch(pinned))
+    move = {
+        "op": "UPDATE_ENTITY",
+        "entity_id": "item_lantern",
+        "name": None,
+        "placement": {"near": "npc_smith", "position": None},
+    }
+    state = apply_patch(state, patch(move))
+    lantern = state.entities["item_lantern"]
+    assert lantern.placement.position is None and lantern.placement.near == "npc_smith" and lantern.name
