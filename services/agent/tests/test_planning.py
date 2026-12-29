@@ -123,3 +123,11 @@ async def test_build_without_hero_or_quest_is_redrafted():
     assert result.outcome["status"] == "committed"
     redraft = [msgs for name, msgs in llm.calls if name == "WorldPatch"][1]
     assert "needs a hero" in redraft[0].content and "needs the main quest" in redraft[0].content
+
+
+async def test_saved_world_with_unfinished_brief_uses_edit_flow():
+    rt = runtime(ScriptedLLM({RouteDecision: [RouteDecision(intent="answer")]}, answers=["ok"]))
+    pid = await rt.repo.create_project("t")
+    await rt.repo.commit_patch(pid, WorldPatch.model_validate(BUILD))
+    await rt.repo.save_brief(pid, CreativeBrief(**FULL, status="review"))
+    assert (await rt.runner.send(pid, "build it")).replies == ["ok"]

@@ -98,7 +98,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         version, world = await deps.repo.get_state(pid)
         # Projects that already have a world (e.g. built before planning existed) skip the interview.
         brief = await deps.repo.get_brief(pid) or CreativeBrief(status="built" if version else "interviewing")
-        planning = brief.status != "built"
+        planning = brief.status != "built" and not version
         rules = [] if planning else await deps.memory.relevant_rules(pid, query)
         return {
             "brief": brief.model_dump(mode="json"),
