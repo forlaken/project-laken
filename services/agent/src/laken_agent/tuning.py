@@ -25,7 +25,7 @@ def tune_mechanics(manifest: WorldManifest) -> WorldManifest:
         return manifest
     try:
         done = subprocess.run(
-            ["node", str(TUNER)],
+            ["node", "--experimental-strip-types", str(TUNER)],  # Node 22.6+ runs the TypeScript directly
             check=False,
             input=manifest.model_dump_json(),
             capture_output=True,
