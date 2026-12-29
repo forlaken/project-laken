@@ -65,7 +65,9 @@ def create_app(
             await app.state.rt.aclose()
 
     app = FastAPI(title="Laken Creative Director", lifespan=lifespan)
-    app.add_middleware(SessionMiddleware, secret_key=settings.session_secret or secrets.token_urlsafe(32))
+    app.add_middleware(
+        SessionMiddleware, secret_key=settings.session_secret or secrets.token_urlsafe(32), https_only=True
+    )
 
     @app.exception_handler(ProjectNotFound)
     async def _project_missing(_: Request, exc: ProjectNotFound):

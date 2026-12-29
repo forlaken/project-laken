@@ -8,6 +8,8 @@ from laken_agent.runtime import build_memory_runtime
 
 USERS = {"alice-token": User(id="google:alice", email="alice@example.com"), "bob-token": User(id="google:bob")}
 
+HTTPS = "https://testserver"  # the session cookie is Secure-only
+
 
 def verify(credential: str) -> User:
     if credential not in USERS:
@@ -20,7 +22,7 @@ def make_client():
         return build_memory_runtime(ScriptedLLM(), HashEmbedding(size=16))
 
     settings = Settings(google_client_id="test.apps.googleusercontent.com", session_secret="s")
-    return TestClient(create_app(factory, settings, verify))
+    return TestClient(create_app(factory, settings, verify), base_url=HTTPS)
 
 
 def login(client, token):
@@ -48,7 +50,7 @@ def test_projects_are_private_to_their_owner():
         assert alice.get(f"/projects/{pid}/brief").status_code == 200
         assert [p["id"] for p in alice.get("/projects").json()] == [pid]
 
-        bob = TestClient(alice.app)
+        bob = TestClient(alice.app, base_url=HTTPS)
         login(bob, "bob-token")
         assert bob.get(f"/projects/{pid}/brief").status_code == 404
         assert bob.get(f"/projects/{pid}/world").status_code == 404
