@@ -19,8 +19,8 @@ PATCH_GUIDELINES = """Guidelines:
   creatures and landmarks, write a vivid visual description in asset_query for 3D generation.
 - A zone is one continuous walkable map (256 m across by default; walking 100 m takes 20 s). Each distinct place
   in it (a village, a resort, a lakeshore) is an "area" entity in that zone. Add another zone only for a separate
-  map the player travels to, such as a cave or an interior. To join separate zones into one map, add an area
-  per place in the zone you keep, move each entity there with UPDATE_ENTITY (zone_id, placement near its area,
+  map the player travels to, such as a cave or an interior. To join separate zones into one map, give each place
+  one area in the zone you keep (move its existing area, or add one), move each other entity there with UPDATE_ENTITY (zone_id, placement near its area,
   position null), then REMOVE_ZONE the emptied zones.
 - Keep terrain walkable: height_scale 10-40 m for rolling ground, up to 60 m for dramatic mountains.
 - Leave placement.position null unless the user gives coordinates: put each entity near its area, or near
