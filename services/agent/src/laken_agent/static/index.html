@@ -135,6 +135,11 @@ function show(result) {
     add("system", "Saved version " + result.outcome.version, ops);
   }
   pending = result.interrupt;
+  state.pending = pending; save();
+  renderPending();
+}
+
+function renderPending() {
   if (pending && pending.type === "confirm") {
     const removed = pending.destructive_ops.map(op => Object.entries(op).find(([k]) => k !== "op")[1]).join(", ");
     const bar = document.createElement("div"); bar.className = "actions";
@@ -180,6 +185,8 @@ function start() {
   const log = state.log || [];
   state.log = [];
   if (!log.length) add("director", GREETING); else log.forEach(([r, t]) => add(r, t));
+  pending = state.pending || null;
+  if (pending && pending.type === "confirm") renderPending();
   refresh().catch((e) => e.message.startsWith("404") ? newGame() : add("system", "Error: " + e.message));
 }
 
