@@ -40,16 +40,15 @@ function run(board: Mechanic, ground: Ground, [x, , z]: Point): Tested {
   return { avg_speed: distance / SECONDS, top_speed: top };
 }
 
-/** Rides from around every spawn and area, on the map: the mean average speed and the highest top speed. */
+/** Rides from every spawn and area, and around them on the map: the mean average speed and the highest top speed. */
 function measure(board: Mechanic, m: Manifest): Tested {
-  const grounds = groundsOf(m);
-  const rides = Object.values(grounds).flatMap((g) =>
-    g.flats.flatMap(([x, y, z]) =>
-      OFFSETS.filter(([dx, dz]) => Math.max(Math.abs(x + dx), Math.abs(z + dz)) <= g.terrain.size / 2).map(([dx, dz]) =>
-        run(board, g, [x + dx, y, z + dz]),
-      ),
-    ),
-  );
+  const rides = Object.values(groundsOf(m)).flatMap((g) => {
+    const onMap = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) <= g.terrain.size / 2;
+    const starts = g.flats.flatMap(([x, y, z]) =>
+      OFFSETS.map(([dx, dz]): Point => [x + dx, y, z + dz]).filter((p, i) => i === 0 || onMap(p[0], p[2])),
+    );
+    return starts.map((start) => run(board, g, start));
+  });
   return {
     avg_speed: rides.reduce((s, r) => s + r.avg_speed, 0) / rides.length,
     top_speed: Math.max(...rides.map((r) => r.top_speed)),
