@@ -4,7 +4,7 @@ import { Physics } from "@react-three/rapier";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadManifest, type Manifest, type Mechanic, type Point } from "./manifest";
 import { Player, type Pose } from "./Player";
-import type { Ground } from "./terrain";
+import { groundsOf } from "./terrain";
 import { ZoneScene } from "./World";
 import { WorldMap } from "./WorldMap";
 
@@ -46,21 +46,12 @@ function placesOf(m: Manifest): Place[] {
   });
 }
 
-/** Each zone's ground, gentle at its spawn and areas. Built once per manifest so colliders stay put. */
-function groundsOf(m: Manifest): Record<string, Ground> {
-  return Object.fromEntries(
-    m.zones.map((z) => {
-      const areas = m.instances.filter((i) => i.zone_id === z.id && i.type === "area").map((a) => a.position);
-      return [z.id, { terrain: z.terrain, flats: [z.spawn, ...areas] }];
-    }),
-  );
-}
-
 /** A HUD line for a mechanic: its controls, and what isn't playable yet. */
 function mechanicHint(m: Mechanic, riding: boolean): string {
   const use = m.kind === "board" ? (riding ? "riding: A/D carve, W push, S brake, B to walk" : "B to ride") : "";
+  const tested = m.tested && `tuned: ${m.tested.avg_speed} m/s average, ${m.tested.top_speed} m/s top`;
   const gap = m.missing ? `not playable yet: ${m.missing}` : m.kind ? "" : "not playable yet";
-  return [m.name, use, gap].filter(Boolean).join(" · ");
+  return [m.name, use, tested, gap].filter(Boolean).join(" · ");
 }
 
 /** Loads the manifest from the URL and lets the player walk around one zone at a time. */

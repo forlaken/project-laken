@@ -1,4 +1,4 @@
-"""Generation jobs: compile a saved world version into a manifest.
+"""Generation jobs: compile a saved world version into a manifest, then tune its mechanics.
 
 The API queues jobs in the `generation_jobs` table and a separate `laken-agent worker` process runs them,
 so the table is the queue. A project has at most one active (queued or running) job, so repeated clicks
@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .db import Tables
 from .manifest import PropSearch, compile_manifest, match_assets
+from .tuning import tune_mechanics
 from .world.repo import ProjectNotFound, WorldRepo
 
 log = logging.getLogger(__name__)
@@ -62,10 +63,11 @@ def _new_job(project_id: str, world_version: int) -> Job:
 
 
 async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch) -> None:
-    """Compile the world at `job.world_version` and record the result on the job. Never raises."""
+    """Compile and tune the world at `job.world_version` and record the result on the job. Never raises."""
     try:
         world = await repo.get_version(job.project_id, job.world_version)
         manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
+        manifest = await asyncio.to_thread(tune_mechanics, manifest)
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
         await jobs.set_status(job.id, "failed", error=str(e))
