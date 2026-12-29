@@ -155,11 +155,13 @@ async function submit(value, label) {
   $("send").disabled = true;
   add("user", label === undefined ? value : label);
   const typing = add("system", "Director is thinking…"); typing.classList.add("typing");
+  const pid = state.pid;
   try {
     const result = pending
       ? await api(project("/chat/" + state.thread + "/resume"), {value: value})
       : await api(project("/chat"), {message: value, thread_id: state.thread});
     typing.remove();
+    if (state.pid !== pid) return;
     show(result);
   } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
   $("send").disabled = false;
