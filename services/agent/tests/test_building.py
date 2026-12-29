@@ -2,6 +2,7 @@ import shutil
 
 import pytest
 from fakes import ScriptedLLM
+from langchain_core.exceptions import ModelRefusalError
 
 from laken_agent.building import MechanicCode, build_mechanics
 from laken_agent.manifest import compile_manifest
@@ -44,3 +45,8 @@ async def test_a_mechanic_stays_flagged_when_it_is_not_feasible_or_never_passes(
 async def test_a_malformed_draft_costs_an_attempt_not_the_job():
     mechanics, _ = await built({"feasible": "maybe"}, MechanicCode(feasible=True, code=GLIDE))
     assert mechanics["glide"].code == GLIDE
+
+
+async def test_a_refused_draft_leaves_the_mechanic_flagged():
+    mechanics, _ = await built(ModelRefusalError("declined"))
+    assert mechanics["glide"].code is None and mechanics["glide"].missing == "gliding"

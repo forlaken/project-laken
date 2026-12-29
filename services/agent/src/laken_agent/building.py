@@ -12,7 +12,7 @@ import json
 import logging
 from typing import Any
 
-from langchain_core.exceptions import OutputParserException
+from langchain_core.exceptions import ModelRefusalError, OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
 
@@ -53,6 +53,8 @@ async def _build(mechanic: ManifestMechanic, manifest: WorldManifest, llm: Any) 
         except (OutputParserException, ValidationError):  # a malformed draft costs an attempt; API errors fail the job
             log.warning("invalid mechanic draft for %s", mechanic.id, exc_info=True)
             continue
+        except ModelRefusalError:  # Gemini declined to write it: leave the mechanic flagged
+            return mechanic
         if not attempt.feasible:
             return mechanic
         problems = await asyncio.to_thread(run_node, "trial.mjs", json.dumps({"code": attempt.code, "manifest": world}))
