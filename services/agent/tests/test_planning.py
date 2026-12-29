@@ -131,3 +131,10 @@ async def test_saved_world_with_unfinished_brief_uses_edit_flow():
     await rt.repo.commit_patch(pid, WorldPatch.model_validate(BUILD))
     await rt.repo.save_brief(pid, CreativeBrief(**FULL, status="review"))
     assert (await rt.runner.send(pid, "build it")).replies == ["ok"]
+
+
+async def test_rollback_to_empty_world_keeps_planning():
+    rt = runtime(ScriptedLLM({PlanTurn: [PlanTurn(premise="lake", reply="Tell me more")]}))
+    pid = await rt.repo.create_project("t")
+    await rt.repo.rollback(pid, 0)
+    assert (await rt.runner.send(pid, "a lake game")).phase == "interviewing"
