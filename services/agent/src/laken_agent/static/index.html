@@ -52,7 +52,7 @@
 </header>
 <section id="signin" hidden>
   <p>Sign in to plan and build your games.</p>
-  <div id="gbutton"></div>
+  <button id="gbutton">Sign in with Google</button>
 </section>
 <main hidden>
   <section id="chat">
@@ -183,6 +183,15 @@ async function submit(value, label) {
 }
 
 async function boot() {
+  const back = new URLSearchParams(location.hash.slice(1));
+  if (back.has("id_token") || back.has("error")) {
+    history.replaceState(null, "", location.pathname);
+    const nonce = sessionStorage.getItem("laken:nonce");
+    sessionStorage.removeItem("laken:nonce");
+    const token = back.get("id_token");
+    const claims = token && JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (claims && nonce && claims.nonce === nonce) await api("/auth/google", {credential: token});
+  }
   const res = await fetch("/auth/me");
   if (res.status === 401) return signIn();
   if (!res.ok) throw new Error(res.status + ": " + await res.text());
@@ -201,16 +210,14 @@ async function boot() {
 async function signIn() {
   const cfg = await api("/auth/config");
   $("signin").hidden = false;
-  const script = document.createElement("script");
-  script.src = "https://accounts.google.com/gsi/client";
-  script.onload = () => {
-    google.accounts.id.initialize({client_id: cfg.google_client_id, callback: async (r) => {
-      await api("/auth/google", {credential: r.credential});
-      boot();
-    }});
-    google.accounts.id.renderButton($("gbutton"), {theme: "filled_black", size: "large", shape: "pill"});
+  $("gbutton").onclick = () => {
+    const nonce = crypto.randomUUID();
+    sessionStorage.setItem("laken:nonce", nonce);
+    location.href = "https://accounts.google.com/o/oauth2/v2/auth?" + new URLSearchParams({
+      client_id: cfg.google_client_id, response_type: "id_token", scope: "openid email profile",
+      redirect_uri: location.origin + "/", nonce, prompt: "select_account",
+    });
   };
-  document.head.appendChild(script);
 }
 
 async function newGame() {
