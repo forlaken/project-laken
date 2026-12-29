@@ -42,7 +42,7 @@ export function App() {
       <div style={{ height: "100%" }} onClick={(e) => e.currentTarget.querySelector("canvas")?.requestPointerLock()}>
         <Canvas camera={{ fov: 60, near: 0.1, far: 2000 }}>
           <Suspense fallback={null}>
-            <Physics>
+            <Physics timeStep="vary">
               <ZoneScene key={zone.id} zone={zone} instances={instances} />
               <Player key={zone.id} spawn={zone.spawn} terrain={zone.terrain} />
             </Physics>
