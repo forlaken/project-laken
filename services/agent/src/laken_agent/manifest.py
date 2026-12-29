@@ -22,6 +22,8 @@ MIN_GAP = 2.0  # metres kept between computed positions in a zone
 NEAR_RADIUS = 3.0  # distance from the anchor for "near X" placements
 EDGE_MARGIN = 0.8  # scattered entities stay inside this fraction of the zone's half-size
 MAX_TRIES = 64
+AREA_RING = 0.6  # areas sit on a ring at this fraction of the zone's half-size
+AREA_RADIUS = 25.0  # metres around an area that its "near" entities spread over
 CHARACTER_TYPES = {"hero", "npc", "creature"}
 
 Point = tuple[float, float, float]
@@ -38,7 +40,7 @@ class Instance(BaseModel):
     position: Point  # y is grounded on the terrain by the runtime
     rotation_y: float
     asset: str | None  # prop-library id; None means show `placeholder` until a model is generated
-    placeholder: Literal["capsule", "box"]
+    placeholder: Literal["capsule", "box", "none"]  # areas are invisible markers
     asset_query: str  # what a future 3D-generation stage should create
     dialogue_graph_id: str | None
 
@@ -92,13 +94,28 @@ def _query(entity: Entity) -> str:
 def place_entities(world: WorldState) -> dict[str, Point]:
     """Give every entity an exact position.
 
-    Positions written in the world are kept as is. "Near X" entities are put on a ring around X,
-    and the rest are scattered inside their zone. Computed positions stay inside the zone and keep
+    Positions written in the world are kept as is. Areas are spread evenly on a ring around the
+    zone centre (one area sits at the centre). "Near X" entities go on a ring around X, or anywhere
+    within AREA_RADIUS when X is an area, and the rest are scattered inside their zone. Computed positions stay inside the zone and keep
     MIN_GAP from everything else in it. Fixed positions go first, then the rest in id order, so the
     layout is stable.
     """
     placed: dict[str, Point] = {}
     resolving: set[str] = set()
+    areas = {
+        zone_id: sorted(
+            e.id
+            for e in world.entities.values()
+            if e.zone_id == zone_id and e.type == "area" and not e.placement.position
+        )
+        for zone_id in world.zones
+    }
+
+    def area_spot(entity: Entity, half: float) -> Point:
+        ring = areas[entity.zone_id]
+        radius = 0.0 if len(ring) == 1 else half * AREA_RING
+        angle = 2 * math.pi * (ring.index(entity.id) / len(ring) + _unit(entity.zone_id))
+        return (round(radius * math.cos(angle), 2), 0.0, round(radius * math.sin(angle), 2))
 
     def free(zone_id: str, x: float, z: float) -> bool:
         return all(
@@ -119,14 +136,22 @@ def place_entities(world: WorldState) -> dict[str, Point]:
         if entity.placement.position:
             placed[entity.id] = tuple(entity.placement.position)
             return placed[entity.id]
+        half = world.zones[entity.zone_id].terrain.size / 2
+        if entity.type == "area":
+            placed[entity.id] = area_spot(entity, half)
+            return placed[entity.id]
         resolving.add(entity.id)
         anchor = anchor_of(entity)
-        half = world.zones[entity.zone_id].terrain.size / 2
+        in_area = world.entities[entity.placement.near].type == "area" if anchor else False
         limit = half if anchor else half * EDGE_MARGIN  # spots near an anchor may use the whole zone
         for attempt in range(MAX_TRIES):
             key = f"{entity.id}:{attempt}"
             if anchor:
-                angle, radius = 2 * math.pi * _unit(key), NEAR_RADIUS + MIN_GAP * (attempt // 8)
+                angle = 2 * math.pi * _unit(key)
+                if in_area:
+                    radius = NEAR_RADIUS + (AREA_RADIUS - NEAR_RADIUS) * _unit(key + ":r")
+                else:
+                    radius = NEAR_RADIUS + MIN_GAP * (attempt // 8)
                 x, z = anchor[0] + radius * math.cos(angle), anchor[2] + radius * math.sin(angle)
             else:
                 x, z = (2 * _unit(key + ":x") - 1) * limit, (2 * _unit(key + ":z") - 1) * limit
@@ -145,13 +170,22 @@ def place_entities(world: WorldState) -> dict[str, Point]:
 async def match_assets(world: WorldState, search: PropSearch) -> dict[str, str]:
     """Map entity id to a prop-library id for non-characters whose best hit shares a word with the query.
 
-    Characters always get a placeholder: the library holds props, not character models.
+    Characters always get a placeholder: the library holds props, not character models. Areas have no model.
     """
-    candidates = [e for e in world.entities.values() if e.type not in CHARACTER_TYPES]
+    candidates = [e for e in world.entities.values() if e.type not in CHARACTER_TYPES and e.type != "area"]
     hits = await asyncio.gather(*(search(_query(e), 1) for e in candidates))
     return {
         e.id: top[0].id for e, top in zip(candidates, hits) if top and _words(_query(e)) & _words(top[0].search_text)
     }
+
+
+def _spawn(zone_id: str, world: WorldState, positions: dict[str, Point]) -> Point:
+    """Where the player starts in a zone: at the hero, else at the zone's first area, else at the centre."""
+    for kind in ("hero", "area"):
+        ids = sorted(e.id for e in world.entities.values() if e.zone_id == zone_id and e.type == kind)
+        if ids:
+            return positions[ids[0]]
+    return (0.0, 0.0, 0.0)
 
 
 def compile_manifest(project_id: str, version: int, world: WorldState, assets: dict[str, str]) -> WorldManifest:
@@ -160,11 +194,10 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
     if errors:
         raise ManifestError(errors)
     positions = place_entities(world)
-    hero = next((e for e in world.entities.values() if e.type == "hero"), None)
     zones = [
         ZoneManifest(
             **z.model_dump(include={"id", "name", "biome", "description", "sky_preset", "terrain"}),
-            spawn=positions[hero.id] if hero and hero.zone_id == z.id else (0.0, 0.0, 0.0),
+            spawn=_spawn(z.id, world, positions),
         )
         for z in world.zones.values()
     ]
@@ -177,7 +210,7 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
             position=positions[e.id],
             rotation_y=e.placement.rotation_y,
             asset=assets.get(e.id),
-            placeholder="capsule" if e.type in CHARACTER_TYPES else "box",
+            placeholder="capsule" if e.type in CHARACTER_TYPES else "none" if e.type == "area" else "box",
             asset_query=_query(e),
             dialogue_graph_id=e.dialogue_graph_id,
         )

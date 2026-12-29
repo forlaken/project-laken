@@ -17,8 +17,12 @@ PATCH_GUIDELINES = """Guidelines:
   if the world has none.
 - For props and set dressing, set asset_query to the closest library prop name; for unique characters,
   creatures and landmarks, write a vivid visual description in asset_query for 3D generation.
-- Place things near existing entities with placement.near when the user gives no coordinates. Positions are
-  [x, y, z] in meters; y is resolved later by terrain grounding, so use 0.
+- A zone is one continuous walkable map (256 m across by default; walking 100 m takes 20 s). Each distinct place
+  in it (a village, a resort, a lakeshore) is an "area" entity in that zone. Add another zone only for a separate
+  map the player travels to, such as a cave or an interior.
+- Keep terrain walkable: height_scale 10-40 m for rolling ground, up to 60 m for dramatic mountains.
+- Leave placement.position null unless the user gives coordinates: put each entity near its area, or near
+  something in that area, with placement.near. Layout spreads the areas across the zone and arranges the rest.
 - Quests need an npc giver and an existing target; avoid prerequisite cycles.
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
@@ -126,9 +130,10 @@ def build_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
 
 The user approved the game plan below. Produce a WorldPatch that builds its first playable slice on the empty world:
-- ADD_ZONE for the starting area; add a second zone only if the main quest needs it.
-- A "hero" entity for the player character, "npc" entities for the key characters, the main quest's target
-  (item, creature or landmark), and 4-10 props or landmarks that make the starting area feel like the plan.
+- ADD_ZONE for the game's map, an "area" entity for the starting area and one for each other place the plan
+  names. Add a second zone only for a separate map (a cave, an interior) the main quest needs.
+- A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
+  (item, creature or landmark), and 4-10 props or landmarks that make each area feel like the plan.
 - ADD_QUEST for the main quest, given by one of the npcs.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing what was built.

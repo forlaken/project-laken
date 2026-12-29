@@ -2,34 +2,38 @@ import { Html } from "@react-three/drei";
 import { CapsuleCollider, CuboidCollider, RigidBody } from "@react-three/rapier";
 import { useMemo } from "react";
 import { GROUND, shapeFor, skyFor } from "./look";
-import type { Instance, Terrain, Zone } from "./manifest";
-import { heightAt, terrainGeometry } from "./terrain";
+import type { Instance, Zone } from "./manifest";
+import { heightAt, terrainGeometry, type Ground } from "./terrain";
 
 /** One zone: sky, lights, terrain and a placeholder for every instance in it. */
-export function ZoneScene({ zone, instances }: { zone: Zone; instances: Instance[] }) {
-  const geometry = useMemo(() => terrainGeometry(zone.terrain), [zone.terrain]);
+export function ZoneScene({ zone, ground, instances }: { zone: Zone; ground: Ground; instances: Instance[] }) {
+  const geometry = useMemo(() => terrainGeometry(ground), [ground]);
   const sky = skyFor(zone.sky_preset);
-  const ground = GROUND[zone.biome] ?? "#7a7a7a";
+  const soil = GROUND[zone.biome] ?? "#7a7a7a";
   return (
     <>
       <color attach="background" args={[sky.color]} />
       <fog attach="fog" args={[sky.color, 40, zone.terrain.size]} />
-      <hemisphereLight args={[sky.color, ground, 0.6 * sky.light]} />
+      <hemisphereLight args={[sky.color, soil, 0.6 * sky.light]} />
       <directionalLight position={[30, 50, 20]} intensity={sky.light} />
       <RigidBody type="fixed" colliders="trimesh">
         <mesh geometry={geometry}>
-          <meshStandardMaterial color={ground} flatShading />
+          <meshStandardMaterial color={soil} flatShading />
         </mesh>
       </RigidBody>
-      {instances.map((instance) => (
-        <Placeholder key={instance.id} instance={instance} terrain={zone.terrain} />
-      ))}
+      {instances.map((instance) =>
+        instance.type === "area" ? (
+          <AreaLabel key={instance.id} area={instance} ground={ground} />
+        ) : (
+          <Placeholder key={instance.id} instance={instance} ground={ground} />
+        ),
+      )}
     </>
   );
 }
 
 /** A solid capsule or box standing on the terrain, labelled with the entity's name. */
-function Placeholder({ instance, terrain }: { instance: Instance; terrain: Terrain }) {
+function Placeholder({ instance, ground }: { instance: Instance; ground: Ground }) {
   const shape = shapeFor(instance);
   const [x, , z] = instance.position;
   const r = shape.width / 2;
@@ -38,7 +42,7 @@ function Placeholder({ instance, terrain }: { instance: Instance; terrain: Terra
     <RigidBody
       type="fixed"
       colliders={false}
-      position={[x, heightAt(terrain, x, z), z]}
+      position={[x, heightAt(ground, x, z), z]}
       rotation={[0, (instance.rotation_y * Math.PI) / 180, 0]}
     >
       {shape.kind === "capsule" ? (
@@ -62,5 +66,15 @@ function Placeholder({ instance, terrain }: { instance: Instance; terrain: Terra
         <div className="label">{instance.name}</div>
       </Html>
     </RigidBody>
+  );
+}
+
+/** An area's name floating high above its centre, readable from anywhere so the player can find it. */
+function AreaLabel({ area, ground }: { area: Instance; ground: Ground }) {
+  const [x, , z] = area.position;
+  return (
+    <Html position={[x, heightAt(ground, x, z) + 8, z]} center>
+      <div className="area-label">{area.name}</div>
+    </Html>
   );
 }
