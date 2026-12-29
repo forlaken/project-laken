@@ -124,6 +124,13 @@ class UpdateZone(BaseModel):
     terrain: TerrainParams | None = None
 
 
+class RemoveZone(BaseModel):
+    """Delete an empty zone; move or remove its entities first."""
+
+    op: Literal["REMOVE_ZONE"]
+    zone_id: Id
+
+
 class AddEntity(BaseModel):
     op: Literal["ADD_ENTITY"]
     entity: Entity
@@ -198,6 +205,7 @@ class RemoveMechanic(BaseModel):
 PatchOp = Annotated[
     AddZone
     | UpdateZone
+    | RemoveZone
     | AddEntity
     | UpdateEntity
     | RemoveEntity
@@ -213,7 +221,9 @@ PatchOp = Annotated[
     Field(discriminator="op"),
 ]
 
-DESTRUCTIVE_OPS = frozenset({"REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE", "REMOVE_MECHANIC"})
+DESTRUCTIVE_OPS = frozenset(
+    {"REMOVE_ZONE", "REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE", "REMOVE_MECHANIC"}
+)
 
 
 class WorldPatch(BaseModel):
