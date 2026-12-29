@@ -18,7 +18,7 @@ const MOUSE_SPEED = 0.003;
 /**
  * The hero: a capsule moved by Rapier's character controller (it slides along walls, climbs
  * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
- * in front of any hill that would hide the player.
+ * in front of any hill or object that would hide the player.
  */
 export function Player({ spawn, ground }: { spawn: Point; ground: Ground }) {
   const body = useRef<RapierRigidBody>(null);
@@ -27,7 +27,7 @@ export function Player({ spawn, ground }: { spawn: Point; ground: Ground }) {
   const view = useRef({ yaw: 0, pitch: 0.35, fall: 0 });
   const [, getKeys] = useKeyboardControls();
   const camera = useThree((s) => s.camera);
-  const { world } = useRapier();
+  const { world, rapier } = useRapier();
 
   const controller = useMemo(() => {
     const c = world.createCharacterController(0.05);
@@ -76,17 +76,11 @@ export function Player({ spawn, ground }: { spawn: Point; ground: Ground }) {
     body.current.setNextKinematicTranslation(next);
     if (model.current && (x || z)) model.current.rotation.y = Math.atan2(x, z);
 
-    // Third-person camera behind the player, pulled in where the ground would block the view.
+    // Third-person camera behind the player, pulled in front of whatever collider blocks the view.
     const target = new THREE.Vector3(next.x, next.y + 1, next.z);
     const back = new THREE.Vector3(sin * Math.cos(v.pitch), Math.sin(v.pitch), cos * Math.cos(v.pitch));
-    let reach = CAMERA_DISTANCE;
-    for (let d = 0.5; d <= CAMERA_DISTANCE; d += 0.5) {
-      const probe = target.clone().addScaledVector(back, d);
-      if (probe.y < heightAt(ground, probe.x, probe.z) + 0.3) {
-        reach = Math.max(d - 0.5, 0.5);
-        break;
-      }
-    }
+    const hit = world.castRay(new rapier.Ray(target, back), CAMERA_DISTANCE, true, undefined, undefined, collider.current);
+    const reach = hit ? Math.max(hit.timeOfImpact - 0.3, 0.5) : CAMERA_DISTANCE;
     camera.position.copy(target).addScaledVector(back, reach);
     camera.lookAt(target);
   });
