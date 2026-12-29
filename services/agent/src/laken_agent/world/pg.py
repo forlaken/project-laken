@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ..db import Tables
 from .apply import apply_patch
 from .brief import CreativeBrief
-from .repo import ProjectNotFound, VersionNotFound, WorldVersion, new_project_id
+from .repo import ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion, new_project_id
 from .schema import WorldPatch, WorldState
 
 
@@ -58,10 +58,12 @@ class PgWorldRepo:
         )
         return version
 
-    async def create_project(self, name: str) -> str:
+    async def create_project(self, name: str, owner_id: str | None = None) -> str:
         project_id = new_project_id()
         async with self.engine.begin() as conn:
-            await conn.execute(insert(self.t.projects).values(id=project_id, name=name, current_version=0))
+            await conn.execute(
+                insert(self.t.projects).values(id=project_id, name=name, current_version=0, owner_id=owner_id)
+            )
             await conn.execute(
                 insert(self.t.world_versions).values(
                     project_id=project_id,
@@ -72,6 +74,29 @@ class PgWorldRepo:
                 )
             )
         return project_id
+
+    async def get_owner(self, project_id: str) -> str | None:
+        p = self.t.projects
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(select(p.c.owner_id).where(p.c.id == project_id))).first()
+        if row is None:
+            raise ProjectNotFound(project_id)
+        return row.owner_id
+
+    async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]:
+        p = self.t.projects
+        query = select(p.c.id, p.c.name, p.c.created_at).order_by(p.c.created_at.desc())
+        if owner_id is not None:
+            query = query.where(p.c.owner_id == owner_id)
+        async with self.engine.connect() as conn:
+            return [ProjectInfo(**r._mapping) for r in (await conn.execute(query)).all()]
+
+    async def save_user(self, user_id: str, email: str | None, name: str | None) -> None:
+        u = self.t.users
+        stmt = pg_insert(u).values(id=user_id, email=email, name=name)
+        upsert = stmt.on_conflict_do_update(index_elements=[u.c.id], set_={"email": email, "name": name})
+        async with self.engine.begin() as conn:
+            await conn.execute(upsert)
 
     async def get_state(self, project_id: str) -> tuple[int, WorldState]:
         async with self.engine.connect() as conn:

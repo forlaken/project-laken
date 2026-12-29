@@ -19,6 +19,12 @@ class VersionNotFound(KeyError):
     pass
 
 
+class ProjectInfo(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+
+
 class WorldVersion(BaseModel):
     version: int
     summary: str
@@ -31,7 +37,10 @@ def new_project_id() -> str:
 
 
 class WorldRepo(Protocol):
-    async def create_project(self, name: str) -> str: ...
+    async def create_project(self, name: str, owner_id: str | None = None) -> str: ...
+    async def get_owner(self, project_id: str) -> str | None: ...
+    async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]: ...  # None: every project
+    async def save_user(self, user_id: str, email: str | None, name: str | None) -> None: ...
     async def get_state(self, project_id: str) -> tuple[int, WorldState]: ...
     async def commit_patch(self, project_id: str, patch: WorldPatch) -> int: ...
     async def rollback(self, project_id: str, version: int) -> int: ...
@@ -45,6 +54,8 @@ class InMemoryWorldRepo:
         self._projects: dict[str, list[tuple[WorldVersion, WorldState]]] = {}
         self._briefs: dict[str, CreativeBrief] = {}
         self._version_briefs: dict[tuple[str, int], CreativeBrief] = {}
+        self._info: dict[str, tuple[ProjectInfo, str | None]] = {}
+        self._users: dict[str, tuple[str | None, str | None]] = {}
 
     def _versions(self, project_id: str):
         if project_id not in self._projects:
@@ -60,11 +71,23 @@ class InMemoryWorldRepo:
             self._version_briefs[project_id, version] = self._briefs[project_id]
         return version
 
-    async def create_project(self, name: str) -> str:
+    async def create_project(self, name: str, owner_id: str | None = None) -> str:
         project_id = new_project_id()
         self._projects[project_id] = []
+        self._info[project_id] = (ProjectInfo(id=project_id, name=name, created_at=datetime.now(UTC)), owner_id)
         self._append(project_id, WorldState(), f"Created project {name}", None)
         return project_id
+
+    async def get_owner(self, project_id: str) -> str | None:
+        self._versions(project_id)
+        return self._info[project_id][1]
+
+    async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]:
+        mine = [info for info, owner in self._info.values() if owner_id is None or owner == owner_id]
+        return sorted(mine, key=lambda p: p.created_at, reverse=True)
+
+    async def save_user(self, user_id: str, email: str | None, name: str | None) -> None:
+        self._users[user_id] = (email, name)
 
     async def get_state(self, project_id: str) -> tuple[int, WorldState]:
         meta, state = self._versions(project_id)[-1]

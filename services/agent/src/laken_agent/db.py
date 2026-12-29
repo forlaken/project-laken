@@ -28,6 +28,15 @@ class Tables:
             Column("id", Text, primary_key=True),
             Column("name", Text, nullable=False),
             Column("current_version", Integer, nullable=False, server_default="0"),
+            Column("owner_id", Text, index=True),
+            Column("created_at", DateTime(timezone=True), server_default=func.now()),
+        )
+        self.users = Table(
+            "users",
+            md,
+            Column("id", Text, primary_key=True),
+            Column("email", Text),
+            Column("name", Text),
             Column("created_at", DateTime(timezone=True), server_default=func.now()),
         )
         self.world_versions = Table(
@@ -97,3 +106,5 @@ class Tables:
                     "AND pb.project_id = p.id"
                 )
             )
+            await conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_id TEXT"))
+            await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_projects_owner_id ON projects (owner_id)"))

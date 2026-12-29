@@ -1,17 +1,24 @@
+import logging
+import secrets
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
+from starlette.middleware.sessions import SessionMiddleware
 
+from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import TurnResult
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
-from .world.repo import ProjectNotFound, VersionNotFound, WorldVersion
+from .world.repo import ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
+
+log = logging.getLogger(__name__)
 
 
 class CreateProject(BaseModel):
@@ -32,10 +39,25 @@ class RollbackRequest(BaseModel):
     version: int
 
 
-def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) -> FastAPI:
+class GoogleLogin(BaseModel):
+    credential: str
+
+
+def create_app(
+    runtime_factory: Callable[[], Awaitable[Runtime]] | None = None,
+    settings: Settings | None = None,
+    verify_token: TokenVerifier | None = None,
+) -> FastAPI:
+    settings = settings or Settings()
+    client_id = settings.google_client_id
+    if client_id and verify_token is None:
+        verify_token = google_verifier(client_id)
+    if not client_id:
+        log.warning("LAKEN_GOOGLE_CLIENT_ID is not set: the API is unauthenticated; keep it on localhost")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        factory = runtime_factory or (lambda: build_pg_runtime(Settings()))
+        factory = runtime_factory or (lambda: build_pg_runtime(settings))
         app.state.rt = await factory()
         try:
             yield
@@ -43,6 +65,9 @@ def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) 
             await app.state.rt.aclose()
 
     app = FastAPI(title="Laken Creative Director", lifespan=lifespan)
+    app.add_middleware(
+        SessionMiddleware, secret_key=settings.session_secret or secrets.token_urlsafe(32), https_only=True
+    )
 
     @app.exception_handler(ProjectNotFound)
     async def _project_missing(_: Request, exc: ProjectNotFound):
@@ -51,33 +76,79 @@ def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) 
     def rt(request: Request) -> Runtime:
         return request.app.state.rt
 
+    def current_user(request: Request) -> User:
+        if not client_id:
+            return LOCAL_USER
+        if "user" not in request.session:
+            raise HTTPException(401, "sign in required")
+        return User.model_validate(request.session["user"])
+
+    CurrentUser = Annotated[User, Depends(current_user)]
+
+    async def owned_project(project_id: str, request: Request, user: CurrentUser) -> str:
+        owner = await rt(request).repo.get_owner(project_id)
+        if client_id and owner != user.id:
+            raise ProjectNotFound(project_id)  # don't reveal that someone else's project exists
+        return project_id
+
+    Project = Annotated[str, Depends(owned_project)]
+
+    @app.get("/auth/config")
+    async def auth_config() -> dict:
+        return {"google_client_id": client_id}
+
+    @app.post("/auth/google")
+    async def google_login(body: GoogleLogin, request: Request) -> User:
+        if not client_id:
+            raise HTTPException(400, "Google sign-in is not configured")
+        try:
+            user = await run_in_threadpool(verify_token, body.credential)
+        except ValueError:
+            raise HTTPException(401, "invalid Google credential")
+        await rt(request).repo.save_user(user.id, user.email, user.name)
+        request.session["user"] = user.model_dump()
+        return user
+
+    @app.post("/auth/logout")
+    async def logout(request: Request) -> dict:
+        request.session.clear()
+        return {}
+
+    @app.get("/auth/me")
+    async def me(user: CurrentUser) -> dict:
+        return {**user.model_dump(), "auth": bool(client_id)}
+
     @app.get("/", include_in_schema=False)
     async def chat_page() -> FileResponse:
         return FileResponse(Path(__file__).parent / "static" / "index.html")
 
+    @app.get("/projects")
+    async def list_projects(request: Request, user: CurrentUser) -> list[ProjectInfo]:
+        return await rt(request).repo.list_projects(user.id if client_id else None)
+
     @app.post("/projects")
-    async def create_project(body: CreateProject, request: Request) -> dict:
+    async def create_project(body: CreateProject, request: Request, user: CurrentUser) -> dict:
         repo = rt(request).repo
-        project_id = await repo.create_project(body.name)
+        project_id = await repo.create_project(body.name, user.id)
         if body.skip_planning:
             await repo.save_brief(project_id, CreativeBrief(status="built"))
         return {"project_id": project_id}
 
     @app.get("/projects/{project_id}/brief")
-    async def get_brief(project_id: str, request: Request) -> CreativeBrief:
+    async def get_brief(project_id: Project, request: Request) -> CreativeBrief:
         return await rt(request).repo.get_brief(project_id) or CreativeBrief()
 
     @app.get("/projects/{project_id}/world")
-    async def get_world(project_id: str, request: Request) -> dict:
+    async def get_world(project_id: Project, request: Request) -> dict:
         version, state = await rt(request).repo.get_state(project_id)
         return {"version": version, "world": state.model_dump(mode="json")}
 
     @app.get("/projects/{project_id}/history")
-    async def history(project_id: str, request: Request) -> list[WorldVersion]:
+    async def history(project_id: Project, request: Request) -> list[WorldVersion]:
         return await rt(request).repo.history(project_id)
 
     @app.post("/projects/{project_id}/rollback")
-    async def rollback(project_id: str, body: RollbackRequest, request: Request) -> dict:
+    async def rollback(project_id: Project, body: RollbackRequest, request: Request) -> dict:
         try:
             version = await rt(request).repo.rollback(project_id, body.version)
         except VersionNotFound:
@@ -86,16 +157,15 @@ def create_app(runtime_factory: Callable[[], Awaitable[Runtime]] | None = None) 
         return {"version": version}
 
     @app.post("/projects/{project_id}/chat")
-    async def chat(project_id: str, body: ChatRequest, request: Request) -> TurnResult:
-        await rt(request).repo.get_state(project_id)
+    async def chat(project_id: Project, body: ChatRequest, request: Request) -> TurnResult:
         return await rt(request).runner.send(project_id, body.message, body.thread_id)
 
     @app.post("/projects/{project_id}/chat/{thread_id}/resume")
-    async def resume(project_id: str, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:
+    async def resume(project_id: Project, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:
         return await rt(request).runner.resume(project_id, thread_id, body.value)
 
     @app.get("/props/search")
-    async def search_props(q: str, request: Request, k: int = 8) -> list[dict]:
+    async def search_props(q: str, request: Request, _: CurrentUser, k: int = 8) -> list[dict]:
         return [p.model_dump() for p in await rt(request).memory.search_props(q, k)]
 
     return app
