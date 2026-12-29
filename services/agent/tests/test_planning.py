@@ -169,3 +169,15 @@ async def test_rollback_restores_the_plan_of_that_version():
     assert (await rt.repo.get_brief(pid)).premise == FULL["premise"]
     await rt.repo.rollback(pid, 2)
     assert (await rt.repo.get_brief(pid)).premise == "hunting"
+
+
+async def test_build_request_with_an_incomplete_plan_asks_for_what_is_missing():
+    partial = {k: v for k, v in FULL.items() if k != "main_quest"}
+    turns = [PlanTurn(**partial, ready_to_build=True, reply="Building it now!")]
+    rt = runtime(ScriptedLLM({PlanTurn: turns}))
+    pid = await rt.repo.create_project("t")
+    result = await rt.runner.send(pid, "just build it")
+    assert result.replies == [
+        "Before I build, I still need the main goal or first quest. Tell me, or I can pick something."
+    ]
+    assert (await rt.repo.get_state(pid))[0] == 0

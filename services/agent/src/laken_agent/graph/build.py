@@ -148,8 +148,11 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             context = {**state["context"], "props": await search_props(brief.render())}
             return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
         reply = turn.reply
-        if complete and turn.ready_to_build and not (summary_shown or turn.summarized):
-            reply = _plan_summary(brief)  # the model's reply would claim a build that isn't happening
+        # When the user asks to build too early, the model's reply would claim a build that isn't happening.
+        if turn.ready_to_build and not complete:
+            reply = f"Before I build, I still need {', '.join(brief.missing())}. Tell me, or I can pick something."
+        elif complete and turn.ready_to_build and not (summary_shown or turn.summarized):
+            reply = _plan_summary(brief)
         reviewed = complete and (summary_shown or turn.summarized or reply != turn.reply)
         brief = brief.model_copy(update={"status": "review" if reviewed else "interviewing"})
         await deps.repo.save_brief(pid, brief)
