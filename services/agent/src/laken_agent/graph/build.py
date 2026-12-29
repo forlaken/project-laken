@@ -183,10 +183,16 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             return {}
         _, world = await deps.repo.get_state(state["project_id"])
         try:
-            apply_patch(world, WorldPatch.model_validate(state["draft"]))
+            built = apply_patch(world, WorldPatch.model_validate(state["draft"]))
         except PatchError as e:
             return {"errors": e.errors}
-        return {"errors": []}
+        errors = []
+        if state["mode"] == "build":
+            if not any(e.type == "hero" for e in built.entities.values()):
+                errors.append("the first build needs a hero entity for the player character")
+            if not built.quests:
+                errors.append("the first build needs the main quest (ADD_QUEST)")
+        return {"errors": errors}
 
     def after_validate(state: AgentState) -> str:
         if state.get("errors"):

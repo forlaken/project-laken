@@ -20,6 +20,12 @@ BUILD = {
     "ops": [
         {"op": "ADD_ZONE", "zone": {"id": "village", "name": "Village", "biome": "village"}},
         {"op": "ADD_ENTITY", "entity": {"id": "npc_bram", "zone_id": "village", "type": "npc", "name": "Bram"}},
+        {"op": "ADD_ENTITY", "entity": {"id": "hero_angler", "zone_id": "village", "type": "hero", "name": "Angler"}},
+        {"op": "ADD_ENTITY", "entity": {"id": "item_lure", "zone_id": "village", "type": "item", "name": "Lure"}},
+        {
+            "op": "ADD_QUEST",
+            "quest": {"id": "quest_lure", "title": "Find the lure", "giver": "npc_bram", "target_entity": "item_lure"},
+        },
         {"op": "LOCK_RULE", "rule": {"id": "style", "category": "art_style", "text": "Watercolor"}},
     ],
 }
@@ -100,3 +106,20 @@ async def test_existing_world_without_brief_skips_planning():
     pid = await rt.repo.create_project("t")
     await rt.repo.commit_patch(pid, WorldPatch.model_validate(BUILD))
     assert (await rt.runner.send(pid, "hi")).replies == ["ok"]
+
+
+async def test_build_without_hero_or_quest_is_redrafted():
+    incomplete = {"summary": "zone only", "ops": BUILD["ops"][:2]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldPatch: [incomplete, BUILD],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    redraft = [msgs for name, msgs in llm.calls if name == "WorldPatch"][1]
+    assert "needs a hero" in redraft[0].content and "needs the main quest" in redraft[0].content
