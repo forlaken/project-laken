@@ -264,7 +264,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             await deps.repo.save_brief(pid, brief)
             built = {"brief": brief.model_dump(mode="json")}
         elif plan := state["draft"].get("plan"):
-            brief = CreativeBrief.model_validate(state.get("brief") or {"status": "built"})
+            # the saved plan, not this chat's copy, which other chats may have changed since
+            brief = await deps.repo.get_brief(pid) or CreativeBrief(status="built")
             brief = brief.merge(BriefFields.model_validate(plan))
             try:
                 await deps.repo.save_brief(pid, brief)
