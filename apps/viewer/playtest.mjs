@@ -30,7 +30,8 @@ const server = createServer(async (req, res) => {
   }
 });
 await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const url = `http://127.0.0.1:${server.address().port}/play/runtime.html`;
+const origin = `http://127.0.0.1:${server.address().port}/`;
+const url = `${origin}play/runtime.html`;
 const browser = await chromium.launch({
   executablePath: process.env.LAKEN_CHROME || undefined,
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
@@ -42,9 +43,12 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 6)]) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.stack || e)));
+  // block everything but the viewer's own files, so a draft can't reach other services from the worker
+  await page.route("**/*", (route) => (route.request().url().startsWith(origin) ? route.continue() : route.abort()));
   await page.goto(url);
   await page.waitForFunction(() => window.laken);
-  await page.evaluate(([m, c]) => window.laken.run(m, c), [manifest, code]);
+  // not awaited: a start() that never finishes is caught by the wait below
+  await page.evaluate(([m, c]) => void window.laken.run(m, c), [manifest, code]);
   const started = await page
     .waitForFunction(() => window.laken.status().started || window.laken.status().errors.length, null, { timeout: START_MS })
     .then(() => page.evaluate(() => window.laken.status().started))
