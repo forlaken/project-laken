@@ -65,7 +65,12 @@ async def build_game(
     new = [r for r in _asks(manifest, game) if r not in game.built and r not in game.failed]
     if not new:
         return manifest.model_copy(update={"game": game})
-    draft, verdict = await _write(game, new, manifest, plan, writer, reviewer)
+    try:
+        draft, verdict = await _write(game, new, manifest, plan, writer, reviewer)
+    except NodeError as e:  # e.g. no Chrome on the worker: publish the world, and retry everything next Generate
+        log.warning("play test couldn't run: %s", e)
+        problem = f"the play test couldn't run: {e}"
+        return manifest.model_copy(update={"game": game.model_copy(update={"problem": problem})})
     if draft is None:
         # without a game yet everything is tried again on the next Generate; a failed edit isn't
         failed = {r: verdict for r in new} if game.code else {}
@@ -117,11 +122,7 @@ async def _write(
             return None, "the model declined to write it"
         scenarios = (game.scenarios + draft.scenarios)[-KEPT_SCENARIOS:]
         payload = {"code": draft.code, "manifest": world, "scenarios": [s.model_dump() for s in scenarios]}
-        try:
-            test = await asyncio.to_thread(run_node, "playtest.mjs", json.dumps(payload), PLAYTEST_SECONDS)
-        except NodeError as e:  # e.g. no Chrome on the worker: publish the world without a new game
-            log.warning("play test couldn't run: %s", e)
-            return None, f"the play test couldn't run: {e}"
+        test = await asyncio.to_thread(run_node, "playtest.mjs", json.dumps(payload), PLAYTEST_SECONDS)
         if test["problems"]:
             problem = "the play test failed: " + "; ".join(test["problems"])
             feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
