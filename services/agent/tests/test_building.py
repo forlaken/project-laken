@@ -59,7 +59,9 @@ def saved(**update):
     """The manifest from a previous Generate, with gliding already built."""
     old = manifest()
     glide = next(m for m in old.mechanics if m.id == "glide")
-    glide = glide.model_copy(update={"kind": None, "missing": None, "code": GLIDE, "gear": "wings", **update})
+    glide = glide.model_copy(
+        update={"kind": None, "missing": None, "code": GLIDE, "gear": "wings", "built": ["gliding"], **update}
+    )
     return old.model_copy(update={"mechanics": [glide]}).model_dump(mode="json")
 
 

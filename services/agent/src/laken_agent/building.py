@@ -52,7 +52,7 @@ async def _build(
     mechanic: ManifestMechanic, saved: ManifestMechanic | None, manifest: WorldManifest, llm: Any
 ) -> ManifestMechanic:
     """`mechanic` with its saved code, changed for its new requests; unchanged where the model can't pass the trial."""
-    if saved and saved.code:
+    if saved and saved.code and saved.built:  # code from before requests were tracked is rebuilt once
         keep = {"kind", "missing", "code", "controls", "gear", "gear_colour", "built", "failed"}
         mechanic = mechanic.model_copy(update=saved.model_dump(include=keep))
     first = [] if mechanic.code or not mechanic.missing else [mechanic.missing]  # what to write from scratch
