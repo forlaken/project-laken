@@ -1,7 +1,7 @@
 /**
- * Runs a Gemini-written game module (see services/agent/src/laken_agent/game.py). The play page loads
- * runtime.html in a sandboxed iframe and posts {manifest, code}; the headless play test (playtest.mjs)
- * calls `window.laken.run` itself and reads `window.laken.status()` after each scenario.
+ * Runs a Gemini-written game module (see services/agent/src/laken_agent/game.py), bundled as runtime.js and
+ * inlined into src/runtimePage.ts. GameFrame shows that page in a sandboxed iframe and posts {manifest, code};
+ * the headless play test (playtest.mjs) calls `window.laken.run` itself and reads `window.laken.status()`.
  *
  * The module's default export is `start({THREE, RAPIER, canvas, hud, manifest})`. It owns everything on
  * screen and may return `{state()}`, a JSON summary of the game (player position, score...) for the tests.

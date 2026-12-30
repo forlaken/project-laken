@@ -1,37 +1,20 @@
 // Generation worker entry for play-testing a generated game (see src/runtime.ts and game.py):
-// `node playtest.mjs < {"code", "manifest", "scenarios"}` prints {"problems": [...], "scenarios": [...]}, where
-// each scenario has its name, expect, the game's state() afterwards, errors and a base64 JPEG screenshot.
-// Needs the built viewer (`npm run build`) and Chrome: LAKEN_CHROME, or Playwright's own Chromium.
+// `node --experimental-strip-types playtest.mjs < {"code", "manifest", "scenarios"}` prints
+// {"problems": [...], "scenarios": [...]}, where each scenario has its name, expect, the game's state()
+// afterwards, errors and a base64 JPEG screenshot.
+// Needs the built viewer (`npm run build`, for runtime.js) and Chrome: LAKEN_CHROME, or Playwright's Chromium.
 import { readFile } from "node:fs/promises";
-import { createServer } from "node:http";
-import { extname, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { runtimePage } from "./src/runtimePage.ts";
 
-const ROOT = fileURLToPath(new URL("../../services/agent/src/laken_agent/static/play/", import.meta.url));
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+const RUNTIME = new URL("../../services/agent/src/laken_agent/static/play/runtime.js", import.meta.url);
 const START_MS = 15000; // for start() to finish
 const IDLE = { name: "idle", steps: [{ keys: [], seconds: 3 }], expect: "the game shows the world and the player" };
 
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const { code, manifest, scenarios } = JSON.parse(input);
-
-const server = createServer(async (req, res) => {
-  const path = resolve(join(ROOT, decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/play\//, "")));
-  try {
-    if (!path.startsWith(resolve(ROOT) + sep)) throw new Error("outside the viewer");
-    const body = await readFile(path);
-    res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
-    res.end(body);
-  } catch {
-    res.writeHead(404);
-    res.end();
-  }
-});
-await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
-const origin = `http://127.0.0.1:${server.address().port}/`;
-const url = `${origin}play/runtime.html`;
+const html = runtimePage(await readFile(RUNTIME, "utf8"));
 const browser = await chromium.launch({
   executablePath: process.env.LAKEN_CHROME || undefined,
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
@@ -43,9 +26,8 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 6)]) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.stack || e)));
-  // block everything but the viewer's own files, so a draft can't reach other services from the worker
-  await page.route("**/*", (route) => (route.request().url().startsWith(origin) ? route.continue() : route.abort()));
-  await page.goto(url);
+  await page.route("**/*", (route) => route.abort()); // a draft may not reach any service from the worker
+  await page.setContent(html);
   await page.waitForFunction(() => window.laken);
   // not awaited: a start() that never finishes is caught by the wait below
   await page.evaluate(([m, c]) => void window.laken.run(m, c), [manifest, code]);
@@ -80,5 +62,4 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 6)]) {
   await page.close();
 }
 await browser.close();
-server.close();
 process.stdout.write(JSON.stringify({ problems, scenarios: results }));
