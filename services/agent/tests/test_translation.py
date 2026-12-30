@@ -40,9 +40,9 @@ async def test_translation_places_shapes_and_fingerprints_every_unit():
     half = world.zones[zone.id].terrain.size / 2
     assert zone.look.ground == "#aabbcc"
     assert {f.owner for f in zone.features} == set(units(world))
-    hero, *moved = sorted(out.instances, key=lambda i: i.id != "hero")
-    assert hero.position == (1, 0, 2)  # positions written in the world stay
-    assert all(abs(i.position[0]) < half and i.rotation_y == 90 for i in moved)  # inside the zone
+    fixed = {i.id: i.position for i in out.instances if world.entities[i.id].placement.position}
+    assert fixed == {"hero": (1, 0, 2), "well": (25, 0, 25)}  # positions written in the world stay
+    assert all(abs(i.position[0]) < half and i.rotation_y == 90 for i in out.instances if i.id not in fixed)
     assert set(out.sources) == set(units(world)) and not out.translation_problems
 
 
