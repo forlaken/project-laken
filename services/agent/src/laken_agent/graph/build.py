@@ -88,6 +88,12 @@ def _transient(exc: Exception) -> bool:
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
 
 
+def _plan_summary(brief: CreativeBrief) -> str:
+    """The known parts of the plan, shown when the user asks to build before having seen a summary."""
+    known = "\n".join(line for line in brief.render().splitlines() if not line.endswith(": (unknown)"))
+    return f"Here's the plan before I build it:\n{known}\n\nAnything to add or change, or shall I build it?"
+
+
 def build_graph(deps: AgentDeps, checkpointer=None):
     def history(state: AgentState) -> list[AnyMessage]:
         return state["messages"][-HISTORY_WINDOW:]
@@ -141,10 +147,16 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             await deps.repo.save_brief(pid, brief)
             context = {**state["context"], "props": await search_props(brief.render())}
             return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
-        reviewed = complete and (summary_shown or turn.summarized)
+        reply = turn.reply
+        # When the user asks to build too early, the model's reply would claim a build that isn't happening.
+        if turn.ready_to_build and not complete:
+            reply = f"Before I build, I still need {', '.join(brief.missing())}. Tell me, or I can pick something."
+        elif complete and turn.ready_to_build and not (summary_shown or turn.summarized):
+            reply = _plan_summary(brief)
+        reviewed = complete and (summary_shown or turn.summarized or reply != turn.reply)
         brief = brief.model_copy(update={"status": "review" if reviewed else "interviewing"})
         await deps.repo.save_brief(pid, brief)
-        return {"messages": [AIMessage(turn.reply)], "brief": brief.model_dump(mode="json")}
+        return {"messages": [AIMessage(reply)], "brief": brief.model_dump(mode="json")}
 
     def after_plan(state: AgentState) -> str:
         return "draft_patch" if state.get("mode") == "build" else END
