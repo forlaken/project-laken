@@ -40,6 +40,7 @@ export type Step = (state: MoveState, input: MoveInput, world: MoveWorld) => Mov
 
 const MEMORY_BYTES = 8 * 1024 * 1024;
 const CALL_MS = 20;
+const LOAD_MS = 1000; // evaluating the code once, which can be slow on a cold interpreter
 const MAX_SPEED = 40; // metres per second, either direction
 const MAX_VY = 60;
 
@@ -49,8 +50,8 @@ const clamp = (n: number, limit: number) => Math.min(limit, Math.max(-limit, n))
 export async function loadMechanic(code: string): Promise<Step> {
   const vm = (await getQuickJS()).newContext();
   vm.runtime.setMemoryLimit(MEMORY_BYTES);
-  const run = (js: string): unknown => {
-    vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + CALL_MS));
+  const run = (js: string, ms = CALL_MS): unknown => {
+    vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + ms));
     const handle = vm.unwrapResult(vm.evalCode(js));
     try {
       return vm.dump(handle);
@@ -58,7 +59,7 @@ export async function loadMechanic(code: string): Promise<Step> {
       handle.dispose();
     }
   };
-  run(code);
+  run(code, LOAD_MS);
   if (run("typeof step") !== "function") throw new Error("the code doesn't define a step function");
   return (state, input, world) => {
     const next = JSON.parse(String(run(`JSON.stringify(step(${JSON.stringify([state, input, world]).slice(1, -1)}))`)));
