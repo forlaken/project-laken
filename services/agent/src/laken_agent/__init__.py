@@ -36,14 +36,15 @@ async def _worker() -> None:
 
     from .config import Settings
     from .jobs import run_worker
-    from .runtime import build_pg_runtime, gemini_models
+    from .runtime import build_pg_runtime, gemini_chat, gemini_models
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings()
     llm, embeddings = gemini_models(settings)
     rt = await build_pg_runtime(settings, llm, embeddings)
     try:
-        await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm)
+        rules_llm = gemini_chat(settings, settings.rules_model)
+        await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm, rules_llm)
     finally:
         await rt.aclose()
 

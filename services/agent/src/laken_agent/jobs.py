@@ -1,4 +1,5 @@
-"""Generation jobs: compile a saved world version into a manifest, then tune its mechanics.
+"""Generation jobs: compile a saved world version into a manifest, translate it into viewer settings, then build
+and tune its mechanics and check its quests.
 
 The API queues jobs in the `generation_jobs` table and a separate `laken-agent worker` process runs them,
 so the table is the queue. A project has at most one active (queued or running) job, so repeated clicks
@@ -20,6 +21,7 @@ from .building import build_mechanics
 from .db import Tables
 from .manifest import PropSearch, compile_manifest, match_assets
 from .quests import check_quests
+from .translation import translate
 from .tuning import tune_mechanics
 from .world.repo import ProjectNotFound, WorldRepo
 
@@ -51,6 +53,9 @@ class JobStore(Protocol):
         self, job_id: str, status: JobStatus, *, error: str | None = None, manifest: dict | None = None
     ) -> None: ...
     async def manifest(self, project_id: str, job_id: str) -> dict | None: ...
+    async def last_manifest(self, project_id: str) -> dict | None:
+        """The manifest of the project's newest finished job, if any."""
+
     async def fail_interrupted(self) -> None:
         """Mark running jobs as failed; call once when the worker starts, as they died with the previous one."""
 
@@ -64,12 +69,16 @@ def _new_job(project_id: str, world_version: int) -> Job:
     )
 
 
-async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any = None) -> None:
-    """Compile the world at `job.world_version`, build (with `llm`) and tune its mechanics, check its quests,
-    and record the result on the job. Never raises."""
+async def run_job(
+    job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any = None, rules_llm: Any = None
+) -> None:
+    """Compile the world at `job.world_version`, translate it into viewer settings (with `rules_llm`), build (with
+    `llm`) and tune its mechanics, check its quests, and record the result on the job. Never raises."""
     try:
         world = await repo.get_version(job.project_id, job.world_version)
         manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
+        if rules_llm is not None:
+            manifest = await translate(manifest, world, await jobs.last_manifest(job.project_id), rules_llm)
         if llm is not None:
             manifest = await build_mechanics(manifest, llm)
         manifest = await asyncio.to_thread(tune_mechanics, manifest)
@@ -82,7 +91,12 @@ async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch,
 
 
 async def run_worker(
-    repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any = None, poll_seconds: float = 1.0
+    repo: WorldRepo,
+    jobs: JobStore,
+    search: PropSearch,
+    llm: Any = None,
+    rules_llm: Any = None,
+    poll_seconds: float = 1.0,
 ) -> None:
     """Run queued jobs one at a time, forever. Run a single worker: starting one fails running jobs."""
     await jobs.fail_interrupted()
@@ -96,7 +110,7 @@ async def run_worker(
             await asyncio.sleep(poll_seconds)
             continue
         log.info("running job %s (%s v%d)", job.id, job.project_id, job.world_version)
-        await run_job(job, repo, jobs, search, llm)
+        await run_job(job, repo, jobs, search, llm, rules_llm)
 
 
 class InMemoryJobStore:
@@ -137,6 +151,10 @@ class InMemoryJobStore:
     async def manifest(self, project_id: str, job_id: str) -> dict | None:
         job = self._jobs.get(job_id)
         return self._manifests.get(job_id) if job and job.project_id == project_id else None
+
+    async def last_manifest(self, project_id: str) -> dict | None:
+        done = [j for j in self._jobs.values() if j.project_id == project_id and j.status == "done"]
+        return self._manifests.get(max(done, key=lambda j: j.created_at).id) if done else None
 
     async def fail_interrupted(self) -> None:
         for job in [j for j in self._jobs.values() if j.status == "running"]:
@@ -211,6 +229,17 @@ class PgJobStore:
             return (
                 await conn.execute(select(j.c.manifest).where(j.c.id == job_id, j.c.project_id == project_id))
             ).scalar_one_or_none()
+
+    async def last_manifest(self, project_id: str) -> dict | None:
+        j = self.t.generation_jobs
+        query = (
+            select(j.c.manifest)
+            .where(j.c.project_id == project_id, j.c.status == "done")
+            .order_by(j.c.created_at.desc())
+            .limit(1)
+        )
+        async with self.engine.connect() as conn:
+            return (await conn.execute(query)).scalar_one_or_none()
 
     async def fail_interrupted(self) -> None:
         j = self.t.generation_jobs

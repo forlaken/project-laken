@@ -1,16 +1,20 @@
-/** Deterministic terrain: the same Terrain params always give the same ground. */
+/** Deterministic terrain: the same zone settings always give the same ground. */
 import * as THREE from "three";
-import type { Manifest, Point, Terrain } from "./manifest";
+import { lookOf } from "./look.ts";
+import type { Feature, Look, Manifest, Point, Terrain, XZ } from "./manifest";
 
 const SEGMENTS = 128; // grid cells per side of the terrain mesh
 const FEATURE = 48; // metres between the largest hills
 const OCTAVES = 5;
 const FLAT_RADIUS = 40; // metres over which ground eases from gentle (at a flat spot) to full relief
 
-/** A zone's terrain plus the spots (spawn, area centres) where the ground is kept gentle and walkable. */
+/** A zone's terrain, its landforms and colours, and the spots (spawn, area centres) where the hills are kept gentle. */
 export interface Ground {
   terrain: Terrain;
   flats: Point[];
+  features: Feature[];
+  look: Look;
+  levels: number[]; // per feature: a plateau's flat top or a lake's water surface, in metres; 0 for the rest
 }
 
 /** A stable pseudo-random number in [0, 1) for one lattice point. */
@@ -30,21 +34,43 @@ function noise(seed: number, x: number, z: number): number {
   return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
 }
 
+const smooth = (t: number) => t * t * (3 - 2 * t);
+
+/** Distance from (x, z) to the segment a–b. */
+function toSegment(x: number, z: number, a: XZ, b: XZ): number {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+  return Math.hypot(x - a.x - t * dx, z - a.z - t * dz);
+}
+
+/** 1 on a feature's point or line, falling to 0 at `width` metres away. */
+function reach(f: Feature, x: number, z: number): number {
+  const p = f.points;
+  let d = Math.hypot(x - p[0].x, z - p[0].z);
+  for (let i = 1; i < p.length; i++) d = Math.min(d, toSegment(x, z, p[i - 1], p[i]));
+  return Math.max(0, 1 - d / f.width);
+}
+
 /** Each zone's ground, gentle at its spawn and areas. Built once per manifest so colliders stay put. */
 export function groundsOf(m: Manifest): Record<string, Ground> {
   return Object.fromEntries(
     m.zones.map((z) => {
       const areas = m.instances.filter((i) => i.zone_id === z.id && i.type === "area").map((a) => a.position);
-      return [z.id, { terrain: z.terrain, flats: [z.spawn, ...areas] }];
+      const features = z.features ?? [];
+      const g: Ground = { terrain: z.terrain, flats: [z.spawn, ...areas], features, look: lookOf(z), levels: [] };
+      // Plateau tops sit on the base hills; lake surfaces at the ground (with every landform) at their centre.
+      g.levels = features.map((f) => (f.kind === "plateau" ? hillsAt(g, f.points[0].x, f.points[0].z) + f.height : 0));
+      g.levels = features.map((f, i) => (f.kind === "lake" ? landAt(g, f.points[0].x, f.points[0].z) : g.levels[i]));
+      return [z.id, g];
     }),
   );
 }
 
 /**
- * Ground height at (x, z). Layers of noise make rolling hills; `roughness` adds small bumps and
+ * The base hills at (x, z). Layers of noise make rolling hills; `roughness` adds small bumps and
  * `height_scale` sets the overall relief. Ground near a flat spot is gentler so places stay walkable.
  */
-export function heightAt(ground: Ground, x: number, z: number): number {
+function hillsAt(ground: Ground, x: number, z: number): number {
   const t = ground.terrain;
   let amplitude = 1, frequency = 1 / FEATURE, sum = 0, total = 0;
   for (let i = 0; i < OCTAVES; i++) {
@@ -58,13 +84,57 @@ export function heightAt(ground: Ground, x: number, z: number): number {
   return t.height_scale * (sum / total - 0.5) * (0.1 + 0.9 * calm * calm);
 }
 
-/** The terrain mesh, centred on the origin, sampled from `heightAt`. */
+/** The hills plus the landforms that raise, lower or flatten them. */
+function landAt(ground: Ground, x: number, z: number): number {
+  let h = hillsAt(ground, x, z);
+  ground.features.forEach((f, i) => {
+    const t = reach(f, x, z);
+    if (t <= 0) return;
+    if (f.kind === "peak" || f.kind === "ridge") h += f.height * smooth(t);
+    else if (f.kind === "cliff") h += f.height * smooth(Math.min(1, 3 * t));
+    else if (f.kind === "valley") h -= f.height * smooth(t);
+    else if (f.kind === "plateau") h += (ground.levels[i] - h) * smooth(Math.min(1, 2.5 * t));
+  });
+  return h;
+}
+
+/** Ground height at (x, z): the land, with lake basins and river channels cut into it. */
+export function heightAt(ground: Ground, x: number, z: number): number {
+  let h = landAt(ground, x, z);
+  ground.features.forEach((f, i) => {
+    const t = reach(f, x, z);
+    if (t <= 0) return;
+    if (f.kind === "lake") h += (ground.levels[i] - f.height - h) * smooth(Math.min(1, 2 * t));
+    else if (f.kind === "river") h -= f.height * smooth(Math.min(1, 2 * t));
+  });
+  return h;
+}
+
+/** The ground's colour at (x, z), where it is `h` high: water, road, snow above the snow line, or plain ground. */
+export function colourAt(ground: Ground, x: number, z: number, h: number): string {
+  const look = ground.look;
+  for (const [i, f] of ground.features.entries()) {
+    if (f.kind !== "lake" && f.kind !== "river" && f.kind !== "road") continue;
+    const t = reach(f, x, z);
+    if (f.kind === "lake" ? t > 0 && h < ground.levels[i] : t > 0.5) return f.kind === "road" ? look.road : look.water;
+  }
+  return look.snow_line != null && h > look.snow_line ? look.snow : look.ground;
+}
+
+/** The terrain mesh, centred on the origin, sampled from `heightAt` and coloured by `colourAt`. */
 export function terrainGeometry(ground: Ground): THREE.BufferGeometry {
   const size = ground.terrain.size;
   const geometry = new THREE.PlaneGeometry(size, size, SEGMENTS, SEGMENTS);
   geometry.rotateX(-Math.PI / 2);
   const position = geometry.attributes.position;
-  for (let i = 0; i < position.count; i++) position.setY(i, heightAt(ground, position.getX(i), position.getZ(i)));
+  const colours = new Float32Array(position.count * 3);
+  const colour = new THREE.Color();
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i), h = heightAt(ground, x, z);
+    position.setY(i, h);
+    colour.set(colourAt(ground, x, z, h)).toArray(colours, 3 * i);
+  }
+  geometry.setAttribute("color", new THREE.BufferAttribute(colours, 3));
   geometry.computeVertexNormals();
   return geometry;
 }

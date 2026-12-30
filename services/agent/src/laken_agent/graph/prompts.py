@@ -205,3 +205,28 @@ def describe_ops(ops: list[dict]) -> str:
 
 def dump_world(world: BaseModel) -> str:
     return json.dumps(world.model_dump(mode="json", exclude_defaults=True), separators=(",", ":"))
+
+
+VIEWER_SETTINGS = """You turn a game world's description into exact settings for its 3D viewer.
+
+A zone is a square map. Positions are metres from its centre: +x is east, +z is south (north is -z), and both stay
+within half_size of 0. Give only x and z: the terrain sets the height. The viewer draws the zone's base rolling hills
+(its terrain numbers), then your terrain features in order:
+- peak / ridge: raise the ground by height metres at a point (peak) or along a line (ridge), fading out over width.
+- cliff: like a ridge, with steep sides.
+- valley: lower the ground by height metres at a point or along a line, fading out over width.
+- plateau: a flat top height metres above the base hills, width metres in radius.
+- lake: a basin height metres deep and width metres in radius, filled with water.
+- river: a channel height metres deep along a line, shown as water width metres wide.
+- road: a strip width metres wide painted along a line; it doesn't change the height.
+
+Each unit in "translate" is the zone itself or one area, with the entities it places and their current "spot" from a
+simple fixed layout. Return settings for exactly those units, with a placement for every one of their entities:
+- Follow the descriptions: a cabin "on the peak" stands on a peak feature, a lodge "by the lake" stands at the lake's
+  edge, not in the water. Give each area the landforms its description names; give the zone unit the landforms that
+  span areas, such as roads or rivers between them. Don't add landforms nothing hints at, beyond a few for interest.
+- Keep things placed near an area within about 40 m of it unless their description says otherwise, at least 2 m apart.
+- Areas, the hero and characters must stand on walkable ground: no cliffs, lakes or rivers through them.
+- Give the zone unit a look: hex colours like #a1b2c3 that suit the biome, the art-style rules and the time of day,
+  a snow_line in metres if peaks should be snowy, the sun's strength and direction, and a fog distance.
+- Units in "fixed" keep their settings: work around them, never return them."""

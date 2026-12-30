@@ -2,11 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { shapeFor } from "./look";
 import type { Instance, Zone } from "./manifest";
 import type { Pose } from "./Player";
-import { heightAt, type Ground } from "./terrain";
+import { colourAt, heightAt, type Ground } from "./terrain";
 
 const PIXELS = 128; // terrain shading resolution per side
 
-/** The ground as a grayscale image (light on hills, dark in hollows), north (-Z) up. */
+/** The ground in its colours (water, roads, snow), lighter on hills and darker in hollows, north (-Z) up. */
 function shade(ground: Ground): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = PIXELS;
@@ -16,8 +16,11 @@ function shade(ground: Ground): string {
   for (let row = 0; row < PIXELS; row++) {
     for (let col = 0; col < PIXELS; col++) {
       const x = ((col + 0.5) / PIXELS - 0.5) * size, z = ((row + 0.5) / PIXELS - 0.5) * size;
-      const v = 140 + (100 * heightAt(ground, x, z)) / (height_scale || 1);
-      img.data.set([v, v, v, 255], 4 * (row * PIXELS + col));
+      const h = heightAt(ground, x, z);
+      const light = 0.7 + (0.5 * h) / (height_scale || 1);
+      const hex = colourAt(ground, x, z, h);
+      const rgb = [1, 3, 5].map((i) => light * parseInt(hex.slice(i, i + 2), 16));
+      img.data.set([...rgb, 255], 4 * (row * PIXELS + col));
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -25,7 +28,7 @@ function shade(ground: Ground): string {
 }
 
 /**
- * Top-down map of one zone, toggled with M: shaded terrain, every area (click one to go there),
+ * Top-down map of one zone, toggled with M: the coloured, shaded terrain, every area (click one to go there),
  * a dot per character or object (ringed when a quest points to it), and an arrow for the player pointing where the camera looks.
  * Each area links to its own chat with the Creative Director.
  */

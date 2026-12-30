@@ -4,7 +4,7 @@
  * Placeholder sizes follow the asset contract every generated model will be normalized to:
  * metres, Y-up, facing +Z, pivot at the base centre. A model can then replace its placeholder 1:1.
  */
-import type { Instance } from "./manifest";
+import type { Instance, Look, Zone } from "./manifest";
 
 export const GROUND: Record<string, string> = {
   forest: "#4f7d3a",
@@ -46,4 +46,12 @@ const SHAPES: Record<Solid, Omit<Shape, "kind">> = {
 
 export function shapeFor(instance: Instance): Shape {
   return { kind: instance.placeholder === "capsule" ? "capsule" : "box", ...SHAPES[instance.type as Solid] };
+}
+
+/** A zone's colours and light: the translation stage's, or ones made from its biome and sky preset. */
+export function lookOf(zone: Zone): Look {
+  if (zone.look) return zone.look;
+  const sky = skyFor(zone.sky_preset);
+  const ground = GROUND[zone.biome] ?? "#7a7a7a";
+  return { ground, snow: "#f4f7fb", snow_line: null, water: "#3b7ea1", road: "#8b7355", sky: sky.color, sun: sky.light, sun_azimuth: 135, sun_elevation: 45, fog: 0 };
 }
