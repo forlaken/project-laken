@@ -138,9 +138,13 @@ export function App() {
     const wanted = here.filter((i) => goals(manifest, progress).has(i.id));
     const dist = (i: Instance) => Math.hypot(i.position[0] - pose.x, i.position[2] - pose.z);
     const timer = setInterval(() => {
-      const found = wanted.find((i) => dist(i) < (i.type === "area" ? AREA_REACH : REACH));
-      const met = found && meet(manifest, progress, found.id, false);
-      if (met && met.notes.length) setProgress(met.progress);
+      let reached = progress;
+      let moved = false;
+      for (const i of wanted.filter((i) => dist(i) < (i.type === "area" ? AREA_REACH : REACH))) {
+        const met = meet(manifest, reached, i.id, false); // a giver awaiting a talk changes nothing here
+        if (met.notes.length) [reached, moved] = [met.progress, true];
+      }
+      if (moved) setProgress(reached);
       setNear(talkers.filter((i) => dist(i) < TALK_RANGE).sort((a, b) => dist(a) - dist(b))[0] ?? null);
       if (talk && dist(talk.entity) > TALK_RANGE + 2) setTalk(null);
     }, 200);
