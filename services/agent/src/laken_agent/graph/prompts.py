@@ -48,7 +48,7 @@ PATCH_GUIDELINES = (
 - Leave placement.position null unless the user gives coordinates: put each entity near its area, or near
   something in that area, with placement.near. Layout spreads the areas across the zone and arranges the rest.
 - The summary describes only what the ops do; never claim a change the ops don't make.
-- Quests need an npc giver and an existing target; avoid prerequisite cycles. The runtime plays every quest the
+- Quests need an npc giver and an existing target other than the giver; avoid prerequisite cycles. The runtime plays every quest the
   same way: talk to the giver to start it, reach or talk to the target, then talk to the giver again to finish.
 - Give every npc a short SET_DIALOGUE (2-4 nodes, entity_id the npc) and set its dialogue_graph_id. A quest
   giver's lines set up its quest; end each branch with a choice whose next is null.

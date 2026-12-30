@@ -67,8 +67,8 @@ export function dialogueOf(m: Manifest, entity: Instance): Dialogue | undefined 
 
 /**
  * Plays every quest headlessly, as the generation job's quest check (see quests.mjs): talks to every entity
- * in turn until nothing changes. Returns one problem per quest left unfinished and per quest giver with
- * no dialogue; empty when every quest can be played to the end.
+ * in turn until nothing changes. Returns one problem per quest left unfinished, per quest that ends the moment
+ * it starts (its giver is its target), and per quest giver with no dialogue; empty when every quest plays well.
  */
 export function checkQuests(m: Manifest): string[] {
   let p = meet(m, {}, "", false).progress;
@@ -85,7 +85,8 @@ export function checkQuests(m: Manifest): string[] {
     : !find(q.target_entity) ? `its target ${q.target_entity} isn't in the world`
     : "a quest it needs first can't be finished";
   const unfinished = (m.quests ?? []).filter((q) => p[q.id] !== "done").map((q) => `${q.title} can't be finished: ${why(q)}`);
+  const instant = (m.quests ?? []).filter((q) => q.giver === q.target_entity).map((q) => `${q.title} ends as soon as it starts: its giver is also its target`);
   const givers = [...new Set((m.quests ?? []).map((q) => find(q.giver)))];
   const silent = givers.filter((g) => g && g.type !== "hero" && !dialogueOf(m, g)).map((g) => `${g!.name} gives a quest but has no dialogue`);
-  return [...unfinished, ...silent];
+  return [...unfinished, ...instant, ...silent];
 }

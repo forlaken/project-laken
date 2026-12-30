@@ -46,11 +46,12 @@ test("prerequisites hold a quest back, and the hero's quests start by themselves
 });
 
 test("the quest check plays every quest and reports the ones that can't finish", () => {
-  const m = world(quest("first", "jax", "elk"), quest("second", "mira", "ghost", ["first"]), quest("third", "mira", "jax", ["second"]));
+  const m = world(quest("first", "jax", "elk"), quest("second", "mira", "ghost", ["first"]), quest("third", "mira", "jax", ["second"]), quest("fourth", "jax", "jax"));
   m.dialogues = [{ id: "d", entity_id: "jax", start_node: "a", nodes: [{ id: "a", speaker: "Jax", text: "Hi", choices: [] }] }];
   assert.deepEqual(checkQuests(m), [
     "second can't be finished: its target ghost isn't in the world",
     "third can't be finished: a quest it needs first can't be finished",
+    "fourth ends as soon as it starts: its giver is also its target",
     "MIRA gives a quest but has no dialogue",
   ]);
 });
