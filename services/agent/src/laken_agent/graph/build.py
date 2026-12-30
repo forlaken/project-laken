@@ -18,7 +18,7 @@ from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
 from ..world.brief import BriefFields, CreativeBrief, PlanTurn
 from ..world.repo import WorldRepo
-from ..world.schema import WorldPatch
+from ..world.schema import WorldPatch, WorldState
 from ..world.topics import Topic, describe, scope_errors
 from . import prompts
 
@@ -203,6 +203,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             return {"draft": None, "attempts": attempts, "errors": [f"output did not match the WorldPatch schema: {e}"]}
         return {"draft": patch.model_dump(mode="json"), "attempts": attempts, "errors": []}
 
+    def _out_of_scope(state: AgentState, world: WorldState, built: WorldState, patch: WorldPatch) -> list[str]:
+        """In a topic chat's edits, one error per op outside its topic."""
+        topic = state.get("topic")
+        if not topic or state.get("mode") != "edit":
+            return []
+        return scope_errors(Topic.model_validate(topic), world, built, patch)
+
     async def validate(state: AgentState) -> dict:
         if state.get("draft") is None:
             return {}
@@ -212,9 +219,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             built = apply_patch(world, patch)
         except PatchError as e:
             return {"errors": e.errors}
-        errors = []
-        if (topic := state.get("topic")) and state.get("mode") == "edit":
-            errors += scope_errors(Topic.model_validate(topic), world, built, patch)
+        errors = _out_of_scope(state, world, built, patch)
         if state.get("mode") == "build":
             if not any(e.type == "hero" for e in built.entities.values()):
                 errors.append("the first build needs a hero entity for the player character")
@@ -246,7 +251,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def commit(state: AgentState) -> dict:
         pid = state["project_id"]
         patch = WorldPatch.model_validate(state["draft"])
-        try:
+        _, world = await deps.repo.get_state(pid)
+        try:  # the world may have changed in another chat while a deletion waited for approval
+            if errors := _out_of_scope(state, world, apply_patch(world, patch), patch):
+                return {"outcome": {"status": "failed", "errors": errors}}
             version = await deps.repo.commit_patch(pid, patch)
         except PatchError as e:
             return {"outcome": {"status": "failed", "errors": e.errors}}
