@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .graph import prompts
 from .graph.structured import structured
 from .manifest import GameModule, Scenario, WorldManifest
-from .node import run_node
+from .node import NodeError, run_node
 
 MAX_ATTEMPTS = 4
 CONTRACT = 2  # the apps/viewer/src/runtime.ts contract; code written for another isn't kept
@@ -117,7 +117,11 @@ async def _write(
             return None, "the model declined to write it"
         scenarios = (game.scenarios + draft.scenarios)[-KEPT_SCENARIOS:]
         payload = {"code": draft.code, "manifest": world, "scenarios": [s.model_dump() for s in scenarios]}
-        test = await asyncio.to_thread(run_node, "playtest.mjs", json.dumps(payload), PLAYTEST_SECONDS)
+        try:
+            test = await asyncio.to_thread(run_node, "playtest.mjs", json.dumps(payload), PLAYTEST_SECONDS)
+        except NodeError as e:  # e.g. no Chrome on the worker: publish the world without a new game
+            log.warning("play test couldn't run: %s", e)
+            return None, f"the play test couldn't run: {e}"
         if test["problems"]:
             problem = "the play test failed: " + "; ".join(test["problems"])
             feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
