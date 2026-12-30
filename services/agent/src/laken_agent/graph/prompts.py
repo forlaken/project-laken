@@ -16,8 +16,8 @@ MECHANICS = """The game runtime plays exploring, talking and quests, plus this f
 - walk: moving on foot (speed scales walking and running, jump scales jump height). Use it only when the user
   tunes on-foot movement, always with mechanic id "walking".
 Any other mechanic is written from scratch for this world when it is generated, but only as player movement
-(how the player moves from the keys and the terrain, e.g. gliding or swimming). Parts that need a ball or other
-moving objects, aiming, items, menus or other characters (e.g. shooting hoops, fishing, combat) can't be built
+(how the player moves from the keys and the slope of the ground, e.g. gliding or skating). Parts that need a ball or other
+moving objects, water, aiming, items, menus or other characters (e.g. shooting hoops, swimming, combat) can't be built
 yet."""
 
 MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
