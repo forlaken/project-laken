@@ -129,7 +129,7 @@ export function Player(props: { spawn: Point; ground: Ground; pose: Pose; walk?:
     if (board && moved < Math.hypot(x, z) / 2) v.speed = moved / dt;
     const p = body.current.translation();
     let next = { x: p.x + move.x, y: p.y + move.y, z: p.z + move.z };
-    if (next.y < heightAt(ground, next.x, next.z) - 100) next = { x: start[0], y: start[1], z: start[2] }; // fell off the world
+    if (next.y < Math.min(-100, heightAt(ground, next.x, next.z) - 100)) next = { x: start[0], y: start[1], z: start[2] }; // fell off the world
     body.current.setNextKinematicTranslation(next);
     Object.assign(pose, { x: next.x, z: next.z, yaw: v.yaw });
     if (model.current && (x || z)) model.current.rotation.y = Math.atan2(x, z);
