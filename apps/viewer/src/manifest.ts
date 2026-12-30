@@ -63,23 +63,12 @@ export interface Instance {
   dialogue_graph_id: string | null;
 }
 
-/** A gameplay mechanic the world wants: `kind` is the catalog mechanic that plays it (see mechanics.ts), if any. */
+/** Something the player does or operates (shooting hoops, riding a ski lift); the generated game plays it. */
 export interface Mechanic {
   id: string;
   name: string;
-  kind: "board" | "walk" | null;
-  speed: number;
-  grip: number;
-  jump?: number; // jump height multiplier; missing in manifests compiled before it existed
-  missing: string | null;
-  tested?: { avg_speed: number; top_speed: number } | null; // set by the tuning stage
-  code?: string | null; // set by the building stage: a generated step(), see sandbox.ts
-  controls?: string | null; // set by the building stage: how to play the generated code
-  gear?: "none" | "board" | "skis" | "sled" | "wings"; // what the rider visibly uses
-  gear_colour?: string;
+  description?: string; // how it plays; missing in manifests made before generated games
   requests?: string[]; // changes the user asked for
-  built?: string[]; // the requests the code includes
-  failed?: Record<string, string>; // requests that couldn't be built, and why
 }
 
 export interface Quest {
@@ -116,6 +105,16 @@ export interface Manifest {
   dialogues?: Dialogue[];
   quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
   translation_problems?: string[]; // units the translation stage left on the fixed layout, and why
+  game?: Game | null; // the generated game GameFrame plays
+}
+
+/** A generated game: one module run by runtime.ts (see services/agent/src/laken_agent/game.py). */
+export interface Game {
+  contract?: number; // the runtime.ts contract the code was written for; older code isn't run
+  code: string | null;
+  controls: string;
+  failed?: Record<string, string>;
+  problem?: string | null; // why the last attempt failed
 }
 
 /** Load the manifest named in the page URL: /play/?project=<id>&job=<id>. */

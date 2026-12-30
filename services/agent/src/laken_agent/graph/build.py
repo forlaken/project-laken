@@ -191,9 +191,15 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         errors = state.get("errors", [])
         brief = CreativeBrief.model_validate(state.get("brief") or {})
         if state.get("mode") == "build":
-            model, system = WorldPatch, SystemMessage(prompts.build_prompt(state["context"], brief, errors))
+            model, system = (
+                WorldPatch,
+                SystemMessage(prompts.build_prompt(state["context"], brief, errors)),
+            )
         else:
-            model, system = EditDraft, SystemMessage(prompts.draft_prompt(state["context"], brief, errors))
+            model, system = (
+                EditDraft,
+                SystemMessage(prompts.draft_prompt(state["context"], brief, errors)),
+            )
         try:
             patch = await structured(deps.llm, model).ainvoke([system, *history(state)])
         except (

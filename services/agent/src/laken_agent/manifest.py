@@ -110,37 +110,33 @@ class ZoneManifest(BaseModel):
     look: Look | None = None
 
 
-class Tested(BaseModel):
-    """How the tuning stage's scripted rider did on the world's terrain, in metres per second."""
+class Step(BaseModel):
+    """Hold `keys` (browser key codes like KeyW, Space, ShiftLeft, ArrowLeft) for `seconds`, optionally clicking."""
 
-    avg_speed: float
-    top_speed: float
-
-
-Gear = Literal["none", "board", "skis", "sled", "wings"]
+    keys: list[str] = []
+    seconds: Annotated[float, AfterValidator(lambda s: min(10.0, max(0.1, s)))] = 1.0
+    click: bool = Field(default=False, description="Click the middle of the screen at the start of the step")
 
 
-class Check(BaseModel):
-    """A scripted test of one request: hold `keys` for `seconds`, starting at `start_speed`, and expect `expect`."""
+class Scenario(BaseModel):
+    """A play test of a generated game: steps from the start, then what the screenshot and state should show."""
 
-    name: str = Field(description="What it shows, e.g. 'S brakes on the heel edge'")
-    keys: list[Literal["forward", "back", "left", "right", "jump", "run"]]
-    # Clamped rather than rejected: the model sees a schema without bounds (see graph/structured.py).
-    seconds: Annotated[float, AfterValidator(lambda s: min(10.0, max(0.5, s)))] = 2.0
-    start_speed: Annotated[float, AfterValidator(lambda s: min(40.0, max(0.0, s)))] = 0.0
-    expect: Literal["faster", "slower", "turns", "rises"]
+    name: str
+    steps: list[Step]
+    expect: str = Field(description="What the screen and the game's state() should show afterwards")
 
 
-class ManifestMechanic(Mechanic):
-    tested: Tested | None = None  # set by the tuning stage for catalog mechanics
-    # Set by the building stage and carried into later manifests until a new request changes them:
-    code: str | None = None  # a generated step(), see apps/viewer/src/sandbox.ts
-    controls: str | None = None  # how to play the generated code
-    gear: Gear = "none"  # what the rider visibly uses, drawn by apps/viewer/src/Player.tsx
-    gear_colour: Colour = "#ef4444"
-    built: list[str] = Field(default=[])  # the requests the code includes
-    checks: list[Check] = Field(default=[])  # every built request's checks; each edit must still pass them
-    failed: dict[str, str] = Field(default={})  # requests that couldn't be built, and why; the previous code stays
+class GameModule(BaseModel):
+    """A generated game (see game.py), carried into later manifests until a new request changes it."""
+
+    contract: int = 1  # the runtime.ts contract the code was written for (1: it drew the whole world itself)
+    code: str | None = None  # the module apps/viewer/src/runtime.ts runs; None until a first build passes
+    controls: str = ""
+    built: list[str] = []  # the requests the code includes
+    scenarios: list[Scenario] = []  # play tests each edit must still pass
+    failed: dict[str, str] = {}  # requests that couldn't be built, and why; the previous code stays
+    review: str = ""  # the reviewer's note on the approved code
+    problem: str | None = None  # why the last attempt failed
 
 
 class WorldManifest(BaseModel):
@@ -154,10 +150,11 @@ class WorldManifest(BaseModel):
     quests: list[Quest]
     dialogues: list[DialogueGraph]
     rules: list[Rule]
-    mechanics: list[ManifestMechanic] = []
+    mechanics: list[Mechanic] = []
     quest_problems: list[str] = []  # set by the quest check: why a quest can't be played to the end
     sources: dict[str, str] = {}  # set by the translation stage: unit id -> fingerprint of the data it translated
     translation_problems: list[str] = []  # set by the translation stage: units left on the fixed layout, and why
+    game: GameModule | None = None  # set by the game stage when generated games are on
 
 
 class ManifestError(Exception):
@@ -314,5 +311,5 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
         quests=list(world.quests.values()),
         dialogues=list(world.dialogues.values()),
         rules=list(world.rules.values()),
-        mechanics=[ManifestMechanic(**m.model_dump()) for m in world.mechanics.values()],
+        mechanics=list(world.mechanics.values()),
     )

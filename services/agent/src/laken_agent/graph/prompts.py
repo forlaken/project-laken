@@ -11,38 +11,72 @@ through structured WorldPatch operations that are validated and committed for yo
 PLANNING = """You are in the planning conversation for a new game; nothing has been built yet. Talk like a warm,
 enthusiastic creative partner: natural prose, no headings, no checklists, never mention fields or schemas."""
 
-MECHANICS = """The game runtime plays exploring, talking and quests, plus this fixed mechanic catalog:
-- board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
-- walk: moving on foot (speed scales walking and running, jump scales jump height). Use it only when the user
-  tunes on-foot movement, always with mechanic id "walking".
-Any other mechanic is written from scratch for this world when it is generated, but only as player movement
-(how the player moves from the keys and the slope of the ground, e.g. gliding or skating). Parts that need a ball or other
-moving objects, water, aiming, items, menus or other characters (e.g. shooting hoops, swimming, combat) can't be built
-yet."""
-
-MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
-plain JavaScript (no imports, async, timers or globals other than your functions) that defines a function
-step(state, input, world) returning the next state:
-- state: {speed, yaw, vy, ...your own fields}. Each frame the game moves the player `speed` metres per second
-  along `yaw` radians (0 faces -Z; adding turns left) and `vy` metres per second upward. Return vy: null for
-  normal gravity and ground contact. Your own fields are kept between frames; start them from undefined.
-- input: {forward, back, left, right, jump, run} booleans for W, S, A, D, Space and Shift.
-- world: {dt, slope, grounded, height}: seconds this frame, ground steepness along yaw (positive is
-  downhill), whether the player is on the ground, and metres above the ground.
-Speeds are capped at 40 m/s and holding W must move the player. The code is played on the world's terrain
-before it ships. Only movement is possible: set feasible to false if the mechanic mainly needs aiming,
-items, menus or other characters. Describe in controls how to play it, and in still_missing any part your
-code leaves out.
-
-You get either a mechanic to write from scratch, or its current code and new requests. For requests, change the
-current code as little as needed and keep everything it already does, including its gear and gear_colour
-unless a request changes them. Set gear to what the rider visibly uses
-(the game draws it) and gear_colour. Add checks that show each request works, e.g. a request for braking:
-keys ["back"], start_speed 10, expect "slower". Checks run from flat ground; "rises" means leaving the ground."""
+MECHANICS = """A mechanic is anything the player does or operates that needs gameplay code: a sport (shooting hoops),
+gear (snowboarding), a vehicle or ride (driving the truck, riding the ski lift), an activity (fishing, combat), or
+on-foot movement (always id "walking"). The game's code is written for each world when it is generated, so any
+mechanic can be built. Whenever the plan or a request has the player use something, add a SET_MECHANIC for using
+it, besides any entity for the thing itself (the ski lift's stations as landmarks, riding it as the mechanic)."""
 
 
-PATCH_GUIDELINES = (
-    """Guidelines:
+GAME_CODE = """You are a senior gameplay programmer. The game's world is already drawn from its data by fixed code, as
+wireframes: the terrain and a placeholder for every entity (character, building, prop, item, landmark), each
+with its name. Real 3D models will replace those placeholders later. Your job is the behaviour: write one
+JavaScript ES module with no imports:
+
+export default async function start(ctx) { ...; return { update(dt) { ... }, state() { ... } }; }
+
+ctx has:
+- THREE (three.js r188) and RAPIER (@dimforge/rapier3d-compat, initialised). No network, files or addons.
+- scene and camera (a PerspectiveCamera). The runtime owns the renderer and calls update(dt) every frame (dt in
+  seconds, at most 0.05) before drawing. Move the camera yourself.
+- canvas (listen for keyboard and mouse; request pointer lock on click) and hud (an empty full-window element
+  above the canvas; give your elements pointer-events if they need clicks).
+- manifest (the world data below), zone (the zone being played), heightAt(x, z) (ground height in metres),
+  spawn (a THREE.Vector3 on the ground where the player starts) and entities: id -> {instance, object, height,
+  width}, where object is the entity's placeholder (a THREE.Group standing on the ground; the hero's is hidden)
+  and instance its world data (type, name, position, dialogue_graph_id...).
+
+Write:
+- The player: a simple capsule at spawn, controls (keyboard and mouse) and a third-person camera.
+- Every mechanic the plan and mechanics list ask for, with physics and interactions that feel like a realistic
+  modern game of that kind: momentum, acceleration and friction instead of instant speed; gravity of 9.81 m/s2;
+  balls and other loose objects as RAPIER rigid bodies with real bounce, spin and friction; shots, throws and
+  jumps on believable arcs; collisions with the ground (heightAt) and with entities that matter.
+- Talking to characters with their dialogue (E near them), quests and their progress, as the world data defines.
+- A plain HUD: only what play needs (controls, prompts, dialogue, quest progress, score). No decoration.
+
+Invent nothing: no characters, buildings, props, landmarks, decoration or story beyond the plan, the world data
+and the requests. Add new objects only when a mechanic needs them (e.g. the ball for basketball, a rim and
+backboard collider on the hoop entity); use entity objects for everything that exists. Don't draw terrain,
+sky or placeholders, and don't create a renderer: the runtime draws everything as wireframe.
+
+state() returns a small JSON summary for automated tests: the player's position, the current mechanic or mode,
+and anything a scenario checks (score, ball position, open dialogue, quest progress).
+
+Also write scenarios: play tests that show each part works, e.g. {"name": "shoot", "steps": [{"keys":
+["KeyW"], "seconds": 2}, {"keys": ["Space"], "seconds": 1}], "expect": "the ball arcs toward the hoop and the
+score rises"}. keys are browser key codes (KeyW, Space, ShiftLeft, KeyE, ArrowLeft); click clicks the middle of
+the screen. A headless browser runs each from a fresh start, then a reviewer checks its screenshot and state().
+
+You get either a plan to write from scratch, or the current code and new requests. For requests, change the
+current code as needed and keep everything it already does. Return the complete module every time."""
+
+GAME_REVIEW = """You review a game's behaviour code before it ships, like a strict senior gameplay programmer and play
+tester. Fixed code draws the world from its data as wireframes; the code under review adds the player, controls,
+camera, physics, mechanics, dialogue, quests and HUD. You get the plan, the mechanics, what was asked, the code,
+and for each play-test scenario what it should show, the game's state() afterwards and a screenshot.
+
+Approve only if all of these hold:
+- The screenshots show the wireframe world with the player in view, not blank, black or broken.
+- Each scenario's screenshot and state match what it should show.
+- Every mechanic asked for works, with physics and interactions like a realistic game of its kind (momentum,
+  gravity, believable arcs, bounces and collisions), and without obvious bugs or dead controls.
+- It invents nothing: no characters, buildings, props, decoration, story or HUD flourishes beyond the plan, the
+  world data and the requests; new objects only where a mechanic needs them.
+Otherwise set approved to false and list concrete changes to make, most important first."""
+
+
+PATCH_GUIDELINES = """Guidelines:
 - Ids are lowercase snake_case, unique, and descriptive (e.g. "npc_blacksmith", "emerald_cove").
 - Reference only ids that exist in the world or are created earlier in the same patch. Create a zone first
   if the world has none.
@@ -64,16 +98,12 @@ PATCH_GUIDELINES = (
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
-- For each gameplay mechanic the user wants, add SET_MECHANIC: kind is the catalog mechanic that plays it, or the
-  closest stand-in (null if none fits); tune speed and grip to the setting; describe in missing what the catalog
-  can't play yet. When the user asks to change how an existing mechanic plays or looks (including what the rider
-  visibly uses, like a board), SET_MECHANIC with their request added to its requests in their words, keeping the
-  earlier ones. Requests are built and tested on the next Generate: never say a request is done or fixed, say it
-  will be built on the next Generate. Also build what you can from entities and quests (for hunting: creatures to track and a quest
-  to find them).
+- For each mechanic the user wants, add SET_MECHANIC with a description of how it plays: what the player
+  does, the controls, and which entities it uses. When the user asks to change how an existing mechanic plays or
+  looks, SET_MECHANIC with their request added to its requests in their words, keeping the earlier ones. Requests
+  are built and tested on the next Generate: never say a request is done or fixed, say it will be built on the next
+  Generate.
 """
-    + MECHANICS
-)
 
 
 def _context_block(ctx: dict) -> str:
@@ -125,7 +155,7 @@ def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
 
 Produce a WorldPatch that implements the user's latest request against the current world.
-{PATCH_GUIDELINES}
+{PATCH_GUIDELINES}{MECHANICS}
 - Keep the change minimal: only what the user asked for plus what it strictly requires.
 - Keep the game plan current: if the change alters anything the plan below describes (premise, tone, player,
   main quest, characters...), set plan to those fields rewritten to match; otherwise leave plan null.
@@ -155,6 +185,7 @@ Your job in this phase is to learn enough to build a first playable version. You
 Nice to have if they come up: lore, inspirations, mood, scope, a working title.
 When the premise implies an activity (a sport, fishing, racing), offer its core gameplay for the user to confirm
 instead of waiting for them to bring it up; a game about only exploring and talking is fine if they say so.
+mechanics holds only gameplay the user named or confirmed, never extras you'd like (tricks, combat, collecting).
 
 Each turn, do two things in one response:
 1. Update the brief from the user's latest message. Fill a field only with what the user said or clearly agreed to
@@ -173,8 +204,7 @@ Each turn, do two things in one response:
      complete and already summarized, just reply with one short excited sentence that you're building it now.
      If it is complete but not yet summarized, present the game plan as above and set summarized instead.
      If they want to build before the plan is complete, say what's still needed and offer to pick defaults.
-   - In the game plan, mark each mechanic as playable, played by a stand-in (say which and what's missing),
-     or not playable yet.
+   - In the game plan, list each mechanic with what the player does in it.
 
 {MECHANICS}
 
@@ -194,12 +224,13 @@ The user approved the game plan below. Produce a WorldPatch that builds its firs
 - ADD_ZONE for the game's map, an "area" entity for the starting area and one for each other place the plan
   names. Add a second zone only for a separate map (a cave, an interior) the main quest needs.
 - A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
-  (item, creature or landmark), and 4-10 props or landmarks that make each area feel like the plan.
+  (item, creature or landmark), and the props or landmarks the plan names. Nothing else: scenery the plan doesn't
+  name (trees, lanterns, campfires, fences) is invented, and the viewer draws only what's in the world.
 - ADD_QUEST for the main quest, given by one of the npcs, and SET_DIALOGUE for each npc.
-- SET_MECHANIC for each mechanic in the plan.
+- SET_MECHANIC for each mechanic in the plan, and no others.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing what was built.
-{PATCH_GUIDELINES}
+{PATCH_GUIDELINES}{MECHANICS}
 
 ## Approved plan
 {brief.render()}

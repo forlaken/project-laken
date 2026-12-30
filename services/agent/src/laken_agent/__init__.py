@@ -43,7 +43,8 @@ async def _worker() -> None:
     llm, embeddings = gemini_models(settings)
     rt = await build_pg_runtime(settings, llm, embeddings)
     try:
-        rules_llm = gemini_chat(settings, settings.rules_model)
+        # a whole generated game is long: let the writer answer at length
+        rules_llm = gemini_chat(settings, settings.rules_model, max_output_tokens=65536)
         await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm, rules_llm)
     finally:
         await rt.aclose()

@@ -211,7 +211,7 @@ async function refresh() {
   ents.filter(e => !w.entities[e.placement.near]).forEach(e => branch(e, 1));
   ents.forEach(e => branch(e, 1));
   if (zones.length) {
-    Object.values(w.mechanics || {}).forEach(m => node(tree, "mechanic-" + m.id, m.kind === "walk" ? "controls" : "mechanic", m.name, 1));
+    Object.values(w.mechanics || {}).forEach(m => node(tree, "mechanic-" + m.id, m.id === "walking" ? "controls" : "mechanic", m.name, 1));
     if (!(w.mechanics || {}).walking) node(tree, "mechanic-walking", "controls", "On-foot controls", 1);
   }
   // chats about something since removed from the world stay reachable

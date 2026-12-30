@@ -128,13 +128,13 @@ def test_removing_dialogue_unlinks_entities():
 
 
 def test_mechanics_are_set_replaced_and_removed():
-    board = {"id": "snowboarding", "name": "snowboarding", "kind": "board", "grip": 0.2}
-    state = apply_patch(WorldState(), patch({"op": "SET_MECHANIC", "mechanic": board}))
-    assert state.mechanics["snowboarding"].kind == "board" and state.mechanics["snowboarding"].speed == 1.0
-    hunting = {"id": "hunting", "name": "hunting", "kind": None, "missing": "aiming and shooting"}
-    state = apply_patch(state, patch({"op": "SET_MECHANIC", "mechanic": hunting}))
-    state = apply_patch(state, patch({"op": "REMOVE_MECHANIC", "mechanic_id": "snowboarding"}))
-    assert list(state.mechanics) == ["hunting"] and state.mechanics["hunting"].kind is None
+    lift = {"id": "ski_lift", "name": "riding the ski lift"}
+    state = apply_patch(WorldState(), patch({"op": "SET_MECHANIC", "mechanic": lift}))
+    assert state.mechanics["ski_lift"].description == ""
+    hoops = {"id": "hoops", "name": "shooting hoops", "description": "F to shoot", "requests": ["higher arcs"]}
+    state = apply_patch(state, patch({"op": "SET_MECHANIC", "mechanic": hoops}))
+    state = apply_patch(state, patch({"op": "REMOVE_MECHANIC", "mechanic_id": "ski_lift"}))
+    assert list(state.mechanics) == ["hoops"] and state.mechanics["hoops"].requests == ["higher arcs"]
 
 
 def test_remove_zone_only_once_it_is_empty():

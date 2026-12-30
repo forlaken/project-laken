@@ -5,15 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && esbuild src/runtime.ts --bundle --minify --format=iife --log-level=warning --outfile=../../services/agent/src/laken_agent/static/play/runtime.js",
     "typecheck": "tsc",
     "test": "node --experimental-strip-types --test src/*.test.ts"
   },
   "dependencies": {
-    "@react-three/drei": "^10.7.9",
-    "@react-three/fiber": "^9.8.2",
-    "@react-three/rapier": "^2.2.0",
-    "quickjs-emscripten": "^0.32.0",
+    "@dimforge/rapier3d-compat": "^0.19.2",
     "react": "~19.3.1",
     "react-dom": "~19.3.1",
     "three": "^0.188.0"
@@ -23,6 +20,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^5.2.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.8"
   },

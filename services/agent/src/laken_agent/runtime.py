@@ -37,15 +37,15 @@ class Runtime:
         await self.stack.aclose()
 
 
-def gemini_chat(settings: Settings, model: str):
-    """A Gemini chat model using the service's key, retries and temperature."""
+def gemini_chat(settings: Settings, model: str, **options):
+    """A Gemini chat model using the service's key, retries and temperature, plus `options` such as max_output_tokens."""
     from langchain_google_genai import ChatGoogleGenerativeAI
 
     key = settings.resolved_gemini_key()
     if not key:
         raise RuntimeError("Set GEMINI_API_KEY (or LAKEN_GEMINI_API_KEY) to use Gemini")
     extra = {} if settings.chat_temperature is None else {"temperature": settings.chat_temperature}
-    return ChatGoogleGenerativeAI(model=model, google_api_key=key, max_retries=3, **extra)
+    return ChatGoogleGenerativeAI(model=model, google_api_key=key, max_retries=3, **extra, **options)
 
 
 def gemini_models(settings: Settings):
@@ -73,7 +73,12 @@ async def build_pg_runtime(settings: Settings, llm=None, embeddings: Embeddings 
     await checkpointer.setup()
     repo = PgWorldRepo(engine, tables)
     memory = PgSemanticMemory(engine, tables, embeddings)
-    deps = AgentDeps(llm=llm, repo=repo, memory=memory, max_draft_attempts=settings.max_draft_attempts)
+    deps = AgentDeps(
+        llm=llm,
+        repo=repo,
+        memory=memory,
+        max_draft_attempts=settings.max_draft_attempts,
+    )
     return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), PgJobStore(engine, tables), stack)
 
 

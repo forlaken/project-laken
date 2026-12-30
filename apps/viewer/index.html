@@ -6,37 +6,11 @@
     <title>Laken viewer</title>
     <style>
       html, body, #root { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, sans-serif; }
-      .hud { position: fixed; top: 12px; left: 12px; padding: 8px 12px; border-radius: 8px;
-             background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; line-height: 1.6; }
-      .hud select { margin-left: 6px; }
-      .label { padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.6); color: #fff;
-               font-size: 12px; white-space: nowrap; pointer-events: none; }
       .msg { padding: 24px; }
-      .area-label { padding: 4px 10px; border-radius: 6px; background: rgba(30, 64, 175, 0.75); color: #fff;
-                    font-size: 16px; font-weight: 600; white-space: nowrap; pointer-events: none; }
-      .map { position: fixed; inset: 0; z-index: 16777272; /* above drei Html labels */ display: flex; flex-direction: column; align-items: center;
-             justify-content: center; gap: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 13px; }
-      .map svg { width: min(90vw, 85vh); height: min(90vw, 85vh); border-radius: 8px; }
-      .map-area { cursor: pointer; }
-      .map-area circle { fill: #1e40af; stroke: #fff; }
-      .map-area text { fill: #1e3a8a; stroke: #fff; paint-order: stroke; font-weight: 700; text-anchor: middle; }
-      .map-area .map-chat { fill: #1d4ed8; text-decoration: underline; font-weight: 400; }
-      .map-player { fill: #ef4444; stroke: #fff; }
-      .map-goal { fill: none; stroke: #facc15; }
-      .quest { color: #fde68a; }
-      .prompt { position: fixed; bottom: 18%; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 6px;
-                background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 15px; }
-      .talk, .log { position: fixed; left: 50%; transform: translateX(-50%); width: min(640px, 90vw); padding: 12px 16px;
-                    border-radius: 8px; background: rgba(0, 0, 0, 0.75); color: #fff; font-size: 15px; }
-      .talk { bottom: 24px; }
-      .talk p { margin: 0 0 8px; }
-      .talk .note, .log b { color: #fde68a; }
-  .log .note { color: #fca5a5; }
-      .talk li { cursor: pointer; }
-      .talk li:hover { text-decoration: underline; }
-      .log { top: 12%; display: flex; flex-direction: column; gap: 10px; }
-      .log h3 { margin: 0; }
-      .log button { align-self: flex-start; }
+      .game { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+      .hud { position: fixed; bottom: 12px; left: 12px; max-width: 60vw; padding: 8px 12px; border-radius: 8px;
+             background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; line-height: 1.6; pointer-events: none; }
+      .note { color: #fca5a5; }
     </style>
   </head>
   <body>
