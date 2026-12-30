@@ -179,12 +179,17 @@ function row(box, type, name) {
 }
 
 // Lists the user's games in the sidebar, named by their plan's title once it has one; click one to switch.
+// Games that share a name also show when they were created, so copies can be told apart.
 async function renderGames() {
   const games = await api("/projects");
+  const label = p => p.title || p.name;
+  const count = {};
+  games.forEach(p => count[label(p)] = (count[label(p)] || 0) + 1);
+  const when = p => new Date(p.created_at).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
   $("games").replaceChildren(...games.map(p => {
     const d = document.createElement("div");
     d.className = "chat" + (p.id === state.pid ? " active" : "");
-    d.textContent = d.title = p.title || p.name;
+    d.textContent = d.title = label(p) + (count[label(p)] > 1 ? " · " + when(p) : "");
     d.onclick = () => { if (p.id !== state.pid) { state = {pid: p.id}; save(); start(); } };
     return d;
   }));
