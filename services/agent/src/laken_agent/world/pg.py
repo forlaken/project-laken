@@ -84,8 +84,13 @@ class PgWorldRepo:
         return row.owner_id
 
     async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]:
-        p = self.t.projects
-        query = select(p.c.id, p.c.name, p.c.created_at).order_by(p.c.created_at.desc())
+        p, b = self.t.projects, self.t.project_briefs
+        title = b.c.data["title"].astext.label("title")
+        query = (
+            select(p.c.id, p.c.name, p.c.created_at, title)
+            .outerjoin(b, b.c.project_id == p.c.id)
+            .order_by(p.c.created_at.desc())
+        )
         if owner_id is not None:
             query = query.where(p.c.owner_id == owner_id)
         async with self.engine.connect() as conn:

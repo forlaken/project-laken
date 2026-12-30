@@ -23,6 +23,7 @@ class ProjectInfo(BaseModel):
     id: str
     name: str
     created_at: datetime
+    title: str | None = None  # the plan's working title, once the director has one
 
 
 class ChatInfo(BaseModel):
@@ -95,7 +96,11 @@ class InMemoryWorldRepo:
         return self._info[project_id][1]
 
     async def list_projects(self, owner_id: str | None) -> list[ProjectInfo]:
-        mine = [info for info, owner in self._info.values() if owner_id is None or owner == owner_id]
+        mine = [
+            info.model_copy(update={"title": getattr(self._briefs.get(info.id), "title", None)})
+            for info, owner in self._info.values()
+            if owner_id is None or owner == owner_id
+        ]
         return sorted(mine, key=lambda p: p.created_at, reverse=True)
 
     async def save_user(self, user_id: str, email: str | None, name: str | None) -> None:
