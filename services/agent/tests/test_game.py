@@ -65,5 +65,12 @@ async def test_the_game_is_kept_and_only_new_requests_are_built(monkeypatch):
 async def test_a_failed_first_build_is_retried_next_time(monkeypatch):
     playtests(monkeypatch, *[{"problems": ["idle: start() didn't finish"], "scenarios": []}] * game_stage.MAX_ATTEMPTS)
     writer = drafts(*["x"] * game_stage.MAX_ATTEMPTS)
-    game = (await build_game(manifest(["dunking"]), None, "plan", writer, ScriptedLLM())).game
+    first = await build_game(manifest(["dunking"]), None, "plan", writer, ScriptedLLM())
+    first_manifest, game = first.model_dump(mode="json"), first.game
     assert game.code is None and game.failed == {} and "start() didn't finish" in game.problem
+    playtests(monkeypatch, PASS)
+    retry = drafts(CODE)
+    later = await build_game(
+        manifest(["dunking"]), {**first_manifest, "game": game.model_dump()}, "plan", retry, reviews((True, ""))
+    )
+    assert later.game.built == [FIRST_BUILD, "dunking"]

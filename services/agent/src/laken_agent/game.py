@@ -57,7 +57,8 @@ async def build_game(
     manifest: WorldManifest, previous: dict | None, plan: str, writer: Any, reviewer: Any
 ) -> WorldManifest:
     """The manifest with the previous game carried over, and written or edited for anything new that was asked."""
-    game = (WorldManifest.model_validate(previous).game if previous else None) or GameModule()
+    game = WorldManifest.model_validate(previous).game if previous else None
+    game = game if game and game.code else GameModule()  # until a first build passes, everything is new
     asks = ([] if game.code else [FIRST_BUILD]) + [r for m in manifest.mechanics for r in m.requests]
     new = [r for r in asks if r not in game.built and r not in game.failed]
     if not new:
