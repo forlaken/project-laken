@@ -46,6 +46,8 @@ class Instance(BaseModel):
 
 
 def _hex(colour: str) -> str:
+    """`colour` as #rrggbb in lower case. Models sometimes double or drop the '#', so any number is accepted."""
+    colour = "#" + colour.strip().lstrip("#")
     if not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
         raise ValueError(f"{colour!r} is not a colour like #a1b2c3")
     return colour.lower()
