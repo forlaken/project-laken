@@ -60,6 +60,7 @@ class AgentDeps:
     memory: SemanticMemory
     on_commit: Callable[[str, int, WorldPatch], Awaitable[None]] | None = None
     max_draft_attempts: int = 3
+    generated_game: bool = False  # the director may promise any mechanic (see game.py)
 
 
 def _last_human_text(messages: list[AnyMessage]) -> str:
@@ -141,7 +142,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         pid = state["project_id"]
         brief = CreativeBrief.model_validate(state["brief"])
         turn = await structured(deps.llm, PlanTurn).ainvoke(
-            [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
+            [SystemMessage(prompts.plan_prompt(brief, deps.generated_game)), *history(state)]
         )
         summary_shown = brief.status == "review"
         brief = brief.merge(turn)
@@ -191,9 +192,15 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         errors = state.get("errors", [])
         brief = CreativeBrief.model_validate(state.get("brief") or {})
         if state.get("mode") == "build":
-            model, system = WorldPatch, SystemMessage(prompts.build_prompt(state["context"], brief, errors))
+            model, system = (
+                WorldPatch,
+                SystemMessage(prompts.build_prompt(state["context"], brief, errors, deps.generated_game)),
+            )
         else:
-            model, system = EditDraft, SystemMessage(prompts.draft_prompt(state["context"], brief, errors))
+            model, system = (
+                EditDraft,
+                SystemMessage(prompts.draft_prompt(state["context"], brief, errors, deps.generated_game)),
+            )
         try:
             patch = await structured(deps.llm, model).ainvoke([system, *history(state)])
         except (

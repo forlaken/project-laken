@@ -29,7 +29,7 @@ from .graph.structured import structured
 from .manifest import GameModule, Scenario, WorldManifest
 from .tuning import run_node
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 4
 PLAYTEST_SECONDS = 240
 KEPT_SCENARIOS = 6  # the play test runs at most this many, plus an idle one
 FIRST_BUILD = "the game as planned"
@@ -64,8 +64,8 @@ async def build_game(
         return manifest.model_copy(update={"game": game})
     draft, verdict = await _write(game, new, manifest, plan, writer, reviewer)
     if draft is None:
-        # a first build that fails is tried again on the next Generate; a failed request isn't
-        failed = {r: verdict for r in new if r != FIRST_BUILD}
+        # without a game yet everything is tried again on the next Generate; a failed edit isn't
+        failed = {r: verdict for r in new} if game.code else {}
         return manifest.model_copy(
             update={"game": game.model_copy(update={"failed": game.failed | failed, "problem": verdict})}
         )

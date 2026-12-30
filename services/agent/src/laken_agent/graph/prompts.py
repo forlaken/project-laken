@@ -20,6 +20,17 @@ Any other mechanic is written from scratch for this world when it is generated, 
 moving objects, water, aiming, items, menus or other characters (e.g. shooting hoops, swimming, combat) can't be built
 yet."""
 
+GAME_MECHANICS = """The whole game is written as code for this world when it is generated, so any mechanic can be
+built, including ones with balls, aiming, items or other characters (e.g. dribbling and shooting hoops,
+fishing, combat). Use the catalog kind when one fits (board for riding a board or skis down slopes, walk for
+tuning on-foot movement with mechanic id "walking"); otherwise kind null and describe how it plays in missing."""
+
+
+def mechanics(generated: bool) -> str:
+    """What the director may promise: the fixed catalog, or anything when generated games are on."""
+    return GAME_MECHANICS if generated else MECHANICS
+
+
 MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
 plain JavaScript (no imports, async, timers or globals other than your functions) that defines a function
 step(state, input, world) returning the next state:
@@ -84,8 +95,7 @@ Approve only if all of these hold:
 Otherwise set approved to false and list concrete changes to make, most important first."""
 
 
-PATCH_GUIDELINES = (
-    """Guidelines:
+PATCH_GUIDELINES = """Guidelines:
 - Ids are lowercase snake_case, unique, and descriptive (e.g. "npc_blacksmith", "emerald_cove").
 - Reference only ids that exist in the world or are created earlier in the same patch. Create a zone first
   if the world has none.
@@ -115,8 +125,6 @@ PATCH_GUIDELINES = (
   will be built on the next Generate. Also build what you can from entities and quests (for hunting: creatures to track and a quest
   to find them).
 """
-    + MECHANICS
-)
 
 
 def _context_block(ctx: dict) -> str:
@@ -164,11 +172,11 @@ If they seem to want a change, describe what you would do and invite them to con
 {_context_block(ctx)}"""
 
 
-def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
+def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str], generated: bool = False) -> str:
     return f"""{PERSONA}
 
 Produce a WorldPatch that implements the user's latest request against the current world.
-{PATCH_GUIDELINES}
+{PATCH_GUIDELINES}{mechanics(generated)}
 - Keep the change minimal: only what the user asked for plus what it strictly requires.
 - Keep the game plan current: if the change alters anything the plan below describes (premise, tone, player,
   main quest, characters...), set plan to those fields rewritten to match; otherwise leave plan null.
@@ -179,7 +187,7 @@ Produce a WorldPatch that implements the user's latest request against the curre
 {_context_block(ctx)}{_retry(errors)}"""
 
 
-def plan_prompt(brief: CreativeBrief) -> str:
+def plan_prompt(brief: CreativeBrief, generated: bool = False) -> str:
     required = "\n".join(f"- {label}" for label in REQUIRED.values())
     missing = "\n".join(f"- {m}" for m in brief.missing()) or "(nothing: every required item is known)"
     stage = (
@@ -219,7 +227,7 @@ Each turn, do two things in one response:
    - In the game plan, mark each mechanic as playable, played by a stand-in (say which and what's missing),
      or not playable yet.
 
-{MECHANICS}
+{mechanics(generated)}
 
 {stage}
 
@@ -230,7 +238,7 @@ Each turn, do two things in one response:
 {missing}"""
 
 
-def build_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
+def build_prompt(ctx: dict, brief: CreativeBrief, errors: list[str], generated: bool = False) -> str:
     return f"""{PERSONA}
 
 The user approved the game plan below. Produce a WorldPatch that builds its first playable slice on the empty world:
@@ -242,7 +250,7 @@ The user approved the game plan below. Produce a WorldPatch that builds its firs
 - SET_MECHANIC for each mechanic in the plan.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing what was built.
-{PATCH_GUIDELINES}
+{PATCH_GUIDELINES}{mechanics(generated)}
 
 ## Approved plan
 {brief.render()}

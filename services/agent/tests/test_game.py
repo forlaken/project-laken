@@ -55,14 +55,15 @@ async def test_the_game_is_kept_and_only_new_requests_are_built(monkeypatch):
     previous = first.model_dump(mode="json")
     again = await build_game(manifest(), previous, "plan", ScriptedLLM(), ScriptedLLM())
     assert again.game == first.game  # nothing new: no model call
-    playtests(monkeypatch, *[{"problems": ["idle: frozen"], "scenarios": []}] * 3)
-    edit = drafts("x", "x", "x")
+    playtests(monkeypatch, *[{"problems": ["idle: frozen"], "scenarios": []}] * game_stage.MAX_ATTEMPTS)
+    edit = drafts(*["x"] * game_stage.MAX_ATTEMPTS)
     failed = await build_game(manifest(["dunking"]), previous, "plan", edit, ScriptedLLM())
     assert failed.game.code == CODE and "frozen" in failed.game.failed["dunking"]
     assert "Current code" in edit.calls[0][1][1].content and "dunking" in edit.calls[0][1][1].content
 
 
 async def test_a_failed_first_build_is_retried_next_time(monkeypatch):
-    playtests(monkeypatch, *[{"problems": ["idle: start() didn't finish"], "scenarios": []}] * 3)
-    game = (await build_game(manifest(), None, "plan", drafts("x", "x", "x"), ScriptedLLM())).game
+    playtests(monkeypatch, *[{"problems": ["idle: start() didn't finish"], "scenarios": []}] * game_stage.MAX_ATTEMPTS)
+    writer = drafts(*["x"] * game_stage.MAX_ATTEMPTS)
+    game = (await build_game(manifest(["dunking"]), None, "plan", writer, ScriptedLLM())).game
     assert game.code is None and game.failed == {} and "start() didn't finish" in game.problem
