@@ -59,8 +59,7 @@ async def build_game(
     """The manifest with the previous game carried over, and written or edited for anything new that was asked."""
     game = WorldManifest.model_validate(previous).game if previous else None
     game = game if game and game.code else GameModule()  # until a first build passes, everything is new
-    asks = ([] if game.code else [FIRST_BUILD]) + [r for m in manifest.mechanics for r in m.requests]
-    new = [r for r in asks if r not in game.built and r not in game.failed]
+    new = [r for r in _asks(manifest, game) if r not in game.built and r not in game.failed]
     if not new:
         return manifest.model_copy(update={"game": game})
     draft, verdict = await _write(game, new, manifest, plan, writer, reviewer)
@@ -81,6 +80,14 @@ async def build_game(
         }
     )
     return manifest.model_copy(update={"game": built})
+
+
+def _asks(manifest: WorldManifest, game: GameModule) -> list[str]:
+    """What the game must include: the plan, every mechanic and each mechanic's requests, named by mechanic."""
+    asks = [] if game.code else [FIRST_BUILD]
+    for m in manifest.mechanics:
+        asks += [f"{m.name} ({m.id})"] + [f"{m.name} ({m.id}): {r}" for r in m.requests]
+    return asks
 
 
 async def _write(
