@@ -1,10 +1,17 @@
 /** Deterministic terrain: the same Terrain params always give the same ground. */
 import * as THREE from "three";
-import type { Terrain } from "./manifest";
+import type { Point, Terrain } from "./manifest";
 
 const SEGMENTS = 128; // grid cells per side of the terrain mesh
 const FEATURE = 48; // metres between the largest hills
 const OCTAVES = 5;
+const FLAT_RADIUS = 40; // metres over which ground eases from gentle (at a flat spot) to full relief
+
+/** A zone's terrain plus the spots (spawn, area centres) where the ground is kept gentle and walkable. */
+export interface Ground {
+  terrain: Terrain;
+  flats: Point[];
+}
 
 /** A stable pseudo-random number in [0, 1) for one lattice point. */
 function hash(seed: number, x: number, z: number): number {
@@ -25,9 +32,10 @@ function noise(seed: number, x: number, z: number): number {
 
 /**
  * Ground height at (x, z). Layers of noise make rolling hills; `roughness` adds small bumps and
- * `height_scale` sets the overall relief. The centre is flattened so the play area stays walkable.
+ * `height_scale` sets the overall relief. Ground near a flat spot is gentler so places stay walkable.
  */
-export function heightAt(t: Terrain, x: number, z: number): number {
+export function heightAt(ground: Ground, x: number, z: number): number {
+  const t = ground.terrain;
   let amplitude = 1, frequency = 1 / FEATURE, sum = 0, total = 0;
   for (let i = 0; i < OCTAVES; i++) {
     sum += amplitude * noise(t.seed + i * 1013, x * frequency, z * frequency);
@@ -35,16 +43,18 @@ export function heightAt(t: Terrain, x: number, z: number): number {
     amplitude *= 0.3 + 0.4 * t.roughness;
     frequency *= 2;
   }
-  const edge = Math.min(1, Math.hypot(x, z) / (t.size / 2));
-  return t.height_scale * (sum / total - 0.5) * (0.3 + 0.7 * edge * edge);
+  const nearest = Math.min(...ground.flats.map(([fx, , fz]) => Math.hypot(x - fx, z - fz)));
+  const calm = Math.min(1, nearest / FLAT_RADIUS);
+  return t.height_scale * (sum / total - 0.5) * (0.1 + 0.9 * calm * calm);
 }
 
 /** The terrain mesh, centred on the origin, sampled from `heightAt`. */
-export function terrainGeometry(t: Terrain): THREE.BufferGeometry {
-  const geometry = new THREE.PlaneGeometry(t.size, t.size, SEGMENTS, SEGMENTS);
+export function terrainGeometry(ground: Ground): THREE.BufferGeometry {
+  const size = ground.terrain.size;
+  const geometry = new THREE.PlaneGeometry(size, size, SEGMENTS, SEGMENTS);
   geometry.rotateX(-Math.PI / 2);
   const position = geometry.attributes.position;
-  for (let i = 0; i < position.count; i++) position.setY(i, heightAt(t, position.getX(i), position.getZ(i)));
+  for (let i = 0; i < position.count; i++) position.setY(i, heightAt(ground, position.getX(i), position.getZ(i)));
   geometry.computeVertexNormals();
   return geometry;
 }

@@ -9,7 +9,8 @@ Vec3 = Annotated[
     list[float], Field(min_length=3, max_length=3, description="[x, y, z]; y is resolved by terrain grounding")
 ]
 
-EntityType = Literal["hero", "npc", "creature", "prop", "item", "landmark"]
+# "area" is a named place inside a zone (a village, a resort); the manifest compiler spreads areas apart.
+EntityType = Literal["hero", "npc", "creature", "prop", "item", "landmark", "area"]
 Biome = Literal["forest", "meadow", "desert", "snow", "swamp", "coast", "mountain", "cave", "village"]
 RuleCategory = Literal["art_style", "lore", "gameplay"]
 
@@ -28,6 +29,8 @@ class Placement(BaseModel):
 
 
 class Zone(BaseModel):
+    """One continuous walkable map with its own terrain. Places within it are `area` entities."""
+
     id: Id
     name: str
     biome: Biome
@@ -104,6 +107,13 @@ class UpdateZone(BaseModel):
     terrain: TerrainParams | None = None
 
 
+class RemoveZone(BaseModel):
+    """Delete an empty zone; move or remove its entities first."""
+
+    op: Literal["REMOVE_ZONE"]
+    zone_id: Id
+
+
 class AddEntity(BaseModel):
     op: Literal["ADD_ENTITY"]
     entity: Entity
@@ -168,6 +178,7 @@ class UnlockRule(BaseModel):
 PatchOp = Annotated[
     AddZone
     | UpdateZone
+    | RemoveZone
     | AddEntity
     | UpdateEntity
     | RemoveEntity
@@ -181,7 +192,7 @@ PatchOp = Annotated[
     Field(discriminator="op"),
 ]
 
-DESTRUCTIVE_OPS = frozenset({"REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE"})
+DESTRUCTIVE_OPS = frozenset({"REMOVE_ZONE", "REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE"})
 
 
 class WorldPatch(BaseModel):

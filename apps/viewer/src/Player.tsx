@@ -2,9 +2,9 @@ import { useKeyboardControls } from "@react-three/drei";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CapsuleCollider, RigidBody, useRapier, type RapierCollider, type RapierRigidBody } from "@react-three/rapier";
 import { useEffect, useMemo, useRef } from "react";
-import type * as THREE from "three";
-import type { Point, Terrain } from "./manifest";
-import { heightAt } from "./terrain";
+import * as THREE from "three";
+import type { Point } from "./manifest";
+import { heightAt, type Ground } from "./terrain";
 
 const HEIGHT = 1.8; // same as the hero placeholder
 const RADIUS = 0.35;
@@ -14,19 +14,28 @@ const JUMP = 7;
 const GRAVITY = -20;
 const CAMERA_DISTANCE = 6;
 const MOUSE_SPEED = 0.003;
+const TURN_SPEED = 2; // radians per second when turning the camera with the arrow keys
+
+/** Where the player is and which way the camera looks (yaw 0 looks toward -Z); updated every frame. */
+export interface Pose {
+  x: number;
+  z: number;
+  yaw: number;
+}
 
 /**
  * The hero: a capsule moved by Rapier's character controller (it slides along walls, climbs
- * slopes and steps), with a third-person camera that orbits it while the mouse is locked.
+ * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
+ * in front of any hill or object that would hide the player.
  */
-export function Player({ spawn, terrain }: { spawn: Point; terrain: Terrain }) {
+export function Player({ spawn, ground, pose }: { spawn: Point; ground: Ground; pose: Pose }) {
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
   const view = useRef({ yaw: 0, pitch: 0.35, fall: 0 });
   const [, getKeys] = useKeyboardControls();
   const camera = useThree((s) => s.camera);
-  const { world } = useRapier();
+  const { world, rapier } = useRapier();
 
   const controller = useMemo(() => {
     const c = world.createCharacterController(0.05);
@@ -37,24 +46,32 @@ export function Player({ spawn, terrain }: { spawn: Point; terrain: Terrain }) {
   }, [world]);
   useEffect(() => () => world.removeCharacterController(controller), [world, controller]);
 
+  /** Turns the camera: positive `yaw` turns left, positive `pitch` raises the camera to look down. */
+  const turn = (yaw: number, pitch: number) => {
+    const v = view.current;
+    v.yaw += yaw;
+    v.pitch = Math.min(1.2, Math.max(-0.2, v.pitch + pitch));
+  };
+
   useEffect(() => {
     const look = (e: MouseEvent) => {
-      if (!document.pointerLockElement) return;
-      const v = view.current;
-      v.yaw -= e.movementX * MOUSE_SPEED;
-      v.pitch = Math.min(1.2, Math.max(-0.2, v.pitch + e.movementY * MOUSE_SPEED));
+      if (document.pointerLockElement) turn(-e.movementX * MOUSE_SPEED, e.movementY * MOUSE_SPEED);
     };
     addEventListener("mousemove", look);
     return () => removeEventListener("mousemove", look);
   }, []);
 
-  const start: Point = [spawn[0], heightAt(terrain, spawn[0], spawn[2]) + HEIGHT / 2 + 0.5, spawn[2]];
+  const start: Point = [spawn[0], heightAt(ground, spawn[0], spawn[2]) + HEIGHT / 2 + 0.5, spawn[2]];
 
   useFrame((_, delta) => {
     if (!body.current || !collider.current) return;
     const dt = Math.min(delta, 0.05);
     const v = view.current;
     const keys = getKeys();
+    turn(
+      (Number(keys.lookLeft) - Number(keys.lookRight)) * TURN_SPEED * dt,
+      (Number(keys.lookDown) - Number(keys.lookUp)) * TURN_SPEED * dt,
+    );
 
     // Move relative to the camera: forward is where the camera looks.
     const f = Number(keys.forward) - Number(keys.back);
@@ -73,14 +90,16 @@ export function Player({ spawn, terrain }: { spawn: Point; terrain: Terrain }) {
     let next = { x: p.x + move.x, y: p.y + move.y, z: p.z + move.z };
     if (next.y < -100) next = { x: start[0], y: start[1], z: start[2] }; // fell off the world
     body.current.setNextKinematicTranslation(next);
+    Object.assign(pose, { x: next.x, z: next.z, yaw: v.yaw });
     if (model.current && (x || z)) model.current.rotation.y = Math.atan2(x, z);
 
-    // Third-person camera behind the player, kept above the ground.
-    const reach = CAMERA_DISTANCE * Math.cos(v.pitch);
-    const cx = next.x + sin * reach, cz = next.z + cos * reach;
-    const cy = Math.max(next.y + 1 + CAMERA_DISTANCE * Math.sin(v.pitch), heightAt(terrain, cx, cz) + 0.5);
-    camera.position.set(cx, cy, cz);
-    camera.lookAt(next.x, next.y + 1, next.z);
+    // Third-person camera behind the player, pulled in front of whatever collider blocks the view.
+    const target = new THREE.Vector3(next.x, next.y + 1, next.z);
+    const back = new THREE.Vector3(sin * Math.cos(v.pitch), Math.sin(v.pitch), cos * Math.cos(v.pitch));
+    const hit = world.castRay(new rapier.Ray(target, back), CAMERA_DISTANCE, true, undefined, undefined, collider.current);
+    const reach = hit ? Math.max(hit.timeOfImpact - 0.3, hit.timeOfImpact / 2) : CAMERA_DISTANCE;
+    camera.position.copy(target).addScaledVector(back, reach);
+    camera.lookAt(target);
   });
 
   return (

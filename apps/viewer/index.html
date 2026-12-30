@@ -12,6 +12,15 @@
       .label { padding: 2px 6px; border-radius: 4px; background: rgba(0, 0, 0, 0.6); color: #fff;
                font-size: 12px; white-space: nowrap; pointer-events: none; }
       .msg { padding: 24px; }
+      .area-label { padding: 4px 10px; border-radius: 6px; background: rgba(30, 64, 175, 0.75); color: #fff;
+                    font-size: 16px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+      .map { position: fixed; inset: 0; z-index: 16777272; /* above drei Html labels */ display: flex; flex-direction: column; align-items: center;
+             justify-content: center; gap: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 13px; }
+      .map svg { width: min(90vw, 85vh); height: min(90vw, 85vh); border-radius: 8px; }
+      .map-area { cursor: pointer; }
+      .map-area circle { fill: #1e40af; stroke: #fff; }
+      .map-area text { fill: #1e3a8a; stroke: #fff; paint-order: stroke; font-weight: 700; text-anchor: middle; }
+      .map-player { fill: #ef4444; stroke: #fff; }
     </style>
   </head>
   <body>

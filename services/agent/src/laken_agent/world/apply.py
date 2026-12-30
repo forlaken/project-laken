@@ -10,6 +10,7 @@ from .schema import (
     RemoveDialogue,
     RemoveEntity,
     RemoveQuest,
+    RemoveZone,
     SetDialogue,
     UnlockRule,
     UpdateEntity,
@@ -49,6 +50,8 @@ def _merge(base: dict, changes: dict) -> dict:
 def _update(coll: dict, key: str, op: BaseModel, kind: str, id_field: str) -> None:
     current = _require(coll, key, kind)
     changes = op.model_dump(exclude={"op", id_field}, exclude_none=True)
+    if "near" in changes.get("placement", {}):
+        changes["placement"]["position"] = None  # anchoring near something replaces fixed coordinates
     try:
         coll[key] = type(current).model_validate(_merge(current.model_dump(), changes))
     except ValidationError as e:
@@ -61,6 +64,9 @@ def _apply_op(state: WorldState, op) -> None:
             _add(state.zones, op.zone, "zone")
         case UpdateZone():
             _update(state.zones, op.zone_id, op, "zone", "zone_id")
+        case RemoveZone():
+            _require(state.zones, op.zone_id, "zone")
+            del state.zones[op.zone_id]
         case AddEntity():
             _add(state.entities, op.entity, "entity")
         case UpdateEntity():

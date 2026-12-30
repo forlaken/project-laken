@@ -5,6 +5,7 @@ from fakes import HashEmbedding
 
 from laken_agent.jobs import InMemoryJobStore, run_job
 from laken_agent.manifest import (
+    AREA_RADIUS,
     MIN_GAP,
     NEAR_RADIUS,
     ManifestError,
@@ -56,6 +57,30 @@ def test_layout_is_stable_spaced_and_inside_the_zone():
     points = list(positions.values())
     assert all(math.dist(a, b) >= MIN_GAP for i, a in enumerate(points) for b in points[i + 1 :])
     assert all(abs(x) <= 32 and abs(z) <= 32 for x, _, z in points)  # zone size is 64
+
+
+def test_areas_spread_across_the_zone_and_gather_their_contents():
+    names = ("cabin", "heavenly", "squaw")
+    world = WorldState.model_validate(
+        {
+            "zones": {"tahoe": {"id": "tahoe", "name": "Tahoe", "biome": "snow", "terrain": {"size": 400}}},
+            "entities": {
+                **{a: {"id": a, "zone_id": "tahoe", "type": "area", "name": a} for a in names},
+                **{
+                    p: {"id": p, "zone_id": "tahoe", "type": "prop", "name": p, "placement": {"near": "heavenly"}}
+                    for p in ("lodge", "lift")
+                },
+            },
+        }
+    )
+    positions = place_entities(world)
+    areas = [positions[a] for a in names]
+    assert all(math.dist(a, b) > 200 for i, a in enumerate(areas) for b in areas[i + 1 :])  # ring radius 120 m
+    for prop in ("lodge", "lift"):
+        assert NEAR_RADIUS - 0.01 <= math.dist(positions[prop], positions["heavenly"]) <= AREA_RADIUS + 0.01
+    manifest = compile_manifest("proj_x", 1, world, {})
+    assert manifest.zones[0].spawn == positions["cabin"]  # no hero in the zone: start at its first area
+    assert {i.placeholder for i in manifest.instances if i.type == "area"} == {"none"}
 
 
 async def test_manifest_matches_props_and_uses_placeholders():

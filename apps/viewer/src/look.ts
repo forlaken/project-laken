@@ -33,7 +33,9 @@ export interface Shape {
   color: string;
 }
 
-const SHAPES: Record<Instance["type"], Omit<Shape, "kind">> = {
+type Solid = Exclude<Instance["type"], "area">;
+
+const SHAPES: Record<Solid, Omit<Shape, "kind">> = {
   hero: { height: 1.8, width: 0.7, color: "#3b82f6" },
   npc: { height: 1.8, width: 0.7, color: "#f59e0b" },
   creature: { height: 1.2, width: 0.9, color: "#ef4444" },
@@ -43,5 +45,5 @@ const SHAPES: Record<Instance["type"], Omit<Shape, "kind">> = {
 };
 
 export function shapeFor(instance: Instance): Shape {
-  return { kind: instance.placeholder, ...SHAPES[instance.type] };
+  return { kind: instance.placeholder === "capsule" ? "capsule" : "box", ...SHAPES[instance.type as Solid] };
 }
