@@ -118,7 +118,7 @@ async def _write(
             problem = "the play test failed: " + "; ".join(test["problems"])
             feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
         else:
-            review = await _review(draft, new, plan, test["scenarios"], reviewer)
+            review = await _review(draft, new, plan, world["mechanics"], test["scenarios"], reviewer)
             if review.approved:
                 return draft, review.feedback
             problem = "the reviewer didn't approve it: " + review.feedback
@@ -128,14 +128,16 @@ async def _write(
     return None, problem
 
 
-async def _review(draft: GameCode, new: list[str], plan: str, results: list[dict], reviewer: Any) -> Review:
+async def _review(
+    draft: GameCode, new: list[str], plan: str, mechanics: list[dict], results: list[dict], reviewer: Any
+) -> Review:
     """The reviewer's verdict, from the code, what was asked and each scenario's screenshot and state."""
     content: list[str | dict] = [
         {
             "type": "text",
             "text": f"## The plan\n{plan}\n\n## What was asked\n- "
             + "\n- ".join(new)
-            + f"\n\n## Controls\n{draft.controls}\n\n## Code\n{draft.code}\n\n## Play test",
+            + f"\n\n## Mechanics\n{json.dumps(mechanics)}\n\n## Controls\n{draft.controls}\n\n## Code\n{draft.code}\n\n## Play test",
         }
     ]
     for r in results:
