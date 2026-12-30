@@ -46,6 +46,29 @@ export interface Mechanic {
   controls?: string | null; // set by the building stage: how to play the generated code
 }
 
+export interface Quest {
+  id: string;
+  title: string;
+  description: string;
+  giver: string; // entity id
+  target_entity: string;
+  prerequisites: string[]; // quest ids
+}
+
+export interface DialogueNode {
+  id: string;
+  speaker: string;
+  text: string;
+  choices: { text: string; next: string | null }[]; // next null ends the conversation
+}
+
+export interface Dialogue {
+  id: string;
+  entity_id: string;
+  start_node: string;
+  nodes: DialogueNode[];
+}
+
 export interface Manifest {
   schema_version: number;
   project_id: string;
@@ -53,6 +76,9 @@ export interface Manifest {
   zones: Zone[];
   instances: Instance[];
   mechanics?: Mechanic[]; // missing in manifests compiled before mechanics existed
+  quests?: Quest[];
+  dialogues?: Dialogue[];
+  quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
 }
 
 /** Load the manifest named in the page URL: /play/?project=<id>&job=<id>. */

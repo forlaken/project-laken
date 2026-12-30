@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from .building import build_mechanics
 from .db import Tables
 from .manifest import PropSearch, compile_manifest, match_assets
+from .quests import check_quests
 from .tuning import tune_mechanics
 from .world.repo import ProjectNotFound, WorldRepo
 
@@ -64,14 +65,15 @@ def _new_job(project_id: str, world_version: int) -> Job:
 
 
 async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any = None) -> None:
-    """Compile the world at `job.world_version`, build (with `llm`) and tune its mechanics, and record the
-    result on the job. Never raises."""
+    """Compile the world at `job.world_version`, build (with `llm`) and tune its mechanics, check its quests,
+    and record the result on the job. Never raises."""
     try:
         world = await repo.get_version(job.project_id, job.world_version)
         manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
         if llm is not None:
             manifest = await build_mechanics(manifest, llm)
         manifest = await asyncio.to_thread(tune_mechanics, manifest)
+        manifest = await asyncio.to_thread(check_quests, manifest)
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
         await jobs.set_status(job.id, "failed", error=str(e))

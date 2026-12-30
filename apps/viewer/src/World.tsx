@@ -6,7 +6,12 @@ import type { Instance, Zone } from "./manifest";
 import { heightAt, terrainGeometry, type Ground } from "./terrain";
 
 /** One zone: sky, lights, terrain and a placeholder for every instance in it. */
-export function ZoneScene({ zone, ground, instances }: { zone: Zone; ground: Ground; instances: Instance[] }) {
+export function ZoneScene({ zone, ground, instances, marks }: {
+  zone: Zone;
+  ground: Ground;
+  instances: Instance[];
+  marks: Record<string, string>; // quest markers shown before names: "!" offers a quest, "?" is where to go
+}) {
   const geometry = useMemo(() => terrainGeometry(ground), [ground]);
   const sky = skyFor(zone.sky_preset);
   const soil = GROUND[zone.biome] ?? "#7a7a7a";
@@ -25,15 +30,15 @@ export function ZoneScene({ zone, ground, instances }: { zone: Zone; ground: Gro
         instance.type === "area" ? (
           <AreaLabel key={instance.id} area={instance} ground={ground} />
         ) : (
-          <Placeholder key={instance.id} instance={instance} ground={ground} />
+          <Placeholder key={instance.id} instance={instance} ground={ground} mark={marks[instance.id]} />
         ),
       )}
     </>
   );
 }
 
-/** A solid capsule or box standing on the terrain, labelled with the entity's name. */
-function Placeholder({ instance, ground }: { instance: Instance; ground: Ground }) {
+/** A solid capsule or box standing on the terrain, labelled with the entity's name and quest marker. */
+function Placeholder({ instance, ground, mark }: { instance: Instance; ground: Ground; mark?: string }) {
   const shape = shapeFor(instance);
   const [x, , z] = instance.position;
   const r = shape.width / 2;
@@ -63,7 +68,7 @@ function Placeholder({ instance, ground }: { instance: Instance; ground: Ground 
         </>
       )}
       <Html position={[0, shape.height + 0.4, 0]} center distanceFactor={12}>
-        <div className="label">{instance.name}</div>
+        <div className="label">{mark && <b className="quest">{mark} </b>}{instance.name}</div>
       </Html>
     </RigidBody>
   );

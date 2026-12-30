@@ -48,7 +48,10 @@ PATCH_GUIDELINES = (
 - Leave placement.position null unless the user gives coordinates: put each entity near its area, or near
   something in that area, with placement.near. Layout spreads the areas across the zone and arranges the rest.
 - The summary describes only what the ops do; never claim a change the ops don't make.
-- Quests need an npc giver and an existing target; avoid prerequisite cycles.
+- Quests need an npc giver and an existing target other than the giver; avoid prerequisite cycles. The runtime plays every quest the
+  same way: talk to the giver to start it, reach or talk to the target, then talk to the giver again to finish.
+- Give every npc a short SET_DIALOGUE (2-4 nodes, entity_id the npc) and set its dialogue_graph_id. A quest
+  giver's lines set up its quest; end each branch with a choice whose next is null.
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
@@ -178,7 +181,7 @@ The user approved the game plan below. Produce a WorldPatch that builds its firs
   names. Add a second zone only for a separate map (a cave, an interior) the main quest needs.
 - A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
   (item, creature or landmark), and 4-10 props or landmarks that make each area feel like the plan.
-- ADD_QUEST for the main quest, given by one of the npcs.
+- ADD_QUEST for the main quest, given by one of the npcs, and SET_DIALOGUE for each npc.
 - SET_MECHANIC for each mechanic in the plan.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing what was built.
