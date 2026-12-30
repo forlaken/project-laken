@@ -23,7 +23,7 @@ from .world.schema import WorldState
 
 MAX_ATTEMPTS = 2
 EDGE = 0.98  # positions stay inside this fraction of the zone's half-size
-SOURCE_FIELDS = {"zone_id", "type", "name", "description", "asset_query", "placement"}
+SOURCE_FIELDS = {"id", "zone_id", "type", "name", "description", "asset_query", "placement"}
 log = logging.getLogger(__name__)
 
 Units = dict[str, tuple[str, list[str]]]  # unit id -> (zone id, ids of the entities the unit places)
