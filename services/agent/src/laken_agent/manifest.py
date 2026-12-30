@@ -66,6 +66,8 @@ class Tested(BaseModel):
 
 class ManifestMechanic(Mechanic):
     tested: Tested | None = None  # set by the tuning stage for catalog mechanics
+    code: str | None = None  # set by the building stage: a generated step(), see apps/viewer/src/sandbox.ts
+    controls: str | None = None  # set by the building stage: how to play the generated code
 
 
 class WorldManifest(BaseModel):

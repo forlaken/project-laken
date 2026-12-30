@@ -10,12 +10,13 @@ import asyncio
 import logging
 import uuid
 from datetime import UTC, datetime
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from .building import build_mechanics
 from .db import Tables
 from .manifest import PropSearch, compile_manifest, match_assets
 from .tuning import tune_mechanics
@@ -62,11 +63,14 @@ def _new_job(project_id: str, world_version: int) -> Job:
     )
 
 
-async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch) -> None:
-    """Compile and tune the world at `job.world_version` and record the result on the job. Never raises."""
+async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any = None) -> None:
+    """Compile the world at `job.world_version`, build (with `llm`) and tune its mechanics, and record the
+    result on the job. Never raises."""
     try:
         world = await repo.get_version(job.project_id, job.world_version)
         manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
+        if llm is not None:
+            manifest = await build_mechanics(manifest, llm)
         manifest = await asyncio.to_thread(tune_mechanics, manifest)
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
@@ -75,7 +79,9 @@ async def run_job(job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch)
         await jobs.set_status(job.id, "done", manifest=manifest.model_dump(mode="json"))
 
 
-async def run_worker(repo: WorldRepo, jobs: JobStore, search: PropSearch, poll_seconds: float = 1.0) -> None:
+async def run_worker(
+    repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any = None, poll_seconds: float = 1.0
+) -> None:
     """Run queued jobs one at a time, forever. Run a single worker: starting one fails running jobs."""
     await jobs.fail_interrupted()
     while True:
@@ -88,7 +94,7 @@ async def run_worker(repo: WorldRepo, jobs: JobStore, search: PropSearch, poll_s
             await asyncio.sleep(poll_seconds)
             continue
         log.info("running job %s (%s v%d)", job.id, job.project_id, job.world_version)
-        await run_job(job, repo, jobs, search)
+        await run_job(job, repo, jobs, search, llm)
 
 
 class InMemoryJobStore:

@@ -5,14 +5,13 @@ import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Mechanic, Point } from "./manifest";
 import { ride } from "./mechanics";
+import { GRAVITY, JUMP, type MoveInput, type MoveState, type Step } from "./sandbox";
 import { heightAt, type Ground } from "./terrain";
 
 const HEIGHT = 1.8; // same as the hero placeholder
 const RADIUS = 0.35;
 const WALK = 5; // metres per second
 const RUN = 9;
-const JUMP = 7;
-const GRAVITY = -20;
 const CAMERA_DISTANCE = 6;
 const MOUSE_SPEED = 0.003;
 const CARVE = 1.5; // radians per second when steering a board
@@ -30,11 +29,16 @@ export interface Pose {
  * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
  * in front of any hill or object that would hide the player.
  */
-export function Player({ spawn, ground, pose, board }: { spawn: Point; ground: Ground; pose: Pose; board?: Mechanic }) {
+export function Player(props: { spawn: Point; ground: Ground; pose: Pose; board?: Mechanic; step?: Step }) {
+  const { spawn, ground, pose, board, step } = props;
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
-  const view = useRef({ yaw: 0, pitch: 0.35, fall: 0, speed: 0 });
+  const view = useRef({ yaw: 0, pitch: 0.35, fall: 0, speed: 0, move: { speed: 0, yaw: 0, vy: null } as MoveState });
+  // Each generated mechanic starts from a fresh state, so one mechanic's own fields never reach another's step().
+  useEffect(() => {
+    view.current.move = { speed: 0, yaw: view.current.yaw, vy: null };
+  }, [step]);
   const [, getKeys] = useKeyboardControls();
   const camera = useThree((s) => s.camera);
   const { world, rapier } = useRapier();
@@ -85,6 +89,24 @@ export function Player({ spawn, ground, pose, board }: { spawn: Point; ground: G
       v.speed = ride(board, ground, p.x, p.z, v.yaw, v.speed, { push: keys.forward, brake: keys.back }, dt);
       x = -sin * v.speed * dt;
       z = -cos * v.speed * dt;
+    } else if (step) {
+      // A generated mechanic: its sandboxed step() sets speed, heading and climb; the camera follows the heading.
+      const p = body.current.translation();
+      const floor = heightAt(ground, p.x, p.z);
+      const world = {
+        dt,
+        slope: floor - heightAt(ground, p.x - sin, p.z - cos),
+        grounded: controller.computedGrounded(),
+        height: p.y - HEIGHT / 2 - floor,
+      };
+      try {
+        v.move = step({ ...v.move, yaw: v.yaw }, keys as unknown as MoveInput, world);
+      } catch {
+        v.move = { ...v.move, speed: 0, vy: null }; // a failing step stops the player instead of breaking the game
+      }
+      v.yaw = v.move.yaw;
+      x = -Math.sin(v.yaw) * v.move.speed * dt;
+      z = -Math.cos(v.yaw) * v.move.speed * dt;
     } else {
       // Walking: move relative to the camera.
       const f = Number(keys.forward) - Number(keys.back);
@@ -99,6 +121,7 @@ export function Player({ spawn, ground, pose, board }: { spawn: Point; ground: G
 
     const grounded = controller.computedGrounded();
     v.fall = grounded ? (keys.jump ? JUMP : -1) : v.fall + GRAVITY * dt;
+    if (step && v.move.vy != null) v.fall = v.move.vy;
     controller.computeColliderMovement(collider.current, { x, y: v.fall * dt, z });
     const move = controller.computedMovement();
     // A board that hits something (moves under half as far as asked) loses the speed it couldn't use.
