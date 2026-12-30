@@ -45,7 +45,7 @@ async def _worker() -> None:
     try:
         # a whole generated game is long: let the writer answer at length
         rules_llm = gemini_chat(settings, settings.rules_model, max_output_tokens=65536)
-        await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm, rules_llm, game=settings.generated_game)
+        await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm, rules_llm)
     finally:
         await rt.aclose()
 

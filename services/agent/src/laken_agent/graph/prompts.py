@@ -11,45 +11,11 @@ through structured WorldPatch operations that are validated and committed for yo
 PLANNING = """You are in the planning conversation for a new game; nothing has been built yet. Talk like a warm,
 enthusiastic creative partner: natural prose, no headings, no checklists, never mention fields or schemas."""
 
-MECHANICS = """The game runtime plays exploring, talking and quests, plus this fixed mechanic catalog:
-- board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
-- walk: moving on foot (speed scales walking and running, jump scales jump height). Use it only when the user
-  tunes on-foot movement, always with mechanic id "walking".
-Any other mechanic is written from scratch for this world when it is generated, but only as player movement
-(how the player moves from the keys and the slope of the ground, e.g. gliding or skating). Parts that need a ball or other
-moving objects, water, aiming, items, menus or other characters (e.g. shooting hoops, swimming, combat) can't be built
-yet."""
-
-GAME_MECHANICS = """The whole game is written as code for this world when it is generated, so any mechanic can be
-built, including ones with balls, aiming, items or other characters (e.g. dribbling and shooting hoops,
-fishing, combat). Use the catalog kind when one fits (board for riding a board or skis down slopes, walk for
-tuning on-foot movement with mechanic id "walking"); otherwise kind null and describe how it plays in missing."""
-
-
-def mechanics(generated: bool) -> str:
-    """What the director may promise: the fixed catalog, or anything when generated games are on."""
-    return GAME_MECHANICS if generated else MECHANICS
-
-
-MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
-plain JavaScript (no imports, async, timers or globals other than your functions) that defines a function
-step(state, input, world) returning the next state:
-- state: {speed, yaw, vy, ...your own fields}. Each frame the game moves the player `speed` metres per second
-  along `yaw` radians (0 faces -Z; adding turns left) and `vy` metres per second upward. Return vy: null for
-  normal gravity and ground contact. Your own fields are kept between frames; start them from undefined.
-- input: {forward, back, left, right, jump, run} booleans for W, S, A, D, Space and Shift.
-- world: {dt, slope, grounded, height}: seconds this frame, ground steepness along yaw (positive is
-  downhill), whether the player is on the ground, and metres above the ground.
-Speeds are capped at 40 m/s and holding W must move the player. The code is played on the world's terrain
-before it ships. Only movement is possible: set feasible to false if the mechanic mainly needs aiming,
-items, menus or other characters. Describe in controls how to play it, and in still_missing any part your
-code leaves out.
-
-You get either a mechanic to write from scratch, or its current code and new requests. For requests, change the
-current code as little as needed and keep everything it already does, including its gear and gear_colour
-unless a request changes them. Set gear to what the rider visibly uses
-(the game draws it) and gear_colour. Add checks that show each request works, e.g. a request for braking:
-keys ["back"], start_speed 10, expect "slower". Checks run from flat ground; "rises" means leaving the ground."""
+MECHANICS = """A mechanic is anything the player does or operates that needs gameplay code: a sport (shooting hoops),
+gear (snowboarding), a vehicle or ride (driving the truck, riding the ski lift), an activity (fishing, combat), or
+on-foot movement (always id "walking"). The game's code is written for each world when it is generated, so any
+mechanic can be built. Whenever the plan or a request has the player use something, add a SET_MECHANIC for using
+it, besides any entity for the thing itself (the ski lift's stations as landmarks, riding it as the mechanic)."""
 
 
 GAME_CODE = """You are a senior gameplay programmer. The game's world is already drawn from its data by fixed code, as
@@ -132,13 +98,11 @@ PATCH_GUIDELINES = """Guidelines:
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
-- For each gameplay mechanic the user wants, add SET_MECHANIC: kind is the catalog mechanic that plays it, or the
-  closest stand-in (null if none fits); tune speed and grip to the setting; describe in missing what the catalog
-  can't play yet. When the user asks to change how an existing mechanic plays or looks (including what the rider
-  visibly uses, like a board), SET_MECHANIC with their request added to its requests in their words, keeping the
-  earlier ones. Requests are built and tested on the next Generate: never say a request is done or fixed, say it
-  will be built on the next Generate. Also build what you can from entities and quests (for hunting: creatures to track and a quest
-  to find them).
+- For each mechanic the user wants, add SET_MECHANIC with a description of how it plays: what the player
+  does, the controls, and which entities it uses. When the user asks to change how an existing mechanic plays or
+  looks, SET_MECHANIC with their request added to its requests in their words, keeping the earlier ones. Requests
+  are built and tested on the next Generate: never say a request is done or fixed, say it will be built on the next
+  Generate.
 """
 
 
@@ -187,11 +151,11 @@ If they seem to want a change, describe what you would do and invite them to con
 {_context_block(ctx)}"""
 
 
-def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str], generated: bool = False) -> str:
+def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
 
 Produce a WorldPatch that implements the user's latest request against the current world.
-{PATCH_GUIDELINES}{mechanics(generated)}
+{PATCH_GUIDELINES}{MECHANICS}
 - Keep the change minimal: only what the user asked for plus what it strictly requires.
 - Keep the game plan current: if the change alters anything the plan below describes (premise, tone, player,
   main quest, characters...), set plan to those fields rewritten to match; otherwise leave plan null.
@@ -202,7 +166,7 @@ Produce a WorldPatch that implements the user's latest request against the curre
 {_context_block(ctx)}{_retry(errors)}"""
 
 
-def plan_prompt(brief: CreativeBrief, generated: bool = False) -> str:
+def plan_prompt(brief: CreativeBrief) -> str:
     required = "\n".join(f"- {label}" for label in REQUIRED.values())
     missing = "\n".join(f"- {m}" for m in brief.missing()) or "(nothing: every required item is known)"
     stage = (
@@ -221,6 +185,7 @@ Your job in this phase is to learn enough to build a first playable version. You
 Nice to have if they come up: lore, inspirations, mood, scope, a working title.
 When the premise implies an activity (a sport, fishing, racing), offer its core gameplay for the user to confirm
 instead of waiting for them to bring it up; a game about only exploring and talking is fine if they say so.
+mechanics holds only gameplay the user named or confirmed, never extras you'd like (tricks, combat, collecting).
 
 Each turn, do two things in one response:
 1. Update the brief from the user's latest message. Fill a field only with what the user said or clearly agreed to
@@ -239,10 +204,9 @@ Each turn, do two things in one response:
      complete and already summarized, just reply with one short excited sentence that you're building it now.
      If it is complete but not yet summarized, present the game plan as above and set summarized instead.
      If they want to build before the plan is complete, say what's still needed and offer to pick defaults.
-   - In the game plan, mark each mechanic as playable, played by a stand-in (say which and what's missing),
-     or not playable yet.
+   - In the game plan, list each mechanic with what the player does in it.
 
-{mechanics(generated)}
+{MECHANICS}
 
 {stage}
 
@@ -253,19 +217,20 @@ Each turn, do two things in one response:
 {missing}"""
 
 
-def build_prompt(ctx: dict, brief: CreativeBrief, errors: list[str], generated: bool = False) -> str:
+def build_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
 
 The user approved the game plan below. Produce a WorldPatch that builds its first playable slice on the empty world:
 - ADD_ZONE for the game's map, an "area" entity for the starting area and one for each other place the plan
   names. Add a second zone only for a separate map (a cave, an interior) the main quest needs.
 - A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
-  (item, creature or landmark), and the props or landmarks the plan names. Don't invent others.
+  (item, creature or landmark), and the props or landmarks the plan names. Nothing else: scenery the plan doesn't
+  name (trees, lanterns, campfires, fences) is invented, and the viewer draws only what's in the world.
 - ADD_QUEST for the main quest, given by one of the npcs, and SET_DIALOGUE for each npc.
-- SET_MECHANIC for each mechanic in the plan.
+- SET_MECHANIC for each mechanic in the plan, and no others.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing what was built.
-{PATCH_GUIDELINES}{mechanics(generated)}
+{PATCH_GUIDELINES}{MECHANICS}
 
 ## Approved plan
 {brief.render()}

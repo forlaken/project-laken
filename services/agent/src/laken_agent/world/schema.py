@@ -13,11 +13,10 @@ Vec3 = Annotated[
 EntityType = Literal["hero", "npc", "creature", "prop", "item", "landmark", "area"]
 Biome = Literal["forest", "meadow", "desert", "snow", "swamp", "coast", "mountain", "cave", "village"]
 RuleCategory = Literal["art_style", "lore", "gameplay"]
+
+
 # The runtime's mechanic catalog: mechanics the viewer implements in code (apps/viewer/src/mechanics.ts).
 # Worlds pick and tune these; a new kind needs runtime code first.
-MechanicKind = Literal["board", "walk"]
-
-
 class TerrainParams(BaseModel):
     seed: int = 0
     size: float = Field(default=256.0, gt=0)
@@ -88,17 +87,13 @@ class Rule(BaseModel):
 
 
 class Mechanic(BaseModel):
-    """A gameplay mechanic the user wants, played by a catalog mechanic or flagged as not playable yet."""
+    """Something the player does or operates that needs gameplay code: shooting hoops, riding a ski lift."""
 
     id: Id
-    name: str = Field(description="The mechanic in the user's words, e.g. 'snowboarding'")
-    kind: MechanicKind | None = Field(
-        description="The catalog mechanic that plays it, or the closest stand-in; null if none"
+    name: str = Field(description="The mechanic in the user's words, e.g. 'riding the ski lift'")
+    description: str = Field(
+        default="", description="How it plays: what the player does, the controls, and the entities it uses"
     )
-    speed: float = Field(default=1.0, gt=0, le=3, description="Top speed multiplier")
-    grip: float = Field(default=0.5, ge=0, le=1, description="0 slides freely (ice), 1 drags (sand)")
-    jump: float = Field(default=1.0, gt=0, le=3, description="Jump height multiplier")
-    missing: str | None = Field(default=None, description="What the catalog can't play yet, e.g. 'aiming and shooting'")
     requests: list[str] = Field(
         default=[],
         description="Changes the user asked for to how it plays or looks, in their words, oldest first; "

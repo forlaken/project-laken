@@ -140,20 +140,12 @@ async def test_worker_restart_fails_running_jobs():
 
 
 def test_mechanics_carry_into_the_manifest():
-    board = {"id": "snowboarding", "name": "snowboarding", "kind": "board", "speed": 1.5, "grip": 0.1}
+    lift = {"id": "ski_lift", "name": "riding the ski lift", "description": "E at the base station boards a chair"}
+    old = {"id": "snowboarding", "name": "snowboarding", "kind": "board", "speed": 1.5}  # saved before catalogs went
     zone = {"id": "slope", "name": "Slope", "biome": "snow"}
-    world = WorldState.model_validate({"zones": {"slope": zone}, "mechanics": {"snowboarding": board}})
-    assert compile_manifest("proj_x", 1, world, {}).mechanics[0].model_dump() == {
-        **board,
-        "requests": [],
-        "gear": "none",
-        "gear_colour": "#ef4444",
-        "built": [],
-        "checks": [],
-        "failed": {},
-        "jump": 1.0,
-        "missing": None,
-        "tested": None,
-        "code": None,
-        "controls": None,
-    }
+    world = WorldState.model_validate({"zones": {"slope": zone}, "mechanics": {"ski_lift": lift, "snowboarding": old}})
+    mechanics = [m.model_dump() for m in compile_manifest("proj_x", 1, world, {}).mechanics]
+    assert mechanics == [
+        {**lift, "requests": []},
+        {"id": "snowboarding", "name": "snowboarding", "description": "", "requests": []},
+    ]

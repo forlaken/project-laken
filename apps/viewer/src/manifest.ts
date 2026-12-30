@@ -63,23 +63,12 @@ export interface Instance {
   dialogue_graph_id: string | null;
 }
 
-/** A gameplay mechanic the world wants: `kind` is the catalog mechanic that plays it (see mechanics.ts), if any. */
+/** Something the player does or operates (shooting hoops, riding a ski lift); the generated game plays it. */
 export interface Mechanic {
   id: string;
   name: string;
-  kind: "board" | "walk" | null;
-  speed: number;
-  grip: number;
-  jump?: number; // jump height multiplier; missing in manifests compiled before it existed
-  missing: string | null;
-  tested?: { avg_speed: number; top_speed: number } | null; // set by the tuning stage
-  code?: string | null; // set by the building stage: a generated step(), see sandbox.ts
-  controls?: string | null; // set by the building stage: how to play the generated code
-  gear?: "none" | "board" | "skis" | "sled" | "wings"; // what the rider visibly uses
-  gear_colour?: string;
+  description?: string; // how it plays; missing in manifests made before generated games
   requests?: string[]; // changes the user asked for
-  built?: string[]; // the requests the code includes
-  failed?: Record<string, string>; // requests that couldn't be built, and why
 }
 
 export interface Quest {

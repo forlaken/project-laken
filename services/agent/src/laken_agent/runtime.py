@@ -78,7 +78,6 @@ async def build_pg_runtime(settings: Settings, llm=None, embeddings: Embeddings 
         repo=repo,
         memory=memory,
         max_draft_attempts=settings.max_draft_attempts,
-        generated_game=settings.generated_game,
     )
     return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), PgJobStore(engine, tables), stack)
 

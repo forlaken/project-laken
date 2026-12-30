@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field, ValidationError
 from .graph import prompts
 from .graph.structured import structured
 from .manifest import GameModule, Scenario, WorldManifest
-from .tuning import run_node
+from .node import run_node
 
 MAX_ATTEMPTS = 4
 CONTRACT = 2  # the apps/viewer/src/runtime.ts contract; code written for another isn't kept

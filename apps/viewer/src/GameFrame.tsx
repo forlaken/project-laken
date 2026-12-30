@@ -35,7 +35,7 @@ export function GameFrame({ manifest }: { manifest: Manifest }) {
   return (
     <>
       {page && <iframe ref={frame} className="game" srcDoc={page} sandbox="allow-scripts allow-pointer-lock" title="Game" />}
-      <div className="hud game-hud">
+      <div className="hud">
         {code ? game?.controls : "No game written yet: Generate writes one."} · click the game to play
         {game?.problem && <div className="note">The last Generate couldn't write the game: {game.problem}</div>}
         {Object.entries(game?.failed ?? {}).map(([request, why]) => (

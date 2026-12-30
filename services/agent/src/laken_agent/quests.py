@@ -5,7 +5,7 @@ checkQuests in apps/viewer/src/quests.ts) and records why any quest can't be pla
 """
 
 from .manifest import WorldManifest
-from .tuning import run_node
+from .node import run_node
 
 
 def check_quests(manifest: WorldManifest) -> WorldManifest:
