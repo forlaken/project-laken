@@ -139,6 +139,7 @@ class ManifestMechanic(Mechanic):
     gear: Gear = "none"  # what the rider visibly uses, drawn by apps/viewer/src/Player.tsx
     gear_colour: Colour = "#ef4444"
     built: list[str] = Field(default=[])  # the requests the code includes
+    checks: list[Check] = Field(default=[])  # every built request's checks; each edit must still pass them
     failed: dict[str, str] = Field(default={})  # requests that couldn't be built, and why; the previous code stays
 
 

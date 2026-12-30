@@ -5,7 +5,7 @@ from fakes import ScriptedLLM
 from langchain_core.exceptions import ModelRefusalError
 
 from laken_agent.building import MechanicCode, build_mechanics
-from laken_agent.manifest import compile_manifest
+from laken_agent.manifest import Check, compile_manifest
 from laken_agent.world.schema import WorldState
 
 pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="building trials code in Node")
@@ -89,6 +89,14 @@ async def test_a_request_edits_the_current_code_and_must_pass_its_checks():
     glide = next(m for m in out.mechanics if m.id == "glide")
     assert GLIDE in llm.calls[0][1][-1].content  # the model changes the current code
     assert glide.code == BRAKE and glide.built == ["gliding", "S brakes"] and glide.gear == "board"
+
+
+async def test_an_edit_must_still_pass_the_checks_of_earlier_requests():
+    turn = Check(name="A turns", keys=["left"], expect="turns")
+    llm = ScriptedLLM({MechanicCode: [MechanicCode(feasible=True, code=BRAKE)] * 3})
+    out = await build_mechanics(with_requests("S brakes"), saved(checks=[turn]), llm)
+    glide = next(m for m in out.mechanics if m.id == "glide")
+    assert glide.code == GLIDE and "A turns" in glide.failed["S brakes"]
 
 
 async def test_a_request_that_never_passes_keeps_the_previous_code():

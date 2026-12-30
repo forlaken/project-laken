@@ -53,8 +53,8 @@ async def _build(
 ) -> ManifestMechanic:
     """`mechanic` with its saved code, changed for its new requests; unchanged where the model can't pass the trial."""
     if saved and saved.code and saved.built:  # code from before requests were tracked is rebuilt once
-        keep = {"kind", "missing", "code", "controls", "gear", "gear_colour", "built", "failed"}
-        mechanic = mechanic.model_copy(update=saved.model_dump(include=keep))
+        keep = {"kind", "missing", "code", "controls", "gear", "gear_colour", "built", "checks", "failed"}
+        mechanic = mechanic.model_copy(update={k: getattr(saved, k) for k in keep})
     first = [] if mechanic.code or not mechanic.missing else [mechanic.missing]  # what to write from scratch
     new = [r for r in first + mechanic.requests if r not in mechanic.built and r not in mechanic.failed]
     if not new:
@@ -71,6 +71,7 @@ async def _build(
             "gear": attempt.gear,
             "gear_colour": attempt.gear_colour,
             "built": mechanic.built + new,
+            "checks": mechanic.checks + attempt.checks,
         }
     )
 
@@ -100,7 +101,11 @@ async def _write(
             return None, "the model declined to write it"
         if not attempt.feasible:
             return None, f"it needs more than movement: {attempt.still_missing or 'not possible'}"
-        trial = {"code": attempt.code, "manifest": world, "checks": [c.model_dump() for c in attempt.checks]}
+        trial = {
+            "code": attempt.code,
+            "manifest": world,
+            "checks": [c.model_dump() for c in mechanic.checks + attempt.checks],
+        }
         problems = await asyncio.to_thread(run_node, "trial.mjs", json.dumps(trial))
         if not problems:
             return attempt, ""

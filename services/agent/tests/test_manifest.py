@@ -149,6 +149,7 @@ def test_mechanics_carry_into_the_manifest():
         "gear": "none",
         "gear_colour": "#ef4444",
         "built": [],
+        "checks": [],
         "failed": {},
         "jump": 1.0,
         "missing": None,
