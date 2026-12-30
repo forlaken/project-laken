@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .graph import prompts
 from .graph.structured import structured
-from .manifest import Check, Gear, ManifestMechanic, WorldManifest
+from .manifest import Check, Colour, Gear, ManifestMechanic, WorldManifest
 from .tuning import run_node
 
 MAX_ATTEMPTS = 3
@@ -37,7 +37,7 @@ class MechanicCode(BaseModel):
     controls: str = Field(default="", description="How to play it, e.g. 'Space to jump, Shift in the air to glide'")
     still_missing: str | None = Field(default=None, description="What the code doesn't cover, e.g. 'shooting'")
     gear: Gear = Field(default="none", description="What the rider visibly uses")
-    gear_colour: str = Field(default="#ef4444", description="A hex colour like #a1b2c3")
+    gear_colour: Colour = Field(default="#ef4444", description="A hex colour like #a1b2c3")
     checks: list[Check] = Field(default=[], description="Tests that show each request works")
 
 
