@@ -29,8 +29,18 @@ export interface Pose {
  * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
  * in front of any hill or object that would hide the player.
  */
-export function Player(props: { spawn: Point; ground: Ground; pose: Pose; walk?: Mechanic; board?: Mechanic; step?: Step }) {
-  const { spawn, ground, pose, walk, board, step } = props;
+/** Boxes for what the rider visibly uses: width, height, length, then x and y offsets, in metres. */
+const GEAR: Record<string, [number, number, number, number, number][]> = {
+  board: [[0.3, 0.06, 1.5, 0, -HEIGHT / 2 + 0.05]],
+  skis: [[0.1, 0.04, 1.7, -0.15, -HEIGHT / 2 + 0.03], [0.1, 0.04, 1.7, 0.15, -HEIGHT / 2 + 0.03]],
+  sled: [[0.6, 0.15, 1.2, 0, -HEIGHT / 2 + 0.08]],
+  wings: [[2.4, 0.05, 0.6, 0, 0.3]],
+};
+
+/** The player. `board` rides the catalog board; `step` plays generated code; `gear` (the current mechanic) says what the rider carries. */
+export function Player(props: { spawn: Point; ground: Ground; pose: Pose; walk?: Mechanic; board?: Mechanic; step?: Step; gear?: Mechanic }) {
+  const { spawn, ground, pose, walk, board, step, gear } = props;
+  const carried = GEAR[gear?.gear && gear.gear !== "none" ? gear.gear : board ? "board" : ""] ?? [];
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
@@ -151,12 +161,12 @@ export function Player(props: { spawn: Point; ground: Ground; pose: Pose; walk?:
           <capsuleGeometry args={[RADIUS, HEIGHT - 2 * RADIUS]} />
           <meshStandardMaterial color="#3b82f6" />
         </mesh>
-        {board && (
-          <mesh position={[0, -HEIGHT / 2 + 0.05, 0]}>
-            <boxGeometry args={[0.3, 0.06, 1.5]} />
-            <meshStandardMaterial color="#ef4444" />
+        {carried.map(([w, h, l, x, y], i) => (
+          <mesh key={i} position={[x, y, gear?.gear === "wings" ? -RADIUS : 0]}>
+            <boxGeometry args={[w, h, l]} />
+            <meshStandardMaterial color={gear?.gear_colour ?? "#ef4444"} />
           </mesh>
-        )}
+        ))}
         <mesh position={[0, 0.5, RADIUS]}>
           <boxGeometry args={[0.2, 0.15, 0.2]} />
           <meshStandardMaterial color="#1e3a8a" />

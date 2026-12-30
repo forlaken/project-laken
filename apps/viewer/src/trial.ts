@@ -24,16 +24,32 @@ const SCENARIOS: [string, Partial<MoveInput>, number][] = [
   ["holding W and Space", { forward: true, jump: true }, 3],
   ["holding S", { back: true }, 3],
 ];
+/** A test the model writes for one request: hold `keys` from `start_speed` and expect the result. */
+export interface Check {
+  name: string;
+  keys: (keyof MoveInput)[];
+  seconds: number;
+  start_speed: number;
+  expect: "faster" | "slower" | "turns" | "rises";
+}
 const MIN_TRAVEL = 2; // metres the player must cover while holding W
 const MAX_HEIGHT = 200; // metres above the ground
 
-/** Plays one scenario like the viewer does; returns the distance travelled, or throws on a problem. */
-function play(step: Step, ground: Ground, start: [number, number], keys: Partial<MoveInput>, seconds: number): number {
+/** What a scenario did: metres travelled, the final state and the most it rose above the ground. */
+interface Run {
+  travelled: number;
+  state: MoveState;
+  peak: number;
+}
+
+/** Plays one scenario like the viewer does, or throws on a problem. */
+function play(step: Step, ground: Ground, start: [number, number], keys: Partial<MoveInput>, seconds: number, speed = 0): Run {
   let [x, z] = start,
     y = heightAt(ground, x, z),
     fall = 0,
-    travelled = 0;
-  let state: MoveState = { speed: 0, yaw: 0, vy: null };
+    travelled = 0,
+    peak = 0;
+  let state: MoveState = { speed, yaw: 0, vy: null };
   for (let t = 0; t < seconds; t += DT) {
     const floor = heightAt(ground, x, z);
     const ahead = heightAt(ground, x - Math.sin(state.yaw), z - Math.cos(state.yaw));
@@ -56,13 +72,27 @@ function play(step: Step, ground: Ground, start: [number, number], keys: Partial
     fall = y <= floor + 0.05 ? (keys.jump ? JUMP : -1) : fall + GRAVITY * DT;
     if (state.vy != null) fall = state.vy;
     y = Math.max(heightAt(ground, x, z), y + fall * DT);
+    peak = Math.max(peak, y - heightAt(ground, x, z));
     if (y - heightAt(ground, x, z) > MAX_HEIGHT) throw new Error(`flew more than ${MAX_HEIGHT} m above the ground`);
   }
-  return travelled;
+  return { travelled, state, peak };
+}
+
+/** Why `check` fails from the start of a run, or null when it passes. */
+function failure(step: Step, ground: Ground, start: [number, number], check: Check): string | null {
+  const keys = Object.fromEntries(check.keys.map((k) => [k, true]));
+  const { state, peak } = play(step, ground, start, keys, check.seconds, check.start_speed);
+  const ok = {
+    faster: state.speed > check.start_speed + 0.5,
+    slower: state.speed < check.start_speed * 0.8,
+    turns: Math.abs(state.yaw) > 0.3,
+    rises: peak > 0.5,
+  }[check.expect];
+  return ok ? null : `check "${check.name}" failed: expected ${check.expect}, ended at ${state.speed.toFixed(1)} m/s`;
 }
 
 /** Problems with generated mechanic code on this world; empty when it passes every scenario. */
-export async function trial(code: string, m: Manifest): Promise<string[]> {
+export async function trial(code: string, m: Manifest, checks: Check[] = []): Promise<string[]> {
   let step: Step;
   try {
     step = await loadMechanic(code);
@@ -74,12 +104,21 @@ export async function trial(code: string, m: Manifest): Promise<string[]> {
     for (const [x, , z] of g.flats)
       for (const [name, keys, seconds] of SCENARIOS) {
         try {
-          const travelled = play(step, g, [x, z], keys, seconds);
+          const { travelled } = play(step, g, [x, z], keys, seconds);
           if (keys.forward && travelled < MIN_TRAVEL) problems.add(`${name} moved only ${travelled.toFixed(1)} m`);
-          if (play(step, g, [x, z], keys, seconds) !== travelled) problems.add(`${name} isn't deterministic`);
+          if (play(step, g, [x, z], keys, seconds).travelled !== travelled) problems.add(`${name} isn't deterministic`);
         } catch (e) {
           problems.add(`${name}: ${e}`);
         }
       }
+  const ground = Object.values(groundsOf(m))[0];
+  for (const check of checks) {
+    try {
+      const why = ground && failure(step, ground, [ground.flats[0][0], ground.flats[0][2]], check);
+      if (why) problems.add(why);
+    } catch (e) {
+      problems.add(`check "${check.name}": ${e}`);
+    }
+  }
   return [...problems];
 }

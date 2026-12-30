@@ -75,6 +75,11 @@ export interface Mechanic {
   tested?: { avg_speed: number; top_speed: number } | null; // set by the tuning stage
   code?: string | null; // set by the building stage: a generated step(), see sandbox.ts
   controls?: string | null; // set by the building stage: how to play the generated code
+  gear?: "none" | "board" | "skis" | "sled" | "wings"; // what the rider visibly uses
+  gear_colour?: string;
+  requests?: string[]; // changes the user asked for
+  built?: string[]; // the requests the code includes
+  failed?: Record<string, string>; // requests that couldn't be built, and why
 }
 
 export interface Quest {

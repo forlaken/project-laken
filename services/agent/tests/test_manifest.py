@@ -145,6 +145,12 @@ def test_mechanics_carry_into_the_manifest():
     world = WorldState.model_validate({"zones": {"slope": zone}, "mechanics": {"snowboarding": board}})
     assert compile_manifest("proj_x", 1, world, {}).mechanics[0].model_dump() == {
         **board,
+        "requests": [],
+        "gear": "none",
+        "gear_colour": "#ef4444",
+        "built": [],
+        "checks": [],
+        "failed": {},
         "jump": 1.0,
         "missing": None,
         "tested": None,

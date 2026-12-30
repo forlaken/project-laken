@@ -99,6 +99,11 @@ class Mechanic(BaseModel):
     grip: float = Field(default=0.5, ge=0, le=1, description="0 slides freely (ice), 1 drags (sand)")
     jump: float = Field(default=1.0, gt=0, le=3, description="Jump height multiplier")
     missing: str | None = Field(default=None, description="What the catalog can't play yet, e.g. 'aiming and shooting'")
+    requests: list[str] = Field(
+        default=[],
+        description="Changes the user asked for to how it plays or looks, in their words, oldest first; "
+        "the next Generate builds and tests each one",
+    )
 
 
 class WorldState(BaseModel):

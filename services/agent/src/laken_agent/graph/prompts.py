@@ -15,7 +15,10 @@ MECHANICS = """The game runtime plays exploring, talking and quests, plus this f
 - board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
 - walk: moving on foot (speed scales walking and running, jump scales jump height). Use it only when the user
   tunes on-foot movement, always with mechanic id "walking".
-Any other mechanic (e.g. hunting, fishing, crafting, combat) is not playable yet."""
+Any other mechanic is written from scratch for this world when it is generated, but only as player movement
+(how the player moves from the keys and the slope of the ground, e.g. gliding or skating). Parts that need a ball or other
+moving objects, water, aiming, items, menus or other characters (e.g. shooting hoops, swimming, combat) can't be built
+yet."""
 
 MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
 plain JavaScript (no imports, async, timers or globals other than your functions) that defines a function
@@ -29,7 +32,13 @@ step(state, input, world) returning the next state:
 Speeds are capped at 40 m/s and holding W must move the player. The code is played on the world's terrain
 before it ships. Only movement is possible: set feasible to false if the mechanic mainly needs aiming,
 items, menus or other characters. Describe in controls how to play it, and in still_missing any part your
-code leaves out."""
+code leaves out.
+
+You get either a mechanic to write from scratch, or its current code and new requests. For requests, change the
+current code as little as needed and keep everything it already does, including its gear and gear_colour
+unless a request changes them. Set gear to what the rider visibly uses
+(the game draws it) and gear_colour. Add checks that show each request works, e.g. a request for braking:
+keys ["back"], start_speed 10, expect "slower". Checks run from flat ground; "rises" means leaving the ground."""
 
 
 PATCH_GUIDELINES = (
@@ -57,7 +66,10 @@ PATCH_GUIDELINES = (
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
 - For each gameplay mechanic the user wants, add SET_MECHANIC: kind is the catalog mechanic that plays it, or the
   closest stand-in (null if none fits); tune speed and grip to the setting; describe in missing what the catalog
-  can't play yet. Also build what you can from entities and quests (for hunting: creatures to track and a quest
+  can't play yet. When the user asks to change how an existing mechanic plays or looks (including what the rider
+  visibly uses, like a board), SET_MECHANIC with their request added to its requests in their words, keeping the
+  earlier ones. Requests are built and tested on the next Generate: never say a request is done or fixed, say it
+  will be built on the next Generate. Also build what you can from entities and quests (for hunting: creatures to track and a quest
   to find them).
 """
     + MECHANICS
@@ -140,7 +152,9 @@ def plan_prompt(brief: CreativeBrief) -> str:
 
 Your job in this phase is to learn enough to build a first playable version. You must know all of these:
 {required}
-Nice to have if they come up: mechanics, lore, inspirations, mood, scope, a working title.
+Nice to have if they come up: lore, inspirations, mood, scope, a working title.
+When the premise implies an activity (a sport, fishing, racing), offer its core gameplay for the user to confirm
+instead of waiting for them to bring it up; a game about only exploring and talking is fine if they say so.
 
 Each turn, do two things in one response:
 1. Update the brief from the user's latest message. Fill a field only with what the user said or clearly agreed to

@@ -57,6 +57,11 @@ function placesOf(m: Manifest): Place[] {
   });
 }
 
+/** The requests for a mechanic that couldn't be built, and why, for the HUD. */
+function failedHint(m: Mechanic): string {
+  return Object.entries(m.failed ?? {}).map(([request, why]) => ` · couldn't build "${request}": ${why}`).join("");
+}
+
 /** A HUD line for a mechanic: its controls, and what isn't playable yet. */
 function mechanicHint(m: Mechanic, playable: boolean, on: boolean): string {
   if (m.kind === "walk") return `${m.name} · on foot: WASD move, Shift run, Space jump`;
@@ -193,7 +198,7 @@ export function App() {
           <Suspense fallback={null}>
             <Physics timeStep="vary">
               <ZoneScene key={zone.id} zone={zone} ground={grounds[zone.id]} instances={instances} marks={marks} />
-              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} walk={walk} board={current?.kind === "board" ? current : undefined} step={current && steps[current.id]} />
+              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} walk={walk} board={current?.kind === "board" ? current : undefined} step={current && steps[current.id]} gear={current} />
             </Physics>
           </Suspense>
         </Canvas>
@@ -215,7 +220,7 @@ export function App() {
             </option>
           ))}
         </select>
-        {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, playable.includes(m), m === current)}</div>)}
+        {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, playable.includes(m), m === current)}{failedHint(m)}</div>)}
         <QuestTracker m={manifest} progress={progress} />
         {manifest.translation_problems?.map((p) => <div key={p} className="note">{p}</div>)}
         <div>Click or arrows to look around · WASD move · Shift run · Space jump · E talk · J quests · M map · Esc frees the mouse</div>

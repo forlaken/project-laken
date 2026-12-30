@@ -18,7 +18,9 @@ class BriefFields(BaseModel):
         default_factory=list,
         description="Important NPCs the player meets (never the player character), one short description each",
     )
-    mechanics: str | None = Field(None, description="Optional: gameplay mechanics beyond exploring and talking")
+    mechanics: str | None = Field(
+        None, description="The core gameplay: what the player does beyond exploring and talking, e.g. shooting hoops"
+    )
     lore: str | None = Field(None, description="Optional: history, myths, factions")
     inspirations: str | None = Field(None, description="Optional: games, films or books to draw from")
     mood: str | None = Field(None, description="Optional: music, weather, time of day, atmosphere")
@@ -35,6 +37,7 @@ REQUIRED = {
     "player_character": "who the player is",
     "main_quest": "the main goal or first quest",
     "key_characters": "at least one key character",
+    "mechanics": "the core gameplay",
 }
 
 
