@@ -48,6 +48,7 @@
   .plus { visibility:hidden; background:transparent; color:var(--muted); padding:0 6px; font-size:15px; }
   .node:hover .plus, .node.open .plus { visibility:visible; }
   .plus:hover { color:var(--text); }
+  #newgame { visibility:visible; }
   #topic { padding:10px 20px; border-bottom:1px solid var(--line); font-weight:600; }
   #topic .t { color:var(--muted); font-weight:400; font-size:12px; margin-left:8px; }
   .typing { color:var(--muted); font-style:italic; }
@@ -62,7 +63,6 @@
   <h1>Laken · Creative Director</h1>
   <span class="id" id="pid"></span>
   <span class="id" id="who" style="margin-left:auto"></span>
-  <button class="secondary" id="new" hidden>New game</button>
   <button class="secondary" id="logout" hidden>Sign out</button>
 </header>
 <section id="signin" hidden>
@@ -71,6 +71,8 @@
 </section>
 <main hidden>
   <aside id="nav">
+    <h2>Games <button class="plus" id="newgame" title="New game">+</button></h2>
+    <div id="games"></div>
     <h2>Chats</h2>
     <div id="tree"></div>
   </aside>
@@ -176,7 +178,24 @@ function row(box, type, name) {
   box.appendChild(d);
 }
 
+// Lists the user's games in the sidebar, named by their plan's title once it has one; click one to switch.
+// Games that share a name also show when they were created, so copies can be told apart.
+async function renderGames() {
+  const games = await api("/projects");
+  const label = p => p.title || p.name;
+  const count = {};
+  games.forEach(p => count[label(p)] = (count[label(p)] || 0) + 1);
+  const when = p => new Date(p.created_at).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+  $("games").replaceChildren(...games.map(p => {
+    const d = document.createElement("div");
+    d.className = "chat" + (p.id === state.pid ? " active" : "");
+    d.textContent = d.title = label(p) + (count[label(p)] > 1 ? " · " + when(p) : "");
+    d.onclick = () => { if (p.id !== state.pid) { state = {pid: p.id}; save(); start(); } };
+    return d;
+  }));
+}
 async function refresh() {
+  renderGames().catch(() => {});
   if (!state.pid) return;
   const [brief, world, saved] = await Promise.all([api(project("/brief")), api(project("/world")), api(project("/chats"))]);
   chats = saved;
@@ -292,8 +311,7 @@ async function submit(value, label) {
       ? await api(project("/chat/" + currentThread() + "/resume"), {value: value})
       : await api(project("/chat"), {message: value, thread_id: currentThread()});
     typing.remove();
-    if (state.pid !== pid || state.chat !== chat) return;
-    show(result);
+    if (state.pid === pid && state.chat === chat) show(result);
   } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
   $("send").disabled = false;
   $("input").focus();
@@ -317,7 +335,7 @@ async function boot() {
   state = JSON.parse(localStorage.getItem("laken:" + me.id) || "null")
     || (me.id === "local" && JSON.parse(localStorage.getItem("laken") || "null")) || {};
   $("signin").hidden = true;
-  document.querySelector("main").hidden = $("new").hidden = false;
+  document.querySelector("main").hidden = false;
   $("logout").hidden = !me.auth;
   $("who").textContent = me.auth ? (me.email || me.name || "") : "";
   // The viewer's map links here with ?project=<id>&chat=<thread id> to open a topic chat.
@@ -350,8 +368,8 @@ async function signIn() {
   };
 }
 
-async function newGame() {
-  state = {pid: (await api("/projects", {name: "Untitled game"})).project_id};
+async function newGame(name = "Untitled game") {
+  state = {pid: (await api("/projects", {name})).project_id};
   save(); start();
 }
 // Shows the open chat's messages from the server, and the question or confirmation it waits on.
@@ -382,7 +400,7 @@ function start() {
 
 $("form").onsubmit = (e) => { e.preventDefault(); const v = $("input").value.trim(); if (v && !$("send").disabled) { $("input").value = ""; submit(v); } };
 $("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
-$("new").onclick = () => { if (confirm("Start a new game? The current one stays saved on the server.")) newGame(); };
+$("newgame").onclick = () => { const name = prompt("Name your new game", "Untitled game"); if (name?.trim()) newGame(name.trim()); };
 $("generate").onclick = generate;
 $("logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
 boot().catch((e) => { document.body.append("Error: " + e.message); });

@@ -84,6 +84,16 @@ async def test_brief_persists(rt):
     assert brief.premise == "a found lighthouse" and brief.status == "review" and brief.key_characters == []
 
 
+async def test_projects_are_listed_by_their_plan_title(rt):
+    from laken_agent.world.brief import CreativeBrief
+
+    pid = await rt.repo.create_project("Untitled game")
+    untitled = next(p for p in await rt.repo.list_projects(None) if p.id == pid)
+    await rt.repo.save_brief(pid, CreativeBrief(title="Tahoe Shred"))
+    titled = next(p for p in await rt.repo.list_projects(None) if p.id == pid)
+    assert untitled.title is None and titled.title == "Tahoe Shred" and titled.name == "Untitled game"
+
+
 async def test_rollback_restores_plan(rt):
     from laken_agent.world.brief import CreativeBrief
 
