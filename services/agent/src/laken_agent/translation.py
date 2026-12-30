@@ -154,7 +154,7 @@ async def _ask(
     messages = [SystemMessage(prompts.VIEWER_SETTINGS), HumanMessage(json.dumps(request))]
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            answer: ZoneSettings = await structured(llm, ZoneSettings).ainvoke(messages)
+            answer: ZoneSettings = await structured(llm, ZoneSettings, loose=True).ainvoke(messages)
             return {u.id: u for u in answer.units if u.id in stale}
         except (OutputParserException, ValidationError):
             if attempt == MAX_ATTEMPTS:
