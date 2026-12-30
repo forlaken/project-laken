@@ -1,9 +1,11 @@
 import uuid
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 from pydantic import BaseModel
+
+from ..world.topics import topic_of
 
 
 class TurnResult(BaseModel):
@@ -12,6 +14,16 @@ class TurnResult(BaseModel):
     phase: str | None = None
     interrupt: dict | None = None
     outcome: dict | None = None
+
+
+class ChatMessage(BaseModel):
+    role: str  # "user" or "director"
+    text: str
+
+
+class ChatHistory(BaseModel):
+    messages: list[ChatMessage]
+    interrupt: dict | None = None
 
 
 class AgentRunner:
@@ -42,7 +54,20 @@ class AgentRunner:
 
     async def send(self, project_id: str, message: str, thread_id: str | None = None) -> TurnResult:
         thread_id = thread_id or uuid.uuid4().hex[:12]
-        return await self._run(project_id, thread_id, {"project_id": project_id, "messages": [("user", message)]})
+        topic = topic_of(thread_id)
+        payload = {"project_id": project_id, "messages": [("user", message)], "topic": topic and topic.model_dump()}
+        return await self._run(project_id, thread_id, payload)
 
     async def resume(self, project_id: str, thread_id: str, value: Any) -> TurnResult:
         return await self._run(project_id, thread_id, Command(resume=value))
+
+    async def history(self, project_id: str, thread_id: str) -> ChatHistory:
+        """A chat's messages so far and the question or confirmation it is waiting on, if any."""
+        state = await self.graph.aget_state(self._config(project_id, thread_id))
+        said = [m for m in (state.values or {}).get("messages", []) if isinstance(m, HumanMessage | AIMessage)]
+        return ChatHistory(
+            messages=[
+                ChatMessage(role="user" if isinstance(m, HumanMessage) else "director", text=m.text) for m in said
+            ],
+            interrupt=state.interrupts[0].value if state.interrupts else None,
+        )

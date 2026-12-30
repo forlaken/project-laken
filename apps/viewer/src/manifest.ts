@@ -36,9 +36,10 @@ export interface Instance {
 export interface Mechanic {
   id: string;
   name: string;
-  kind: "board" | null;
+  kind: "board" | "walk" | null;
   speed: number;
   grip: number;
+  jump?: number; // jump height multiplier; missing in manifests compiled before it existed
   missing: string | null;
   tested?: { avg_speed: number; top_speed: number } | null; // set by the tuning stage
   code?: string | null; // set by the building stage: a generated step(), see sandbox.ts

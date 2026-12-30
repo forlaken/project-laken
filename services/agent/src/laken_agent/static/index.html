@@ -36,6 +36,11 @@
   .field.done .k::before { content:"✓ "; color:var(--ok); }
   .ent { font-size:13px; padding:3px 0; }
   .ent .t { color:var(--muted); font-size:11px; text-transform:uppercase; margin-right:6px; }
+  .chat { cursor:pointer; border-radius:6px; padding:3px 6px; }
+  .chat:hover { background:var(--line); }
+  .chat.active { background:#2a3550; }
+  #topic { padding:10px 20px; border-bottom:1px solid var(--line); font-weight:600; }
+  #topic .t { color:var(--muted); font-weight:400; font-size:12px; margin-left:8px; }
   .typing { color:var(--muted); font-style:italic; }
   #signin { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
   #signin p { color:var(--muted); margin:0; }
@@ -57,6 +62,7 @@
 </section>
 <main hidden>
   <section id="chat">
+    <div id="topic">World</div>
     <div id="log"></div>
     <form id="form">
       <textarea id="input" placeholder="Describe your game… (Enter to send, Shift+Enter for a new line)"></textarea>
@@ -66,7 +72,7 @@
   <aside>
     <h2>Plan <span class="phase" id="phase">interviewing</span></h2>
     <div id="brief"></div>
-    <h2>World <span class="phase" id="version">v0</span></h2>
+    <h2>World &amp; chats <span class="phase" id="version">v0</span></h2>
     <div id="world"><div class="field"><span class="v empty">Nothing built yet</span></div></div>
     <h2>Game <span class="phase" id="job">not generated</span></h2>
     <div class="actions">
@@ -90,6 +96,7 @@ let me = null, state = {};
 let pending = null;
 let actionBar = null;
 let canGenerate = false, jobTimer = null;
+let titles = {}; // chat id -> [name, type], filled by refresh()
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -106,12 +113,21 @@ function add(role, text, extra) {
   if (extra) el.appendChild(extra);
   $("log").appendChild(el);
   $("log").scrollTop = $("log").scrollHeight;
-  if (role !== "system" && !extra) { state.log = (state.log || []).concat([[role, text]]); save(); }
   return el;
 }
-function row(box, type, name) {
+// The chat open now: a topic chat ("entity-<id>" / "mechanic-<id>") or the main chat.
+function currentThread() { return state.chat || state.thread; }
+// A sidebar row; rows with a `chat` id open that chat (null opens the main World chat).
+function row(box, type, name, chat, depth) {
   const d = document.createElement("div");
   d.className = "ent";
+  if (chat !== undefined) {
+    d.classList.add("chat");
+    d.classList.toggle("active", chat === (state.chat || null));
+    d.style.marginLeft = (depth || 0) * 14 + "px";
+    d.onclick = () => openChat(chat);
+    titles[chat] = [name, type];
+  }
   const t = document.createElement("span"); t.className = "t"; t.textContent = type;
   const n = document.createElement("span"); n.textContent = name;
   d.append(t, n);
@@ -136,14 +152,34 @@ async function refresh() {
   $("version").textContent = "v" + world.version;
   const w = world.world, box = $("world");
   box.innerHTML = "";
+  titles = {};
   const zones = Object.values(w.zones || {}), ents = Object.values(w.entities || {});
   canGenerate = zones.length > 0;
   refreshJob();
   if (!zones.length && !ents.length) { box.innerHTML = '<div class="field"><span class="v empty">Nothing built yet</span></div>'; return; }
+  // Chats: the main World chat, each area with what's placed near it nested below (any of them can
+  // have its own chat), then each mechanic and the on-foot controls.
+  row(box, "chat", "World", null);
+  const near = {}, seen = new Set();
+  ents.forEach(e => (near[e.placement.near] = near[e.placement.near] || []).push(e));
+  const tree = (e, depth) => {
+    if (seen.has(e.id)) return;
+    seen.add(e.id);
+    row(box, e.type, e.name, "entity-" + e.id, depth);
+    (near[e.id] || []).forEach(c => tree(c, depth + 1));
+  };
+  ents.filter(e => e.type === "area").forEach(a => tree(a, 0));
+  ents.filter(e => !w.entities[e.placement.near]).forEach(e => tree(e, 0));
+  ents.forEach(e => tree(e, 0));
+  Object.values(w.mechanics || {}).forEach(m => row(box, m.kind === "walk" ? "controls" : "mechanic", m.name, "mechanic-" + m.id));
+  if (!(w.mechanics || {}).walking) row(box, "controls", "On-foot controls", "mechanic-walking");
   zones.forEach(z => row(box, "zone", z.name + " (" + z.biome + ")"));
-  ents.forEach(e => row(box, e.type, e.name));
   Object.values(w.quests || {}).forEach(q => row(box, "quest", q.title));
   Object.values(w.rules || {}).forEach(r => row(box, r.category.replace("_", " "), r.text));
+  const [name, type] = titles[state.chat || null] || [state.chat, ""];
+  $("topic").textContent = name;
+  const t = document.createElement("span"); t.className = "t"; t.textContent = state.chat ? type + " chat" : "main chat";
+  $("topic").appendChild(t);
 }
 
 // Shows the latest "Generate game" job and polls while it is queued or running.
@@ -171,14 +207,13 @@ async function generate() {
 }
 
 function show(result) {
-  state.thread = result.thread_id; save();
+  if (!state.chat) { state.thread = result.thread_id; save(); }
   for (const r of result.replies) add("director", r);
   if (result.outcome && result.outcome.ops) {
     const ops = document.createElement("div"); ops.className = "ops"; ops.textContent = result.outcome.ops;
     add("system", "Saved version " + result.outcome.version, ops);
   }
   pending = result.interrupt;
-  state.pending = pending; save();
   renderPending();
 }
 
@@ -203,13 +238,13 @@ async function submit(value, label) {
   $("send").disabled = true;
   add("user", label === undefined ? value : label);
   const typing = add("system", "Director is thinking…"); typing.classList.add("typing");
-  const pid = state.pid;
+  const pid = state.pid, chat = state.chat;
   try {
     const result = pending
-      ? await api(project("/chat/" + state.thread + "/resume"), {value: value})
-      : await api(project("/chat"), {message: value, thread_id: state.thread});
+      ? await api(project("/chat/" + currentThread() + "/resume"), {value: value})
+      : await api(project("/chat"), {message: value, thread_id: currentThread()});
     typing.remove();
-    if (state.pid !== pid) return;
+    if (state.pid !== pid || state.chat !== chat) return;
     show(result);
   } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
   $("send").disabled = false;
@@ -237,9 +272,17 @@ async function boot() {
   document.querySelector("main").hidden = $("new").hidden = false;
   $("logout").hidden = !me.auth;
   $("who").textContent = me.auth ? (me.email || me.name || "") : "";
+  // The viewer's map links here with ?project=<id>&chat=<thread id> to open a topic chat.
+  const link = new URLSearchParams(location.search);
+  if (link.has("project")) {
+    if (link.get("project") !== state.pid) state = {pid: link.get("project")};
+    state.chat = link.get("chat");
+    save();
+    history.replaceState(null, "", location.pathname);
+  }
   if (state.pid) return start();
   const mine = await api("/projects");
-  if (mine.length) { state = {pid: mine[0].id, log: []}; save(); start(); } else newGame();
+  if (mine.length) { state = {pid: mine[0].id}; save(); start(); } else newGame();
 }
 
 async function signIn() {
@@ -256,18 +299,31 @@ async function signIn() {
 }
 
 async function newGame() {
-  state = {pid: (await api("/projects", {name: "Untitled game"})).project_id, log: []};
+  state = {pid: (await api("/projects", {name: "Untitled game"})).project_id};
   save(); start();
+}
+// Shows the open chat's messages from the server, and the question or confirmation it waits on.
+async function loadChat() {
+  const id = currentThread();
+  const past = id ? await api(project("/chat/" + id)) : {messages: [], interrupt: null};
+  if (currentThread() !== id) return;
+  $("log").innerHTML = "";
+  actionBar = null;
+  if (!past.messages.length)
+    add("director", state.chat ? "This chat is just for this part of your world. What would you like to change or tune?" : GREETING);
+  past.messages.forEach(m => add(m.role, m.text));
+  pending = past.interrupt;
+  renderPending();
+}
+function openChat(chat) {
+  state.chat = chat; save();
+  loadChat().catch((e) => add("system", "Error: " + e.message));
+  refresh();
 }
 function start() {
   $("pid").textContent = state.pid;
-  $("log").innerHTML = "";
   pending = null;
-  const log = state.log || [];
-  state.log = [];
-  if (!log.length) add("director", GREETING); else log.forEach(([r, t]) => add(r, t));
-  pending = state.pending || null;
-  if (pending && pending.type === "confirm") renderPending();
+  loadChat().catch((e) => add("system", "Error: " + e.message));
   refresh().catch((e) => e.message.startsWith("404") ? newGame() : add("system", "Error: " + e.message));
 }
 

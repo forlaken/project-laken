@@ -29,8 +29,8 @@ export interface Pose {
  * slopes and steps), with a third-person camera that orbits it while the mouse is locked and moves
  * in front of any hill or object that would hide the player.
  */
-export function Player(props: { spawn: Point; ground: Ground; pose: Pose; board?: Mechanic; step?: Step }) {
-  const { spawn, ground, pose, board, step } = props;
+export function Player(props: { spawn: Point; ground: Ground; pose: Pose; walk?: Mechanic; board?: Mechanic; step?: Step }) {
+  const { spawn, ground, pose, walk, board, step } = props;
   const body = useRef<RapierRigidBody>(null);
   const collider = useRef<RapierCollider>(null);
   const model = useRef<THREE.Group>(null);
@@ -113,14 +113,14 @@ export function Player(props: { spawn: Point; ground: Ground; pose: Pose; board?
       const r = Number(keys.right) - Number(keys.left);
       x = -sin * f + cos * r;
       z = -cos * f - sin * r;
-      const speed = ((keys.run ? RUN : WALK) * dt) / (Math.hypot(x, z) || 1);
+      const speed = ((keys.run ? RUN : WALK) * (walk?.speed ?? 1) * dt) / (Math.hypot(x, z) || 1);
       x *= speed;
       z *= speed;
       v.speed = 0;
     }
 
     const grounded = controller.computedGrounded();
-    v.fall = grounded ? (keys.jump ? JUMP : -1) : v.fall + GRAVITY * dt;
+    v.fall = grounded ? (keys.jump ? JUMP * Math.sqrt(walk?.jump ?? 1) : -1) : v.fall + GRAVITY * dt; // height grows with speed squared
     if (step && v.move.vy != null) v.fall = v.move.vy;
     controller.computeColliderMovement(collider.current, { x, y: v.fall * dt, z });
     const move = controller.computedMovement();

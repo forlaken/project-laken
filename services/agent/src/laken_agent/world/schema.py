@@ -15,7 +15,7 @@ Biome = Literal["forest", "meadow", "desert", "snow", "swamp", "coast", "mountai
 RuleCategory = Literal["art_style", "lore", "gameplay"]
 # The runtime's mechanic catalog: mechanics the viewer implements in code (apps/viewer/src/mechanics.ts).
 # Worlds pick and tune these; a new kind needs runtime code first.
-MechanicKind = Literal["board"]
+MechanicKind = Literal["board", "walk"]
 
 
 class TerrainParams(BaseModel):
@@ -97,6 +97,7 @@ class Mechanic(BaseModel):
     )
     speed: float = Field(default=1.0, gt=0, le=3, description="Top speed multiplier")
     grip: float = Field(default=0.5, ge=0, le=1, description="0 slides freely (ice), 1 drags (sand)")
+    jump: float = Field(default=1.0, gt=0, le=3, description="Jump height multiplier")
     missing: str | None = Field(default=None, description="What the catalog can't play yet, e.g. 'aiming and shooting'")
 
 

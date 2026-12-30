@@ -49,6 +49,7 @@ function placesOf(m: Manifest): Place[] {
 
 /** A HUD line for a mechanic: its controls, and what isn't playable yet. */
 function mechanicHint(m: Mechanic, playable: boolean, on: boolean): string {
+  if (m.kind === "walk") return `${m.name} · on foot: WASD move, Shift run, Space jump`;
   const controls = m.kind === "board" ? "A/D carve, W push, S brake" : `AI-built: ${m.controls || "WASD and Space"}`;
   const use = playable ? (on ? `on: ${controls}, B to switch` : "B to switch to it") : "";
   const tested = m.tested && `tuned: ${m.tested.avg_speed} m/s average, ${m.tested.top_speed} m/s top`;
@@ -100,6 +101,8 @@ export function App() {
   const places = placesOf(manifest);
   const playable = manifest.mechanics?.filter((m) => m.kind === "board" || steps[m.id]) ?? [];
   const current = playable[(mode % (playable.length + 1)) - 1]; // undefined while walking
+  const walk = manifest.mechanics?.find((m) => m.kind === "walk"); // tunes on-foot movement
+  const chatHref = (id: string) => `/?${new URLSearchParams({ project: manifest.project_id, chat: `entity-${id}` })}`;
   const goTo = (id: string) => {
     const place = places.find((p) => p.id === id);
     if (place) setSpot({ zoneId: place.zoneId, position: place.position, visit: spot.visit + 1 });
@@ -112,12 +115,12 @@ export function App() {
           <Suspense fallback={null}>
             <Physics timeStep="vary">
               <ZoneScene key={zone.id} zone={zone} ground={grounds[zone.id]} instances={instances} />
-              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} board={current?.kind === "board" ? current : undefined} step={current && steps[current.id]} />
+              <Player key={spot.visit} spawn={spot.position} ground={grounds[zone.id]} pose={pose} walk={walk} board={current?.kind === "board" ? current : undefined} step={current && steps[current.id]} />
             </Physics>
           </Suspense>
         </Canvas>
       </div>
-      <WorldMap zone={zone} ground={grounds[zone.id]} instances={instances} pose={pose} onGo={goTo} />
+      <WorldMap zone={zone} ground={grounds[zone.id]} instances={instances} pose={pose} onGo={goTo} chatHref={chatHref} />
       <div className="hud">
         <b>World v{manifest.world_version}</b> Â· {zone.name}
         {/* Blur after choosing, so arrow keys turn the camera instead of picking another place. */}

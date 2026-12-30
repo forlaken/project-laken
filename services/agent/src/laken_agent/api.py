@@ -14,7 +14,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
-from .graph.runner import TurnResult
+from .graph.runner import ChatHistory, TurnResult
 from .jobs import Job
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
@@ -161,6 +161,10 @@ def create_app(
     @app.post("/projects/{project_id}/chat")
     async def chat(project_id: Project, body: ChatRequest, request: Request) -> TurnResult:
         return await rt(request).runner.send(project_id, body.message, body.thread_id)
+
+    @app.get("/projects/{project_id}/chat/{thread_id}")
+    async def chat_history(project_id: Project, thread_id: str, request: Request) -> ChatHistory:
+        return await rt(request).runner.history(project_id, thread_id)
 
     @app.post("/projects/{project_id}/chat/{thread_id}/resume")
     async def resume(project_id: Project, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:

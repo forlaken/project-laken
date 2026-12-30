@@ -19,6 +19,7 @@ from ..world.apply import PatchError, apply_patch
 from ..world.brief import BriefFields, CreativeBrief, PlanTurn
 from ..world.repo import WorldRepo
 from ..world.schema import WorldPatch
+from ..world.topics import Topic, describe, scope_errors
 from . import prompts
 
 HISTORY_WINDOW = 20
@@ -49,6 +50,7 @@ class AgentState(TypedDict, total=False):
     errors: list[str]
     attempts: int
     outcome: dict | None
+    topic: dict | None  # set in topic chats, see world/topics.py
 
 
 @dataclass
@@ -115,6 +117,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         brief = await deps.repo.get_brief(pid) or CreativeBrief(status="built" if has_world else "interviewing")
         planning = brief.status != "built" and not has_world
         rules = [] if planning else await deps.memory.relevant_rules(pid, query)
+        topic = state.get("topic")
         return {
             "brief": brief.model_dump(mode="json"),
             "mode": "plan" if planning else "edit",
@@ -123,6 +126,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 "world": prompts.dump_world(world),
                 "rules": [r.model_dump() for r in rules],
                 "props": [] if planning else await search_props(query),
+                "topic": describe(Topic.model_validate(topic), world) if topic and not planning else None,
             },
             "draft": None,
             "errors": [],
@@ -203,11 +207,14 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         if state.get("draft") is None:
             return {}
         _, world = await deps.repo.get_state(state["project_id"])
+        patch = WorldPatch.model_validate(state["draft"])
         try:
-            built = apply_patch(world, WorldPatch.model_validate(state["draft"]))
+            built = apply_patch(world, patch)
         except PatchError as e:
             return {"errors": e.errors}
         errors = []
+        if (topic := state.get("topic")) and state.get("mode") == "edit":
+            errors += scope_errors(Topic.model_validate(topic), world, built, patch)
         if state.get("mode") == "build":
             if not any(e.type == "hero" for e in built.entities.values()):
                 errors.append("the first build needs a hero entity for the player character")

@@ -13,6 +13,8 @@ enthusiastic creative partner: natural prose, no headings, no checklists, never 
 
 MECHANICS = """The game runtime plays exploring, talking and quests, plus this fixed mechanic catalog:
 - board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
+- walk: moving on foot (speed scales walking and running, jump scales jump height). Use it only when the user
+  tunes on-foot movement, always with mechanic id "walking".
 Any other mechanic (e.g. hunting, fishing, crafting, combat) is not playable yet."""
 
 MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
@@ -62,8 +64,15 @@ PATCH_GUIDELINES = (
 def _context_block(ctx: dict) -> str:
     rules = "\n".join(f"- [{r['category']}] ({r['id']}) {r['text']}" for r in ctx["rules"]) or "(none yet)"
     props = "\n".join(f"- {p['id']}: {p['name']} — {p['description']}" for p in ctx["props"]) or "(none)"
+    topic = ctx.get("topic")
+    focus = (
+        f"## This chat's topic\n{topic}\nThis chat is only about this topic: change only it and what's placed near "
+        "it. If the user asks to change anything else, don't; say it belongs in the main World chat.\n\n"
+        if topic
+        else ""
+    )
     return (
-        f"## Current world (version {ctx['version']})\n{ctx['world']}\n\n"
+        f"{focus}## Current world (version {ctx['version']})\n{ctx['world']}\n\n"
         f"## Locked creative rules (follow them; change one only when the user explicitly does)\n{rules}\n\n"
         f"## Reusable props from the library relevant to this request\n{props}"
     )
