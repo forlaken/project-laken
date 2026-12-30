@@ -26,13 +26,14 @@ function shade(ground: Ground): string {
 
 /**
  * Top-down map of one zone, toggled with M: shaded terrain, every area (click one to go there),
- * a dot per character or object, and an arrow for the player pointing where the camera looks.
+ * a dot per character or object (ringed when a quest points to it), and an arrow for the player pointing where the camera looks.
  * Each area links to its own chat with the Creative Director.
  */
-export function WorldMap({ zone, ground, instances, pose, onGo, chatHref }: {
+export function WorldMap({ zone, ground, instances, marks, pose, onGo, chatHref }: {
   zone: Zone;
   ground: Ground;
   instances: Instance[];
+  marks: Record<string, string>; // quest markers by entity id, see ZoneScene
   pose: Pose;
   onGo: (id: string) => void;
   chatHref: (id: string) => string; // the chat page URL for an area's topic chat
@@ -70,6 +71,11 @@ export function WorldMap({ zone, ground, instances, pose, onGo, chatHref }: {
             <title>{i.name}</title>
           </circle>
         ))}
+        {instances
+          .filter((i) => marks[i.id])
+          .map((i) => (
+            <circle key={i.id} className="map-goal" cx={i.position[0]} cy={i.position[2]} r={2.2 * u} strokeWidth={0.5 * u} />
+          ))}
         {areas.map((a) => (
           <g key={a.id} className="map-area" onClick={() => (onGo(a.id), setOpen(false))}>
             <circle cx={a.position[0]} cy={a.position[2]} r={1.5 * u} strokeWidth={0.4 * u} />

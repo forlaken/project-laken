@@ -82,6 +82,7 @@ class WorldManifest(BaseModel):
     dialogues: list[DialogueGraph]
     rules: list[Rule]
     mechanics: list[ManifestMechanic] = []
+    quest_problems: list[str] = []  # set by the quest check: why a quest can't be played to the end
 
 
 class ManifestError(Exception):
