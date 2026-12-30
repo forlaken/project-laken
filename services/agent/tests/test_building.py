@@ -88,7 +88,7 @@ async def test_a_request_edits_the_current_code_and_must_pass_its_checks():
     out = await build_mechanics(with_requests("S brakes"), saved(), llm)
     glide = next(m for m in out.mechanics if m.id == "glide")
     assert GLIDE in llm.calls[0][1][-1].content  # the model changes the current code
-    assert glide.code == BRAKE and glide.built == ["S brakes"] and glide.gear == "board"
+    assert glide.code == BRAKE and glide.built == ["gliding", "S brakes"] and glide.gear == "board"
 
 
 async def test_a_request_that_never_passes_keeps_the_previous_code():
