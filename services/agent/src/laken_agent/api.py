@@ -203,6 +203,13 @@ def create_app(
     async def search_props(q: str, request: Request, _: CurrentUser, k: int = 8) -> list[dict]:
         return [p.model_dump() for p in await rt(request).memory.search_props(q, k)]
 
+    @app.middleware("http")
+    async def play_cors(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/play/"):  # generated games load the viewer's scripts from a sandboxed frame
+            response.headers["Access-Control-Allow-Origin"] = "*"
+        return response
+
     viewer = Path(__file__).parent / "static" / "play"
     if viewer.is_dir():  # the 3D viewer, built from apps/viewer with `npm run build`
         app.mount("/play", StaticFiles(directory=viewer, html=True), name="play")

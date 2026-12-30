@@ -20,7 +20,7 @@ class TuningError(Exception):
     pass
 
 
-def run_node(script: str, payload: str) -> Any:
+def run_node(script: str, payload: str, timeout: float = TIMEOUT_SECONDS) -> Any:
     """Run one of the viewer's headless entry points (e.g. `tune.mjs`) with `payload` on stdin; its JSON output."""
     try:
         done = subprocess.run(
@@ -29,7 +29,7 @@ def run_node(script: str, payload: str) -> Any:
             input=payload,
             capture_output=True,
             text=True,
-            timeout=TIMEOUT_SECONDS,
+            timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise TuningError(f"{script} couldn't run: {e}") from e

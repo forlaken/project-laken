@@ -44,7 +44,7 @@ async def _worker() -> None:
     rt = await build_pg_runtime(settings, llm, embeddings)
     try:
         rules_llm = gemini_chat(settings, settings.rules_model)
-        await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm, rules_llm)
+        await run_worker(rt.repo, rt.jobs, rt.memory.search_props, llm, rules_llm, game=settings.generated_game)
     finally:
         await rt.aclose()
 

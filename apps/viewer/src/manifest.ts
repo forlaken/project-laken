@@ -116,6 +116,15 @@ export interface Manifest {
   dialogues?: Dialogue[];
   quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
   translation_problems?: string[]; // units the translation stage left on the fixed layout, and why
+  game?: Game | null; // a generated game, played by GameFrame instead of this viewer once it has code
+}
+
+/** A generated game: one module run by runtime.ts (see services/agent/src/laken_agent/game.py). */
+export interface Game {
+  code: string | null;
+  controls: string;
+  failed?: Record<string, string>;
+  problem?: string | null; // why the last attempt failed
 }
 
 /** Load the manifest named in the page URL: /play/?project=<id>&job=<id>. */

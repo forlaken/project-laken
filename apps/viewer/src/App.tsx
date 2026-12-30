@@ -5,6 +5,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { loadManifest, type Instance, type Manifest, type Mechanic, type Point } from "./manifest";
 import { Player, type Pose } from "./Player";
 import { DialogueBox, QuestLog, QuestTracker, type Talk } from "./QuestPanels";
+import { GameFrame } from "./GameFrame";
 import { dialogueOf, goals, meet, offers, type Progress } from "./quests";
 import { loadMechanic, type Step } from "./sandbox";
 import { groundsOf } from "./terrain";
@@ -173,6 +174,7 @@ export function App() {
 
   if (error) return <div className="msg">{error}</div>;
   if (!manifest) return <div className="msg">Loading…</div>;
+  if (manifest.game?.code && !new URLSearchParams(location.search).has("classic")) return <GameFrame manifest={manifest} />;
   const zone = manifest.zones.find((z) => z.id === spot?.zoneId);
   if (!spot || !zone) return <div className="msg">This world has no zones.</div>;
   // The player stands in for the hero, so the hero isn't drawn twice.
@@ -223,6 +225,7 @@ export function App() {
         {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, playable.includes(m), m === current)}{failedHint(m)}</div>)}
         <QuestTracker m={manifest} progress={progress} />
         {manifest.translation_problems?.map((p) => <div key={p} className="note">{p}</div>)}
+        {manifest.game?.problem && <div className="note">The generated game isn't ready: {manifest.game.problem}</div>}
         <div>Click or arrows to look around · WASD move · Shift run · Space jump · E talk · J quests · M map · Esc frees the mouse</div>
       </div>
     </KeyboardControls>

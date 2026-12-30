@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     chat_model: str = "gemini-3.5-flash-lite"
     rules_model: str = "gemini-4-neon"  # translates world data into viewer settings during Generate
+    generated_game: bool = False  # Generate also has the rules model write the whole game (see game.py)
     chat_temperature: float | None = None
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768

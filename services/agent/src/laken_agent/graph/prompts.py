@@ -41,6 +41,49 @@ unless a request changes them. Set gear to what the rider visibly uses
 keys ["back"], start_speed 10, expect "slower". Checks run from flat ground; "rises" means leaving the ground."""
 
 
+GAME_CODE = """You are a senior game developer writing a complete, polished third-person 3D game for the browser
+from a game plan and its world data (the manifest). Write one JavaScript ES module with no imports:
+
+export default async function start({ THREE, RAPIER, canvas, hud, manifest }) { ...; return { state() { ... } }; }
+
+- THREE is three.js r188 (import * as THREE). RAPIER is @dimforge/rapier3d-compat, already initialised. Nothing
+  else is available: no network, no files, no addons such as OrbitControls or GLTFLoader, so build every mesh
+  from three.js geometry and materials.
+- canvas fills the window: create the WebGLRenderer on it, size it from canvas.clientWidth/clientHeight and
+  follow window resizes. hud is an empty full-window element above the canvas for your own UI (score, prompts,
+  dialogue, quest log, controls help); it doesn't block clicks unless you give elements pointer-events.
+- manifest is the world data below. Read the world from it at runtime instead of copying values into the code:
+  zones (terrain seed/size/height, features, look colours, spawn), instances (characters, buildings, props and
+  areas with positions), quests, dialogues and mechanics. Later versions of the world reuse your code with new
+  data.
+- You own the whole game: terrain, sky and lighting, the player and its controls (keyboard and mouse; request
+  pointer lock on click), camera, physics, every mechanic in the plan (e.g. a ball you can dribble and shoot
+  into a hoop, a board you can carve), characters to talk to with their dialogue, quests and their progress,
+  and a HUD that tells the player what to do. Make it fun and readable; stylise to the plan's art style.
+- Keep it fast: at most a few thousand meshes, reuse geometries and materials, use renderer.setAnimationLoop.
+- state() returns a small JSON summary for automated tests: the player's position, the current mechanic or
+  mode, and anything a scenario checks (score, ball position, open dialogue, quest progress).
+
+Also write scenarios: play tests that show each part works, e.g. {"name": "shoot", "steps": [{"keys":
+["KeyW"], "seconds": 2}, {"keys": ["Space"], "seconds": 1}], "expect": "the ball flies toward the hoop and the
+score rises"}. keys are browser key codes (KeyW, Space, ShiftLeft, KeyE, ArrowLeft); click clicks the middle of
+the screen. A headless browser runs each from a fresh start, then a reviewer checks its screenshot and state().
+
+You get either a plan to write from scratch, or the current code and new requests. For requests, change the
+current code as needed and keep everything it already does. Return the complete module every time."""
+
+GAME_REVIEW = """You review a generated browser game before it ships, like a strict senior code reviewer and play
+tester. You get the plan, what was asked, the code, and for each play-test scenario what it should show, the
+game's state() afterwards and a screenshot.
+
+Approve only if all of these hold:
+- The screenshots show a sensible, readable 3D game: a visible world and player, not blank, black or broken.
+- Each scenario's screenshot and state match what it should show.
+- The code does what was asked and what the plan needs, without obvious bugs, dead controls or placeholders
+  where a mechanic should be.
+Otherwise set approved to false and list concrete changes to make, most important first."""
+
+
 PATCH_GUIDELINES = (
     """Guidelines:
 - Ids are lowercase snake_case, unique, and descriptive (e.g. "npc_blacksmith", "emerald_cove").
