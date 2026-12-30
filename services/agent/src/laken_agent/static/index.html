@@ -306,8 +306,7 @@ async function submit(value, label) {
       ? await api(project("/chat/" + currentThread() + "/resume"), {value: value})
       : await api(project("/chat"), {message: value, thread_id: currentThread()});
     typing.remove();
-    if (state.pid !== pid || state.chat !== chat) return;
-    show(result);
+    if (state.pid === pid && state.chat === chat) show(result);
   } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
   $("send").disabled = false;
   $("input").focus();
