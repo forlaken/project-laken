@@ -62,7 +62,10 @@ function snapshot(): GameStatus {
 }
 
 Object.assign(window, { laken: { run, status: snapshot } });
+// Only the viewer that framed this page, and only inside the sandbox (an opaque "null" origin): opened any
+// other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
-  if (e.data?.type === "laken:run") run(e.data.manifest, e.data.code);
+  if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
+    run(e.data.manifest, e.data.code);
 });
 parent.postMessage({ type: "laken:ready" }, "*");
