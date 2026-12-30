@@ -11,7 +11,7 @@
   header { display:flex; align-items:center; gap:12px; padding:10px 18px; border-bottom:1px solid var(--line); }
   header h1 { font-size:16px; margin:0; font-weight:600; }
   header .id { color:var(--muted); font-size:12px; }
-  main { flex:1; display:grid; grid-template-columns:1fr 360px; min-height:0; }
+  main { flex:1; display:grid; grid-template-columns:260px 1fr 340px; min-height:0; }
   #chat { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
   #log { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
   .msg { max-width:75%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
@@ -36,9 +36,18 @@
   .field.done .k::before { content:"✓ "; color:var(--ok); }
   .ent { font-size:13px; padding:3px 0; }
   .ent .t { color:var(--muted); font-size:11px; text-transform:uppercase; margin-right:6px; }
-  .chat { cursor:pointer; border-radius:6px; padding:3px 6px; }
-  .chat:hover { background:var(--line); }
-  .chat.active { background:#2a3550; }
+  #nav { border-right:1px solid var(--line); padding:16px 10px; }
+  .node, .chat { display:flex; align-items:center; gap:4px; cursor:pointer; border-radius:6px; padding:3px 6px; font-size:13px; }
+  .node .n, .chat { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .node .n { flex:1; font-weight:600; }
+  .node .t { color:var(--muted); font-size:10px; text-transform:uppercase; }
+  .chat { display:block; color:var(--muted); }
+  .node:hover, .chat:hover { background:var(--line); }
+  .node.open .n { color:var(--accent); }
+  .chat.active { background:#2a3550; color:var(--text); }
+  .plus { visibility:hidden; background:transparent; color:var(--muted); padding:0 6px; font-size:15px; }
+  .node:hover .plus, .node.open .plus { visibility:visible; }
+  .plus:hover { color:var(--text); }
   #topic { padding:10px 20px; border-bottom:1px solid var(--line); font-weight:600; }
   #topic .t { color:var(--muted); font-weight:400; font-size:12px; margin-left:8px; }
   .typing { color:var(--muted); font-style:italic; }
@@ -61,6 +70,10 @@
   <button id="gbutton">Sign in with Google</button>
 </section>
 <main hidden>
+  <aside id="nav">
+    <h2>Chats</h2>
+    <div id="tree"></div>
+  </aside>
   <section id="chat">
     <div id="topic">World</div>
     <div id="log"></div>
@@ -72,7 +85,7 @@
   <aside>
     <h2>Plan <span class="phase" id="phase">interviewing</span></h2>
     <div id="brief"></div>
-    <h2>World &amp; chats <span class="phase" id="version">v0</span></h2>
+    <h2>World <span class="phase" id="version">v0</span></h2>
     <div id="world"><div class="field"><span class="v empty">Nothing built yet</span></div></div>
     <h2>Game <span class="phase" id="job">not generated</span></h2>
     <div class="actions">
@@ -96,7 +109,8 @@ let me = null, state = {};
 let pending = null;
 let actionBar = null;
 let canGenerate = false, jobTimer = null;
-let titles = {}; // chat id -> [name, type], filled by refresh()
+let chats = []; // this project's saved chats, oldest first
+let names = {}; // topic -> its name in the chat tree
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -115,28 +129,55 @@ function add(role, text, extra) {
   $("log").scrollTop = $("log").scrollHeight;
   return el;
 }
-// The chat open now: a topic chat ("entity-<id>" / "mechanic-<id>") or the main chat.
+// The chat open now: a topic chat or a main World chat (see world/topics.py for thread ids).
 function currentThread() { return state.chat || state.thread; }
-// A sidebar row; rows with a `chat` id open that chat (null opens the main World chat).
-function row(box, type, name, chat, depth) {
+// The topic a chat thread is about: "entity-<id>", "mechanic-<id>", or "world" for main chats.
+function topicOf(id) { return id && /^(entity|mechanic)-/.test(id) ? id.split("~")[0] : "world"; }
+function newId() { return crypto.randomUUID().replace(/-/g, "").slice(0, 12); }
+// Opens a topic's latest chat, or its first chat when it has none yet.
+function openTopic(topic) {
+  const last = chats.filter(c => topicOf(c.thread_id) === topic).pop();
+  openChat(last ? last.thread_id : topic === "world" ? null : topic);
+}
+// Starts another chat on the same topic.
+function newChat(topic) { openChat(topic === "world" ? newId() : topic + "~" + newId().slice(0, 6)); }
+function span(cls, text) { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; }
+// A topic in the chat tree: click opens its latest chat, "+" starts a new one; its chats are listed below it.
+function node(box, topic, type, name, depth) {
+  names[topic] = name;
+  const open = topicOf(currentThread()) === topic;
+  const d = document.createElement("div");
+  d.className = "node" + (open ? " open" : "");
+  d.style.paddingLeft = 6 + depth * 14 + "px";
+  d.onclick = () => openTopic(topic);
+  const plus = document.createElement("button");
+  plus.className = "plus"; plus.textContent = "+"; plus.title = "New chat about " + name;
+  plus.onclick = (e) => { e.stopPropagation(); newChat(topic); };
+  d.append(span("t", type), span("n", name), plus);
+  box.appendChild(d);
+  const mine = chats.filter(c => topicOf(c.thread_id) === topic);
+  if (open && currentThread() && !mine.some(c => c.thread_id === currentThread()))
+    mine.push({thread_id: currentThread(), title: "New chat"});
+  for (const c of mine) {
+    const i = document.createElement("div");
+    i.className = "chat" + (c.thread_id === currentThread() ? " active" : "");
+    i.style.paddingLeft = 22 + depth * 14 + "px";
+    i.textContent = i.title = c.title;
+    i.onclick = () => openChat(c.thread_id);
+    box.appendChild(i);
+  }
+}
+function row(box, type, name) {
   const d = document.createElement("div");
   d.className = "ent";
-  if (chat !== undefined) {
-    d.classList.add("chat");
-    d.classList.toggle("active", chat === (state.chat || null));
-    d.style.marginLeft = (depth || 0) * 14 + "px";
-    d.onclick = () => openChat(chat);
-    titles[chat] = [name, type];
-  }
-  const t = document.createElement("span"); t.className = "t"; t.textContent = type;
-  const n = document.createElement("span"); n.textContent = name;
-  d.append(t, n);
+  d.append(span("t", type), span("", name));
   box.appendChild(d);
 }
 
 async function refresh() {
   if (!state.pid) return;
-  const [brief, world] = await Promise.all([api(project("/brief")), api(project("/world"))]);
+  const [brief, world, saved] = await Promise.all([api(project("/brief")), api(project("/world")), api(project("/chats"))]);
+  chats = saved;
   $("phase").textContent = brief.status;
   $("brief").innerHTML = "";
   for (const [k, label, req] of FIELDS) {
@@ -150,36 +191,39 @@ async function refresh() {
     $("brief").appendChild(d);
   }
   $("version").textContent = "v" + world.version;
-  const w = world.world, box = $("world");
+  const w = world.world, zones = Object.values(w.zones || {}), ents = Object.values(w.entities || {});
+  // Chat tree: World, each area with what's placed near it nested below, then each mechanic and the controls.
+  const tree = $("tree");
+  tree.innerHTML = "";
+  names = {};
+  node(tree, "world", "", "World", 0);
+  const near = {}, seen = new Set();
+  ents.forEach(e => (near[e.placement.near] = near[e.placement.near] || []).push(e));
+  const branch = (e, depth) => {
+    if (seen.has(e.id)) return;
+    seen.add(e.id);
+    node(tree, "entity-" + e.id, e.type, e.name, depth);
+    (near[e.id] || []).forEach(c => branch(c, depth + 1));
+  };
+  ents.filter(e => e.type === "area").forEach(a => branch(a, 1));
+  ents.filter(e => !w.entities[e.placement.near]).forEach(e => branch(e, 1));
+  ents.forEach(e => branch(e, 1));
+  if (zones.length) {
+    Object.values(w.mechanics || {}).forEach(m => node(tree, "mechanic-" + m.id, m.kind === "walk" ? "controls" : "mechanic", m.name, 1));
+    if (!(w.mechanics || {}).walking) node(tree, "mechanic-walking", "controls", "On-foot controls", 1);
+  }
+  const chat = chats.find(c => c.thread_id === currentThread());
+  $("topic").textContent = names[topicOf(currentThread())] || topicOf(currentThread());
+  $("topic").appendChild(span("t", chat ? chat.title : "new chat"));
+
+  const box = $("world");
   box.innerHTML = "";
-  titles = {};
-  const zones = Object.values(w.zones || {}), ents = Object.values(w.entities || {});
   canGenerate = zones.length > 0;
   refreshJob();
   if (!zones.length && !ents.length) { box.innerHTML = '<div class="field"><span class="v empty">Nothing built yet</span></div>'; return; }
-  // Chats: the main World chat, each area with what's placed near it nested below (any of them can
-  // have its own chat), then each mechanic and the on-foot controls.
-  row(box, "chat", "World", null);
-  const near = {}, seen = new Set();
-  ents.forEach(e => (near[e.placement.near] = near[e.placement.near] || []).push(e));
-  const tree = (e, depth) => {
-    if (seen.has(e.id)) return;
-    seen.add(e.id);
-    row(box, e.type, e.name, "entity-" + e.id, depth);
-    (near[e.id] || []).forEach(c => tree(c, depth + 1));
-  };
-  ents.filter(e => e.type === "area").forEach(a => tree(a, 0));
-  ents.filter(e => !w.entities[e.placement.near]).forEach(e => tree(e, 0));
-  ents.forEach(e => tree(e, 0));
-  Object.values(w.mechanics || {}).forEach(m => row(box, m.kind === "walk" ? "controls" : "mechanic", m.name, "mechanic-" + m.id));
-  if (!(w.mechanics || {}).walking) row(box, "controls", "On-foot controls", "mechanic-walking");
   zones.forEach(z => row(box, "zone", z.name + " (" + z.biome + ")"));
   Object.values(w.quests || {}).forEach(q => row(box, "quest", q.title));
   Object.values(w.rules || {}).forEach(r => row(box, r.category.replace("_", " "), r.text));
-  const [name, type] = titles[state.chat || null] || [state.chat, ""];
-  $("topic").textContent = name;
-  const t = document.createElement("span"); t.className = "t"; t.textContent = state.chat ? type + " chat" : "main chat";
-  $("topic").appendChild(t);
 }
 
 // Shows the latest "Generate game" job and polls while it is queued or running.
@@ -311,7 +355,7 @@ async function loadChat() {
   const past = id ? await api(project("/chat/" + id)) : {messages: [], interrupt: null};
   if (currentThread() !== id) return;
   if (!past.messages.length)
-    add("director", state.chat ? "This chat is just for this part of your world. What would you like to change or tune?" : GREETING);
+    add("director", topicOf(id) !== "world" ? "This chat is just for this part of your world. What would you like to change or tune?" : GREETING);
   past.messages.forEach(m => add(m.role, m.text));
   pending = past.interrupt;
   renderPending();

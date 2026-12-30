@@ -74,3 +74,5 @@ def test_chat_history_is_served_per_thread():
         said = client.get(f"/projects/{pid}/chat/{thread}").json()
         assert [m["role"] for m in said["messages"]] == ["user", "director"] and said["interrupt"] is None
         assert client.get(f"/projects/{pid}/chat/entity-area_cove").json() == {"messages": [], "interrupt": None}
+        assert [c["thread_id"] for c in client.get(f"/projects/{pid}/chats").json()] == [thread]
+        assert [c["title"] for c in client.get(f"/projects/{pid}/chats").json()] == ["make a cove"]

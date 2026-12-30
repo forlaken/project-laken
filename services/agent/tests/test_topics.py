@@ -4,6 +4,7 @@ from laken_agent.graph.build import EditDraft, RouteDecision
 from laken_agent.runtime import build_memory_runtime
 from laken_agent.world.apply import apply_patch
 from laken_agent.world.brief import CreativeBrief
+from laken_agent.world.repo import InMemoryWorldRepo
 from laken_agent.world.schema import WorldPatch, WorldState
 from laken_agent.world.topics import Topic, members, scope_errors, topic_of
 
@@ -45,6 +46,7 @@ def test_thread_ids_name_topics():
     assert topic_of("entity-area_squaw") == Topic(kind="entity", id="area_squaw")
     assert topic_of("mechanic-snowboarding") == Topic(kind="mechanic", id="snowboarding")
     assert topic_of("3f9a0c12bd45") is None
+    assert topic_of("entity-area_squaw~a1b2c3") == Topic(kind="entity", id="area_squaw")
 
 
 def test_an_area_owns_what_is_placed_near_it():
@@ -87,3 +89,11 @@ async def test_topic_chat_redrafts_out_of_scope_patches_and_keeps_its_history():
     assert "This chat's topic" in drafts[0][0].content and "outside this chat's topic" in drafts[1][0].content
     history = await rt.runner.history(pid, "entity-area_squaw")
     assert [m.role for m in history.messages] == ["user", "director"] and history.interrupt is None
+
+
+async def test_a_chat_keeps_its_first_title():
+    repo = InMemoryWorldRepo()
+    pid = await repo.create_project("t")
+    await repo.save_chat(pid, "entity-area_squaw~a1", "tune the lodge")
+    await repo.save_chat(pid, "entity-area_squaw~a1", "and the sign")
+    assert [(c.thread_id, c.title) for c in await repo.list_chats(pid)] == [("entity-area_squaw~a1", "tune the lodge")]

@@ -1,8 +1,9 @@
 """Topic chats: once a world is built, each area, mechanic or other entity can have its own chat.
 
 A topic chat only sees and edits its own part of the world, so each part can be tuned separately.
-Its thread id names the topic: "entity-<entity id>" or "mechanic-<mechanic id>". Any other thread id
-(main chats use hex ids) is the project's main chat, which can change anything.
+Its thread id names the topic: "entity-<entity id>" or "mechanic-<mechanic id>", plus "~<suffix>" for
+each further chat on the same topic. Any other thread id (main chats use hex ids) is a main World chat,
+which can change anything.
 """
 
 from typing import Literal
@@ -36,7 +37,7 @@ class Topic(BaseModel):
 
 def topic_of(thread_id: str) -> Topic | None:
     """The topic a thread id names, or None for a main chat."""
-    kind, sep, target = thread_id.partition("-")
+    kind, sep, target = thread_id.split("~")[0].partition("-")
     return Topic(kind=kind, id=target) if sep and target and kind in ("entity", "mechanic") else None
 
 
