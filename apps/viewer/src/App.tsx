@@ -29,7 +29,8 @@ const REACH = 6; // metres within which a quest target counts as found
 const AREA_REACH = 25; // the same for a target that is an area
 
 /** Quest progress is the player's, saved in this browser per project, so it survives new world versions. */
-const progressKey = (m: Manifest) => `laken:quests:${m.project_id}`;
+// Per world version: a new version may change a quest's target or giver, so its progress starts over.
+const progressKey = (m: Manifest) => `laken:quests:${m.project_id}:v${m.world_version}`;
 
 /** A spot the player can be sent to: `visit` changes on every trip so the player respawns. */
 interface Spot {
