@@ -24,7 +24,7 @@ class TerrainParams(BaseModel):
 class Placement(BaseModel):
     position: Vec3 | None = None
     near: Id | None = Field(default=None, description="Place close to this entity id")
-    rotation_y: float = 0.0
+    rotation_y: float = 0.0  # degrees
 
 
 class Zone(BaseModel):

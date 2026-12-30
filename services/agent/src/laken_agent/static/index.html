@@ -71,6 +71,7 @@
     <h2>Game <span class="phase" id="job">not generated</span></h2>
     <div class="actions">
       <button id="generate" disabled>Generate game</button>
+      <a id="play" target="_blank" hidden>Play</a>
       <a id="manifest" target="_blank" hidden>View manifest</a>
     </div>
     <div class="ops" id="joberror"></div>
@@ -154,8 +155,11 @@ async function refreshJob() {
   const active = !!job && (job.status === "queued" || job.status === "running");
   $("job").textContent = job ? job.status + " · v" + job.world_version : "not generated";
   $("generate").disabled = active || !canGenerate;
-  $("manifest").hidden = !job || job.status !== "done";
-  if (job && job.status === "done") $("manifest").href = project("/jobs/" + job.id + "/manifest");
+  $("manifest").hidden = $("play").hidden = !job || job.status !== "done";
+  if (job && job.status === "done") {
+    $("manifest").href = project("/jobs/" + job.id + "/manifest");
+    $("play").href = "/play/?" + new URLSearchParams({project: state.pid, job: job.id});
+  }
   $("joberror").textContent = (job && job.error) || "";
   if (active) jobTimer = setTimeout(refreshJob, 1000);
 }

@@ -1,0 +1,47 @@
+/**
+ * How the world looks until real models exist.
+ *
+ * Placeholder sizes follow the asset contract every generated model will be normalized to:
+ * metres, Y-up, facing +Z, pivot at the base centre. A model can then replace its placeholder 1:1.
+ */
+import type { Instance } from "./manifest";
+
+export const GROUND: Record<string, string> = {
+  forest: "#4f7d3a",
+  meadow: "#7fae4e",
+  desert: "#d8b26e",
+  snow: "#e8eef2",
+  swamp: "#5a6b3c",
+  coast: "#d9c58f",
+  mountain: "#7d7a72",
+  cave: "#4a4540",
+  village: "#8aa05a",
+};
+
+/** Sky colour and sun strength for a sky preset; presets are free text, so match on keywords. */
+export function skyFor(preset: string): { color: string; light: number } {
+  if (/night/.test(preset)) return { color: "#1b2440", light: 0.4 };
+  if (/dusk|sunset|dawn/.test(preset)) return { color: "#f0a37a", light: 0.9 };
+  if (/overcast|fog|storm|rain/.test(preset)) return { color: "#a9b4bf", light: 0.8 };
+  return { color: "#8ec9ff", light: 1.4 };
+}
+
+export interface Shape {
+  kind: "capsule" | "box";
+  height: number;
+  width: number;
+  color: string;
+}
+
+const SHAPES: Record<Instance["type"], Omit<Shape, "kind">> = {
+  hero: { height: 1.8, width: 0.7, color: "#3b82f6" },
+  npc: { height: 1.8, width: 0.7, color: "#f59e0b" },
+  creature: { height: 1.2, width: 0.9, color: "#ef4444" },
+  landmark: { height: 4, width: 3, color: "#a8a29e" },
+  item: { height: 0.5, width: 0.5, color: "#eab308" },
+  prop: { height: 1, width: 1, color: "#a16207" },
+};
+
+export function shapeFor(instance: Instance): Shape {
+  return { kind: instance.placeholder, ...SHAPES[instance.type] };
+}

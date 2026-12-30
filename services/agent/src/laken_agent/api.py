@@ -8,6 +8,7 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -189,5 +190,9 @@ def create_app(
     @app.get("/props/search")
     async def search_props(q: str, request: Request, _: CurrentUser, k: int = 8) -> list[dict]:
         return [p.model_dump() for p in await rt(request).memory.search_props(q, k)]
+
+    viewer = Path(__file__).parent / "static" / "play"
+    if viewer.is_dir():  # the 3D viewer, built from apps/viewer with `npm run build`
+        app.mount("/play", StaticFiles(directory=viewer, html=True), name="play")
 
     return app
