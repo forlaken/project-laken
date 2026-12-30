@@ -14,11 +14,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 from laken_agent.graph.structured import structured
 
+from ..changes import classify
 from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
 from ..world.brief import BriefFields, CreativeBrief, PlanTurn
 from ..world.repo import WorldRepo
-from ..world.schema import WorldPatch, WorldState
+from ..world.schema import AddRequest, Request, WorldPatch, WorldState
 from ..world.topics import Topic, describe, scope_errors
 from . import prompts
 
@@ -60,6 +61,8 @@ class AgentDeps:
     memory: SemanticMemory
     on_commit: Callable[[str, int, WorldPatch], Awaitable[None]] | None = None
     max_draft_attempts: int = 3
+    fast_llm: Any = None  # sorts change requests by kind (changes.py); the director's model without one
+    current_game: Callable[[str], Awaitable[Any]] | None = None  # the project's latest generated game
 
 
 def _last_human_text(messages: list[AnyMessage]) -> str:
@@ -88,6 +91,27 @@ def _transient(exc: Exception) -> bool:
 
 
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
+
+
+KIND_LABELS = {
+    "tune": "a tune: only its settings change, no code is written (about a minute)",
+    "edit": "an edit: only the {modules} part is rewritten (a few minutes)",
+    "add": "an add: a new {modules} part is written for it (a few minutes)",
+    "rebuild": "a rebuild: the whole game is written again (5-15 minutes); Generate asks you to confirm first",
+}
+
+
+def _next_generate(requests: list[Request]) -> str:
+    """What the next Generate will do for each request just saved."""
+    if not requests:
+        return ""
+    lines = []
+    for r in requests:
+        label = KIND_LABELS.get(r.kind or "", "built with the game's first version").format(
+            modules=", ".join(r.modules)
+        )
+        lines.append(f'- "{r.text}": {label}.' + (f" {r.note}" if r.note and r.kind else ""))
+    return "\n\nOn the next Generate:\n" + "\n".join(lines)
 
 
 def _plan_summary(brief: CreativeBrief) -> str:
@@ -254,13 +278,29 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     def after_confirm(state: AgentState) -> str:
         return "respond" if state.get("outcome") else "commit"
 
+    async def sort_requests(pid: str, patch: WorldPatch, built: WorldState) -> list[Request]:
+        """Each new request with its kind, saved on its op; a failure leaves it for Generate to sort."""
+        ops = [op for op in patch.ops if isinstance(op, AddRequest)]
+        if not ops:
+            return []
+        try:
+            game = await deps.current_game(pid) if deps.current_game else None
+            for op in ops:
+                request = Request(module=op.module, text=op.text)
+                op.classified = await classify(request, game, list(built.mechanics.values()), deps.fast_llm or deps.llm)
+        except Exception:
+            log.warning("sorting requests failed; Generate sorts them", exc_info=True)
+        return [op.classified or Request(module=op.module, text=op.text) for op in ops]
+
     async def commit(state: AgentState) -> dict:
         pid = state["project_id"]
         patch = WorldPatch.model_validate(state["draft"])
         _, world = await deps.repo.get_state(pid)
         try:  # the world may have changed in another chat while a deletion waited for approval
-            if errors := _out_of_scope(state, world, apply_patch(world, patch), patch):
+            after = apply_patch(world, patch)
+            if errors := _out_of_scope(state, world, after, patch):
                 return {"outcome": {"status": "failed", "errors": errors}}
+            requests = await sort_requests(pid, patch, after)
             version = await deps.repo.commit_patch(pid, patch)
         except PatchError as e:
             return {"outcome": {"status": "failed", "errors": e.errors}}
@@ -286,7 +326,9 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         if deps.on_commit:
             await deps.on_commit(pid, version, patch)
         ops = prompts.describe_ops(patch.model_dump(mode="json")["ops"])
-        return {"outcome": {"status": "committed", "version": version, "summary": patch.summary, "ops": ops}, **built}
+        sorted_requests = [r.model_dump(mode="json") for r in requests]
+        outcome = {"status": "committed", "version": version, "summary": patch.summary, "ops": ops}
+        return {"outcome": outcome | {"requests": sorted_requests}, **built}
 
     async def respond(state: AgentState) -> dict:
         outcome = state.get("outcome") or {"status": "failed", "errors": state.get("errors", [])}
@@ -298,6 +340,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 )
             case "committed":
                 text = f"Done. {outcome['summary']} (saved as version {outcome['version']})"
+                text += _next_generate([Request.model_validate(r) for r in outcome.get("requests", [])])
             case "cancelled":
                 text = "Okay, I left the world unchanged."
             case _ if state.get("mode") == "build":

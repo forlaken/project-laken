@@ -1,51 +1,61 @@
-"""Game-building stage of a generation job: Gemini writes the whole game, and it ships only after review.
+"""Game-building stage of a generation job: Gemini writes the game as modules, and changes ship only after review.
 
-The viewer's fixed code draws exactly the world data as wireframes: terrain and a placeholder per entity
-(apps/viewer/src/runtime.ts). The writer (Gemini 4 Neon) gets the plan, the manifest and any requests, and
-writes one JavaScript module whose `start(ctx)` adds the behaviour: player, camera, controls, realistic physics,
-every mechanic, dialogue, quests and a plain HUD, inventing nothing beyond what was asked. It also writes
-play-test scenarios. Every draft must pass, in order:
+The viewer's fixed code draws exactly the world data as wireframes (apps/viewer/src/runtime.ts). The writer
+(Gemini 4 Neon) writes the behaviour as modules: "core" (player, on-foot movement, camera), one per mechanic,
+and "dialogue" (talking and quests). Each module declares params, its adjustable numbers, which the code reads
+live. Every change must pass, in order:
 
-1. the play test: `node apps/viewer/playtest.mjs` runs the scenarios in headless Chrome and reports errors,
-   a failed start or a frozen page;
-2. the review: a second model (Gemini 3.1 Pro) reads the code, the requests and each scenario's screenshot and
-   game state, and approves it or says what to fix, like a code reviewer.
+1. the play test: `node apps/viewer/playtest.mjs` runs scenarios in headless Chrome and reports errors, a failed
+   start or a frozen page;
+2. the review: a second model (Gemini 3.1 Pro) reads the modules that changed, the requests and each scenario's
+   screenshot and game state, and approves them or says what to fix, like a code reviewer.
 
-Problems go back to the writer, up to MAX_ATTEMPTS times. Like mechanics (building.py), the approved game is kept
-and carried into later manifests; a later Generate only asks the writer again for requests it hasn't built,
-giving it the current code. A request that never passes is recorded in `failed` and the previous game stays.
+The approved game is carried into later manifests. A later Generate does the least work each new request needs,
+by its kind (changes.py): a tune sets params and is only play-tested; an edit rewrites the modules it names; an
+add writes a new module; a rebuild writes everything again. A mechanic removed from the world drops its module.
+A request that never passes is recorded in `failed` and the previous modules stay.
 """
 
 import asyncio
 import json
 import logging
+import time
+from dataclasses import dataclass
 from typing import Any
 
 from langchain_core.exceptions import ModelRefusalError, OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
 
+from .changes import CORE, DIALOGUE, classify, index, module_of
 from .graph import prompts
 from .graph.structured import structured
-from .manifest import GameModule, Scenario, WorldManifest
+from .manifest import GameModule, Module, Param, Scenario, WorldManifest
 from .node import NodeError, run_node
+from .world.schema import GAME, Mechanic, Request
 
 MAX_ATTEMPTS = 4
-CONTRACT = 2  # the apps/viewer/src/runtime.ts contract; code written for another isn't kept
-PLAYTEST_SECONDS = 240
-KEPT_SCENARIOS = 6  # the play test runs at most this many, plus an idle one
+CONTRACT = 3  # the apps/viewer/src/runtime.ts contract; games written for another are rebuilt
+PLAYTEST_SECONDS = 300
+MAX_SCENARIOS = 8  # per play test, plus an idle one
+PER_MODULE = 2  # scenarios kept for each module
 FIRST_BUILD = "the game as planned"
 log = logging.getLogger(__name__)
 
 
-class GameCode(BaseModel):
-    """The writer's draft of the game."""
+class ModuleDraft(BaseModel):
+    name: str = Field(description='"core", "dialogue", or the mechanic\'s id')
+    summary: str = Field(description="What it does, and anything it puts on `game` for other modules")
+    code: str = Field(description="The complete ES module: export default function setup(game, params) {...}")
+    params: list[Param] = Field(default=[], description="Its adjustable numbers, read live as params.<name>")
 
-    code: str = Field(
-        description="One JavaScript module: export default function start({THREE, RAPIER, canvas, hud, manifest})"
-    )
-    controls: str = Field(description="How to play, e.g. 'WASD move, mouse look, Space shoot, E talk'")
-    scenarios: list[Scenario] = Field(default=[], description="Play-test scenarios that show the requests work")
+
+class GameDraft(BaseModel):
+    """The writer's draft: only the modules it writes or changes."""
+
+    modules: list[ModuleDraft]
+    controls: str = Field(description="How to play the whole game, e.g. 'WASD move, mouse look, E talk'")
+    scenarios: list[Scenario] = Field(default=[], description="Play tests for the modules written or changed")
 
 
 class Review(BaseModel):
@@ -55,100 +65,302 @@ class Review(BaseModel):
     feedback: str = Field(default="", description="Specific changes the writer must make; empty when approved")
 
 
+def mechanic_key(m: Mechanic) -> str:
+    return f"mechanic: {m.id}"
+
+
+def _ask(m: Mechanic) -> str:
+    return f"the mechanic {m.name} ({m.id}), module {module_of(m.id)}: {m.description}"
+
+
+def _request_ask(r: Request) -> str:
+    return f"{r.text} (about {r.module}; modules {', '.join(r.modules) or module_of(r.module)})"
+
+
+@dataclass
+class _Built:
+    """An approved draft merged into the game."""
+
+    modules: list[Module]
+    scenarios: list[Scenario]
+    controls: str
+    review: str
+
+
+class _Work:
+    """What one Generate cost."""
+
+    def __init__(self) -> None:
+        self.written = 0  # characters of code the writer returned, over all attempts
+        self.attempts = 0
+
+
 async def build_game(
-    manifest: WorldManifest, previous: dict | None, plan: str, writer: Any, reviewer: Any
+    manifest: WorldManifest,
+    previous: dict | None,
+    plan: str,
+    writer: Any,
+    reviewer: Any,
+    classifier: Any = None,
 ) -> WorldManifest:
-    """The manifest with the previous game carried over, and written or edited for anything new that was asked."""
+    """The manifest with the previous game carried over, changed only as much as anything new asks for."""
+    started = time.monotonic()
     game = WorldManifest.model_validate(previous).game if previous else None
-    # until a first build passes for this contract, everything is new
-    game = game if game and game.code and game.contract == CONTRACT else GameModule()
-    new = [r for r in _asks(manifest, game) if r not in game.built and r not in game.failed]
-    if not new:
-        return manifest.model_copy(update={"game": game})
+    game = game if game and game.modules and game.contract == CONTRACT else GameModule(contract=CONTRACT)
+    work = _Work()
     try:
-        draft, verdict = await _write(game, new, manifest, plan, writer, reviewer)
-    except NodeError as e:  # e.g. no Chrome on the worker: publish the world, and retry everything next Generate
+        if not game.modules:
+            game = await _rebuild(game, manifest, plan, writer, reviewer, work, first=True)
+        else:
+            game = await _change(game, manifest, plan, writer, reviewer, classifier, work)
+    except NodeError as e:  # e.g. no Chrome on the worker: publish the world, and try again next Generate
         log.warning("play test couldn't run: %s", e)
-        problem = f"the play test couldn't run: {e}"
-        return manifest.model_copy(update={"game": game.model_copy(update={"problem": problem})})
-    if draft is None:
-        # without a game yet everything is tried again on the next Generate; a failed edit isn't
-        failed = {r: verdict for r in new} if game.code else {}
-        return manifest.model_copy(
-            update={"game": game.model_copy(update={"failed": game.failed | failed, "problem": verdict})}
+        game = game.model_copy(update={"problem": f"the play test couldn't run: {e}", "last_build": {}})
+    stats = {**game.last_build, "seconds": round(time.monotonic() - started, 1)}
+    stats |= {"written_chars": work.written, "attempts": work.attempts}
+    return manifest.model_copy(update={"game": game.model_copy(update={"last_build": stats})})
+
+
+def _valid(r: Request, manifest: WorldManifest) -> bool:
+    """Whether a request's mechanic still exists (or it's about the whole game)."""
+    return r.module in (GAME, "walking") or any(m.id == r.module for m in manifest.mechanics)
+
+
+def _wanted(manifest: WorldManifest) -> list[str]:
+    return [mechanic_key(m) for m in manifest.mechanics] + [r.key for r in manifest.requests if _valid(r, manifest)]
+
+
+async def _rebuild(
+    game: GameModule, manifest: WorldManifest, plan: str, writer: Any, reviewer: Any, work: _Work, first: bool
+) -> GameModule:
+    """Every module written from scratch: the first build, or a pivot."""
+    wanted = _wanted(manifest)
+    pending = [k for k in wanted if k not in game.built]
+    asks = [FIRST_BUILD] + [_ask(m) for m in manifest.mechanics]
+    asks += [_request_ask(r) for r in manifest.requests if _valid(r, manifest)]
+    required = {CORE, DIALOGUE} | {module_of(m.id) for m in manifest.mechanics}
+    built, verdict = await _write([], required, required, asks, manifest, plan, writer, reviewer, [], work)
+    if built is None:
+        # without a game yet everything is tried again next Generate; a failed pivot isn't
+        failed = {} if first else {k: verdict for k in pending if not k.startswith("mechanic: ")}
+        return game.model_copy(
+            update={"failed": game.failed | failed, "problem": verdict, "last_build": {"kind": "rebuild"}}
         )
-    built = game.model_copy(
+    return game.model_copy(
         update={
-            "contract": CONTRACT,
-            "code": draft.code,
-            "controls": draft.controls,
-            "built": game.built + new,
-            "scenarios": (game.scenarios + draft.scenarios)[-KEPT_SCENARIOS:],
-            "review": verdict,
+            "version": game.version + 1,
+            "modules": built.modules,
+            "controls": built.controls,
+            "built": [FIRST_BUILD, *wanted],
+            "scenarios": built.scenarios,
+            "failed": {},
+            "changes": [FIRST_BUILD] if first else ["rebuilt the whole game for: " + "; ".join(pending)],
+            "review": built.review,
             "problem": None,
+            "last_build": {"kind": "rebuild"},
         }
     )
-    return manifest.model_copy(update={"game": built})
 
 
-def _asks(manifest: WorldManifest, game: GameModule) -> list[str]:
-    """What the game must include: the plan, every mechanic and each mechanic's requests, named by mechanic."""
-    asks = [] if game.code else [FIRST_BUILD]
-    for m in manifest.mechanics:
-        asks += [f"{m.name} ({m.id})"] + [f"{m.name} ({m.id}): {r}" for r in m.requests]
-    return asks
+async def _change(
+    game: GameModule,
+    manifest: WorldManifest,
+    plan: str,
+    writer: Any,
+    reviewer: Any,
+    classifier: Any,
+    work: _Work,
+) -> GameModule:
+    """Only what's new: settings for tunes, the named modules for edits and adds, dropped modules for removals."""
+    names = {m.name for m in game.modules}
+    done = set(game.built) | set(game.failed)
+    requests = [r for r in manifest.requests if _valid(r, manifest) and r.key not in done]
+    requests = [r if r.kind else await _classify(r, game, manifest, classifier) for r in requests]
+    if any(r.kind == "rebuild" for r in requests):
+        return await _rebuild(game, manifest, plan, writer, reviewer, work, first=False)
+    mechanics = {m.id for m in manifest.mechanics}
+    added = [m for m in manifest.mechanics if module_of(m.id) not in names and mechanic_key(m) not in game.failed]
+    present = [mechanic_key(m) for m in manifest.mechanics if module_of(m.id) in names and mechanic_key(m) not in done]
+    removed = sorted(n for n in names if n not in (CORE, DIALOGUE) and n not in mechanics)
+    tunes = [r for r in requests if r.kind == "tune"]
+    code = [r for r in requests if r.kind in ("edit", "add")]
+    if not (requests or added or removed):
+        return game.model_copy(update={"built": game.built + present, "problem": None, "last_build": {"kind": "none"}})
+
+    base = [_tuned(m, tunes) for m in game.modules if m.name not in removed]
+    base_scenarios = [s for s in game.scenarios if s.module not in removed]
+    failed: dict[str, str] = {}
+    problem = None
+    if code or added:
+        kind = "add" if added or any(r.kind == "add" for r in code) else "edit"
+        scope = {n for r in code for n in r.modules} | {module_of(m.id) for m in added}
+        new = scope - names
+        asks = [_request_ask(r) for r in code + tunes] + [_ask(m) for m in added]
+        built, verdict = await _write(base, scope, new, asks, manifest, plan, writer, reviewer, base_scenarios, work)
+        if built is not None:
+            shipped = [r.key for r in code + tunes] + [mechanic_key(m) for m in added]
+            return _ship(game, built, present + shipped, shipped + [f"removed {n}" for n in removed], kind)
+        failed = {r.key: verdict for r in code} | {mechanic_key(m): verdict for m in added}
+        problem = verdict
+    if not (tunes or removed):
+        return game.model_copy(
+            update={"built": game.built + present, "failed": game.failed | failed, "problem": problem}
+            | {"last_build": {"kind": kind}}
+        )
+    # settings and removals only: a play test of what they touch, no review
+    tuned = {s.module for r in tunes for s in r.settings}
+    test = await _playtest(base, manifest, [s for s in base_scenarios if not tuned or s.module in tuned])
+    if test["problems"]:
+        why = "the play test failed: " + "; ".join(test["problems"])
+        return game.model_copy(
+            update={
+                "built": game.built + present,
+                "failed": game.failed | failed | {r.key: why for r in tunes},
+                "problem": why,
+                "last_build": {"kind": "tune"},
+            }
+        )
+    built = _Built(base, base_scenarios, game.controls, game.review)
+    shipped = [r.key for r in tunes]
+    game = game.model_copy(update={"failed": game.failed | failed})
+    result = _ship(game, built, present + shipped, shipped + [f"removed {n}" for n in removed], "tune")
+    return result.model_copy(update={"problem": problem})
+
+
+def _ship(game: GameModule, built: _Built, keys: list[str], changes: list[str], kind: str) -> GameModule:
+    return game.model_copy(
+        update={
+            "version": game.version + 1,
+            "modules": built.modules,
+            "controls": built.controls,
+            "built": game.built + keys,
+            "scenarios": built.scenarios,
+            "changes": changes,
+            "review": built.review,
+            "problem": None,
+            "last_build": {"kind": kind},
+        }
+    )
+
+
+def _tuned(module: Module, tunes: list[Request]) -> Module:
+    values = {s.param: s.value for r in tunes for s in r.settings if s.module == module.name}
+    if not values:
+        return module
+    params = [Param(**{**p.model_dump(), "value": values.get(p.name, p.value)}) for p in module.params]
+    return module.model_copy(update={"params": params})
+
+
+async def _classify(r: Request, game: GameModule, manifest: WorldManifest, classifier: Any) -> Request:
+    if classifier is not None:
+        return await classify(r, game, manifest.mechanics, classifier)
+    home = module_of(r.module)
+    kind = "edit" if home in {m.name for m in game.modules} else "add"
+    return r.model_copy(update={"kind": kind, "modules": [home]})
+
+
+def _order(modules: list[Module]) -> list[Module]:
+    """The order the runtime loads them in: core, the mechanics, dialogue."""
+    return sorted(modules, key=lambda m: (m.name != CORE, m.name == DIALOGUE))
+
+
+def _kept(new: list[Scenario], old: list[Scenario]) -> list[Scenario]:
+    """The newest PER_MODULE scenarios of each module."""
+    kept: list[Scenario] = []
+    for s in new + old:
+        if sum(k.module == s.module for k in kept) < PER_MODULE and s.name not in {k.name for k in kept}:
+            kept.append(s)
+    return kept
 
 
 async def _write(
-    game: GameModule, new: list[str], manifest: WorldManifest, plan: str, writer: Any, reviewer: Any
-) -> tuple[GameCode | None, str]:
-    """An approved draft and the reviewer's note, or None and why the last attempt failed."""
-    world = manifest.model_dump(mode="json", exclude={"game"})
+    base: list[Module],
+    scope: set[str],
+    new: set[str],
+    asks: list[str],
+    manifest: WorldManifest,
+    plan: str,
+    writer: Any,
+    reviewer: Any,
+    scenarios: list[Scenario],
+    work: _Work,
+) -> tuple[_Built | None, str]:
+    """`base` with the modules in `scope` written or rewritten for `asks` and approved, or None and why not."""
+    world = manifest.model_dump(mode="json", exclude={"game", "requests"})
     task = f"## The plan\n{plan}\n\n## The manifest\n{json.dumps(world)}\n\n"
-    if game.code:
-        task += f"## Current code\n{game.code}\n\n## Requests\n- " + "\n- ".join(new)
+    if base:
+        rewrite = [m for m in base if m.name in scope]
+        task += f"## The game's modules\n{index(GameModule(modules=base))}\n\n"
+        task += "".join(f"## Current code of {m.name}\n{m.code}\n\n" for m in rewrite)
+        task += f"## Write or change only these modules: {', '.join(sorted(scope))}\n\n"
     else:
-        task += "Write the whole game for this plan and manifest."
+        task += f"Write every module: {', '.join(sorted(scope))}.\n\n"
+    task += "## Asked for\n- " + "\n- ".join(asks)
     messages: list[BaseMessage] = [SystemMessage(prompts.GAME_CODE), HumanMessage(task)]
     problem = "no valid game was written"
     for _ in range(MAX_ATTEMPTS):
+        work.attempts += 1
         try:
-            draft: GameCode = await structured(writer, GameCode, loose=True).ainvoke(messages)
+            draft: GameDraft = await structured(writer, GameDraft, loose=True).ainvoke(messages)
         except (OutputParserException, ValidationError):  # a malformed draft costs an attempt; API errors fail the job
             log.warning("invalid game draft", exc_info=True)
             problem = "the model's answer was malformed"
             continue
         except ModelRefusalError:
             return None, "the model declined to write it"
-        scenarios = (game.scenarios + draft.scenarios)[-KEPT_SCENARIOS:]
-        payload = {"code": draft.code, "manifest": world, "scenarios": [s.model_dump() for s in scenarios]}
-        test = await asyncio.to_thread(run_node, "playtest.mjs", json.dumps(payload), PLAYTEST_SECONDS)
-        if test["problems"]:
-            problem = "the play test failed: " + "; ".join(test["problems"])
-            feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
+        work.written += sum(len(m.code) for m in draft.modules)
+        written = {m.name for m in draft.modules}
+        errors = [f"module {n} wasn't asked for: write only {', '.join(sorted(scope))}" for n in written - scope]
+        errors += [f"module {n} is missing" for n in sorted(new - written)]
+        if errors:
+            problem = "; ".join(errors)
+            feedback = "Fix this:\n- " + "\n- ".join(errors)
         else:
-            review = await _review(draft, new, plan, world["mechanics"], test["scenarios"], reviewer)
-            if review.approved:
-                return draft, review.feedback
-            problem = "the reviewer didn't approve it: " + review.feedback
-            feedback = "The reviewer didn't approve it. Fix this:\n" + review.feedback
+            modules = _order(
+                [m for m in base if m.name not in written] + [Module(**m.model_dump()) for m in draft.modules]
+            )
+            kept = _kept([s for s in draft.scenarios if s.module in written], scenarios)
+            test = await _playtest(modules, manifest, kept)
+            if test["problems"]:
+                problem = "the play test failed: " + "; ".join(test["problems"])
+                feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
+            else:
+                review = await _review(draft, asks, plan, world["mechanics"], test["scenarios"], reviewer, base)
+                if review.approved:
+                    return _Built(modules, kept, draft.controls, review.feedback), review.feedback
+                problem = "the reviewer didn't approve it: " + review.feedback
+                feedback = "The reviewer didn't approve it. Fix this:\n" + review.feedback
         log.warning("game attempt failed: %s", problem)
-        messages += [AIMessage(draft.code), HumanMessage(feedback)]
+        messages += [AIMessage(draft.model_dump_json()), HumanMessage(feedback)]
     return None, problem
 
 
+async def _playtest(modules: list[Module], manifest: WorldManifest, scenarios: list[Scenario]) -> dict:
+    payload = {
+        "game": {"modules": [m.model_dump() for m in modules]},
+        "manifest": manifest.model_dump(mode="json", exclude={"game", "requests"}),
+        "scenarios": [s.model_dump() for s in scenarios[:MAX_SCENARIOS]],
+    }
+    return await asyncio.to_thread(run_node, "playtest.mjs", json.dumps(payload), PLAYTEST_SECONDS)
+
+
 async def _review(
-    draft: GameCode, new: list[str], plan: str, mechanics: list[dict], results: list[dict], reviewer: Any
+    draft: GameDraft,
+    asks: list[str],
+    plan: str,
+    mechanics: list[dict],
+    results: list[dict],
+    reviewer: Any,
+    base: list[Module],
 ) -> Review:
-    """The reviewer's verdict, from the code, what was asked and each scenario's screenshot and state."""
-    content: list[str | dict] = [
-        {
-            "type": "text",
-            "text": f"## The plan\n{plan}\n\n## What was asked\n- "
-            + "\n- ".join(new)
-            + f"\n\n## Mechanics\n{json.dumps(mechanics)}\n\n## Controls\n{draft.controls}\n\n## Code\n{draft.code}\n\n## Play test",
-        }
-    ]
+    """The reviewer's verdict on the modules the draft wrote, from what was asked and each scenario's result."""
+    code = "\n\n".join(f"### {m.name}\n{m.summary}\n```js\n{m.code}\n```" for m in draft.modules)
+    unchanged = ", ".join(m.name for m in base if m.name not in {d.name for d in draft.modules})
+    text = f"## The plan\n{plan}\n\n## What was asked\n- " + "\n- ".join(asks)
+    text += f"\n\n## Mechanics\n{json.dumps(mechanics)}\n\n## Controls\n{draft.controls}\n\n"
+    text += f"## Unchanged modules (approved before)\n{unchanged}\n\n" if unchanged else ""
+    text += f"## Code of the modules written or changed\n{code}\n\n## Play test"
+    content: list[str | dict] = [{"type": "text", "text": text}]
     for r in results:
         content.append(
             {"type": "text", "text": f"Scenario '{r['name']}': expect {r['expect']}. State: {json.dumps(r['state'])}"}

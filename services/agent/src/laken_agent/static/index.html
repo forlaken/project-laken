@@ -51,6 +51,13 @@
   #newgame { visibility:visible; }
   #topic { padding:10px 20px; border-bottom:1px solid var(--line); font-weight:600; }
   #topic .t { color:var(--muted); font-weight:400; font-size:12px; margin-left:8px; }
+  #requests { padding:0 20px; font-size:13px; }
+  #requests:not(:empty) { padding:8px 20px; border-bottom:1px solid var(--line); }
+  .req { padding:2px 0; } .req .k { color:var(--muted); font-size:11px; text-transform:uppercase; margin:0 6px; }
+  .req.built .k { color:var(--ok); } .req.failed .k { color:var(--warn); }
+  .ver { display:flex; gap:6px; align-items:baseline; font-size:13px; padding:3px 0; border-bottom:1px solid var(--line); }
+  .ver .s { flex:1; } .ver .g { color:var(--muted); font-size:11px; }
+  .ver button { padding:1px 8px; font-size:11px; }
   .typing { color:var(--muted); font-style:italic; }
   #signin { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
   #signin p { color:var(--muted); margin:0; }
@@ -78,6 +85,7 @@
   </aside>
   <section id="chat">
     <div id="topic">World</div>
+    <div id="requests"></div>
     <div id="log"></div>
     <form id="form">
       <textarea id="input" placeholder="Describe your game… (Enter to send, Shift+Enter for a new line)"></textarea>
@@ -96,6 +104,8 @@
       <a id="manifest" target="_blank" hidden>View manifest</a>
     </div>
     <div class="ops" id="joberror"></div>
+    <h2>Versions</h2>
+    <div id="versions"></div>
   </aside>
 </main>
 <script>
@@ -113,6 +123,7 @@ let actionBar = null;
 let canGenerate = false, jobTimer = null;
 let chats = []; // this project's saved chats, oldest first
 let names = {}; // topic -> its name in the chat tree
+let gameInfo = {requests: []}; // the current game and each change request's kind and status
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -134,7 +145,10 @@ function add(role, text, extra) {
 // The chat open now: a topic chat or a main World chat (see world/topics.py for thread ids).
 function currentThread() { return state.chat || state.thread; }
 // The topic a chat thread is about: "entity-<id>", "mechanic-<id>", or "world" for main chats.
-function topicOf(id) { return id && /^(entity|mechanic)-/.test(id) ? id.split("~")[0] : "world"; }
+function topicOf(id) {
+  const base = (id || "").split("~")[0];
+  return /^(entity|mechanic)-/.test(base) || base === "game" ? base : "world";
+}
 function newId() { return crypto.randomUUID().replace(/-/g, "").slice(0, 12); }
 // Opens a topic's latest chat, or its first chat when it has none yet.
 function openTopic(topic) {
@@ -197,8 +211,14 @@ async function renderGames() {
 async function refresh() {
   renderGames().catch(() => {});
   if (!state.pid) return;
-  const [brief, world, saved] = await Promise.all([api(project("/brief")), api(project("/world")), api(project("/chats"))]);
+  const [brief, world, saved, game, history, games] = await Promise.all([
+    api(project("/brief")), api(project("/world")), api(project("/chats")), api(project("/game")),
+    api(project("/history")), api(project("/games")),
+  ]);
   chats = saved;
+  gameInfo = game;
+  renderRequests();
+  renderVersions(world.version, history, games);
   $("phase").textContent = brief.status;
   $("brief").innerHTML = "";
   for (const [k, label, req] of FIELDS) {
@@ -230,8 +250,8 @@ async function refresh() {
   ents.filter(e => !w.entities[e.placement.near]).forEach(e => branch(e, 1));
   ents.forEach(e => branch(e, 1));
   if (zones.length) {
-    Object.values(w.mechanics || {}).forEach(m => node(tree, "mechanic-" + m.id, m.id === "walking" ? "controls" : "mechanic", m.name, 1));
-    if (!(w.mechanics || {}).walking) node(tree, "mechanic-walking", "controls", "On-foot controls", 1);
+    node(tree, "game", "game", "Player, camera, controls, HUD", 1);
+    Object.values(w.mechanics || {}).forEach(m => node(tree, "mechanic-" + m.id, "mechanic", m.name, 1));
   }
   // chats about something since removed from the world stay reachable
   [...new Set(chats.map(c => topicOf(c.thread_id)))].filter(t => !(t in names)).forEach(t => node(tree, t, "removed", t.split("-").slice(1).join("-"), 1));
@@ -256,7 +276,9 @@ async function refreshJob() {
   const job = await api(project("/jobs/latest"));
   if (pid !== state.pid) return;
   const active = !!job && (job.status === "queued" || job.status === "running");
-  $("job").textContent = job ? job.status + " · v" + job.world_version : "not generated";
+  const last = gameInfo.last_build || {};
+  $("job").textContent = job ? job.status + " · v" + job.world_version + (gameInfo.version ? " · game v" + gameInfo.version : "") : "not generated";
+  if (job && job.status === "done" && last.kind) $("job").title = "Last Generate: " + last.kind + " in " + last.seconds + " s";
   $("generate").disabled = active || !canGenerate;
   $("manifest").hidden = $("play").hidden = !job || job.status !== "done";
   if (job && job.status === "done") {
@@ -265,9 +287,49 @@ async function refreshJob() {
   }
   $("joberror").textContent = (job && job.error) || "";
   if (active) jobTimer = setTimeout(refreshJob, 1000);
+  else if (job && job.finished_at && job.finished_at !== state.seenJob) { state.seenJob = job.finished_at; refresh(); }
+}
+
+const KINDS = {tune: "tune", edit: "edit", add: "add", rebuild: "rebuild"};
+// The open chat's change requests: what the next Generate does for each (its kind) and whether it's built.
+function renderRequests() {
+  const topic = topicOf(currentThread());
+  const mine = topic === "game" ? ["game", "walking"] : topic.startsWith("mechanic-") ? [topic.slice(9)] : [];
+  $("requests").replaceChildren(...gameInfo.requests.filter(r => mine.includes(r.module)).map(r => {
+    const d = document.createElement("div");
+    d.className = "req " + r.status;
+    d.title = r.note || "";
+    d.append(span("", "“" + r.text + "”"), span("k", (r.kind || "first build") + " · " + r.status));
+    if (r.reason) d.append(span("k", r.reason));
+    return d;
+  }));
+}
+// World versions, newest first, each with the game built from it; rolling back brings that game back too.
+function renderVersions(current, history, games) {
+  const rows = history.slice().reverse().map(v => {
+    const d = document.createElement("div");
+    d.className = "ver";
+    const built = games.filter(g => g.world_version === v.version).pop();
+    d.append(span("", "v" + v.version), span("s", v.summary));
+    if (built) d.append(span("g", "game v" + built.version));
+    if (v.version !== current) {
+      const b = document.createElement("button");
+      b.className = "secondary"; b.textContent = "Roll back";
+      b.onclick = async () => {
+        if (!confirm("Roll the world and its game back to v" + v.version + "? This saves a new version; nothing is deleted.")) return;
+        await api(project("/rollback"), {version: v.version});
+        refresh();
+      };
+      d.append(b);
+    }
+    return d;
+  });
+  $("versions").replaceChildren(...rows);
 }
 
 async function generate() {
+  const rebuild = gameInfo.requests.filter(r => r.status === "pending" && r.kind === "rebuild");
+  if (rebuild.length && !confirm("This Generate rebuilds the whole game from scratch (5-15 minutes) for: " + rebuild.map(r => r.text).join("; ") + ". Continue?")) return;
   $("generate").disabled = true;
   try { await api(project("/generate"), {}); } catch (e) { add("system", "Error: " + e.message); }
   refreshJob();

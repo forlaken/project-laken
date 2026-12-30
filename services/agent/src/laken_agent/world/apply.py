@@ -3,8 +3,10 @@
 from pydantic import BaseModel, ValidationError
 
 from .schema import (
+    GAME,
     AddEntity,
     AddQuest,
+    AddRequest,
     AddZone,
     LockRule,
     RemoveDialogue,
@@ -12,6 +14,7 @@ from .schema import (
     RemoveMechanic,
     RemoveQuest,
     RemoveZone,
+    Request,
     SetDialogue,
     SetMechanic,
     UnlockRule,
@@ -101,6 +104,15 @@ def _apply_op(state: WorldState, op) -> None:
         case RemoveMechanic():
             _require(state.mechanics, op.mechanic_id, "mechanic")
             del state.mechanics[op.mechanic_id]
+        case AddRequest():
+            if op.module not in state.mechanics and op.module not in (GAME, "walking"):
+                raise PatchError([f'request about unknown module {op.module!r}: use a mechanic id or "game"'])
+            request = Request(module=op.module, text=op.text)
+            state.requests.append(
+                op.classified.model_copy(update=request.model_dump(include={"module", "text"}))
+                if op.classified
+                else request
+            )
         case _:
             raise PatchError([f"unsupported op {op!r}"])
 

@@ -134,7 +134,20 @@ def test_mechanics_are_set_replaced_and_removed():
     hoops = {"id": "hoops", "name": "shooting hoops", "description": "F to shoot", "requests": ["higher arcs"]}
     state = apply_patch(state, patch({"op": "SET_MECHANIC", "mechanic": hoops}))
     state = apply_patch(state, patch({"op": "REMOVE_MECHANIC", "mechanic_id": "ski_lift"}))
-    assert list(state.mechanics) == ["hoops"] and state.mechanics["hoops"].requests == ["higher arcs"]
+    assert list(state.mechanics) == ["hoops"]
+    # worlds saved before requests had kinds kept them on their mechanic: they move to the world's requests
+    old = WorldState.model_validate({"mechanics": {"hoops": hoops}})
+    assert [(r.module, r.text, r.kind) for r in old.requests] == [("hoops", "higher arcs", None)]
+
+
+def test_requests_are_added_for_a_mechanic_or_the_whole_game():
+    hoops = {"id": "hoops", "name": "shooting hoops"}
+    state = apply_patch(WorldState(), patch({"op": "SET_MECHANIC", "mechanic": hoops}))
+    state = apply_patch(state, patch({"op": "ADD_REQUEST", "module": "hoops", "text": "higher arcs"}))
+    state = apply_patch(state, patch({"op": "ADD_REQUEST", "module": "game", "text": "camera closer"}))
+    assert [r.key for r in state.requests] == ["hoops: higher arcs", "game: camera closer"]
+    with pytest.raises(PatchError, match="unknown module"):
+        apply_patch(state, patch({"op": "ADD_REQUEST", "module": "fishing", "text": "bigger fish"}))
 
 
 def test_remove_zone_only_once_it_is_empty():

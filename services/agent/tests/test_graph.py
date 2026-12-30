@@ -150,3 +150,26 @@ async def test_edit_updates_plan_and_rewrites_conflicting_rule():
     assert [r.text for r in world.rules.values()] == ["Watercolor"]
     draft_call = [msgs for name, msgs in llm.calls if name == "EditDraft"][1]
     assert "art_style: cel-shaded" in draft_call[0].content
+
+
+def _with_game(pid, *modules):
+    game = {"contract": 3, "version": 1, "modules": [{"name": m, "code": "x"} for m in modules]}
+    return {"project_id": pid, "world_version": 0, "zones": [], "instances": [], "quests": [], "dialogues": []}, game
+
+
+async def test_requests_are_saved_with_their_kind_and_the_reply_says_what_generate_does():
+    from laken_agent.changes import Classification
+
+    lift = {"op": "SET_MECHANIC", "mechanic": {"id": "lift", "name": "riding the lift"}}
+    ask = {"op": "ADD_REQUEST", "module": "lift", "text": "chairs swing in the wind"}
+    sorted_as = Classification(kind="edit", modules=["lift"], note="The lift's code is rewritten.")
+    llm = ScriptedLLM({RouteDecision: [EDIT], EditDraft: [patch("Swinging chairs", ZONE, lift, ask)]})
+    llm.structured[Classification] = [sorted_as]
+    rt = runtime(llm)
+    pid = await built_project(rt)
+    manifest, game = _with_game(pid, "core", "lift", "dialogue")
+    await rt.jobs.publish(pid, 0, {**manifest, "rules": [], "game": game})
+    result = await rt.runner.send(pid, "make the chairs swing")
+    _, world = await rt.repo.get_state(pid)
+    assert [(r.text, r.kind, r.modules) for r in world.requests] == [("chairs swing in the wind", "edit", ["lift"])]
+    assert "On the next Generate" in result.replies[0] and "only the lift part is rewritten" in result.replies[0]

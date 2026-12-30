@@ -1,8 +1,8 @@
 """Topic chats: once a world is built, each area, mechanic or other entity can have its own chat.
 
 A topic chat only sees and edits its own part of the world, so each part can be tuned separately.
-Its thread id names the topic: "entity-<entity id>" or "mechanic-<mechanic id>", plus "~<suffix>" for
-each further chat on the same topic. Any other thread id (main chats use hex ids) is a main World chat,
+Its thread id names the topic: "entity-<entity id>", "mechanic-<mechanic id>" or "game" (the game as a whole:
+player, camera, controls, HUD), plus "~<suffix>" for each further chat on the same topic. Any other thread id (main chats use hex ids) is a main World chat,
 which can change anything.
 """
 
@@ -11,8 +11,10 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .schema import (
+    GAME,
     AddEntity,
     AddQuest,
+    AddRequest,
     PatchOp,
     RemoveDialogue,
     RemoveEntity,
@@ -26,18 +28,18 @@ from .schema import (
     WorldState,
 )
 
-# The mechanic that tunes on-foot movement; the chat page always lists its chat as "Controls".
-CONTROLS_ID = "walking"
-
 
 class Topic(BaseModel):
-    kind: Literal["entity", "mechanic"]
+    kind: Literal["entity", "mechanic", "game"]
     id: str
 
 
 def topic_of(thread_id: str) -> Topic | None:
     """The topic a thread id names, or None for a main chat."""
-    kind, sep, target = thread_id.split("~")[0].partition("-")
+    base = thread_id.split("~")[0]
+    if base == GAME:
+        return Topic(kind="game", id=GAME)
+    kind, sep, target = base.partition("-")
     return Topic(kind=kind, id=target) if sep and target and kind in ("entity", "mechanic") else None
 
 
@@ -51,12 +53,17 @@ def members(world: WorldState, entity_id: str) -> set[str]:
 
 def describe(topic: Topic, world: WorldState) -> str:
     """What a topic chat is about, for the director's prompt."""
+    if topic.kind == "game":
+        asked = [r.text for r in world.requests if r.module == GAME]
+        return (
+            "The game as a whole: the player, on-foot movement, camera, controls and HUD. Changes are ADD_REQUEST "
+            f'with module "game". Asked for so far: {asked or "nothing"}'
+        )
     if topic.kind == "mechanic":
         mechanic = world.mechanics.get(topic.id)
+        asked = [r.text for r in world.requests if r.module == topic.id]
         if mechanic:
-            return f"The mechanic {mechanic.model_dump_json()}"
-        if topic.id == CONTROLS_ID:
-            return f'On-foot controls: not tuned yet; tune them with SET_MECHANIC id "{CONTROLS_ID}", kind "walk"'
+            return f"The mechanic {mechanic.model_dump_json()}; changes asked for so far: {asked or 'none'}"
         return f'The mechanic "{topic.id}": not set up yet; create it with SET_MECHANIC id "{topic.id}"'
     entity = world.entities.get(topic.id)
     if entity is None:
@@ -91,8 +98,13 @@ def _touched(op: PatchOp, before: WorldState, after: WorldState) -> set[str]:
 
 def scope_errors(topic: Topic, before: WorldState, after: WorldState, patch: WorldPatch) -> list[str]:
     """One error per op that reaches outside the topic; `after` is `before` with the patch applied."""
-    if topic.kind == "mechanic":
-        inside = lambda op: isinstance(op, SetMechanic | RemoveMechanic) and _label(op) == topic.id
+    if topic.kind == "game":
+        inside = lambda op: isinstance(op, AddRequest) and op.module in (GAME, "walking")
+    elif topic.kind == "mechanic":
+        inside = lambda op: (
+            (isinstance(op, SetMechanic | RemoveMechanic) and _label(op) == topic.id)
+            or (isinstance(op, AddRequest) and op.module == topic.id)
+        )
     else:
         ids = members(before, topic.id) | members(after, topic.id)
         inside = lambda op: bool(_touched(op, before, after) & ids)

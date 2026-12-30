@@ -1,6 +1,6 @@
 /**
  * The game viewer's fixed shell, bundled as runtime.js and inlined into src/runtimePage.ts. GameFrame shows
- * that page in a sandboxed iframe and posts {manifest, code}; the headless play test (playtest.mjs) calls
+ * that page in a sandboxed iframe and posts {manifest, game}; the headless play test (playtest.mjs) calls
  * `window.laken.run` itself and reads `window.laken.status()`.
  *
  * Fixed code draws exactly what the world data holds, as wireframes: the zone's terrain (terrain.ts, the same
@@ -24,22 +24,46 @@ export interface Entity {
   width: number;
 }
 
-/** What a game module's `start(ctx)` gets. */
-export interface GameContext {
+/** One generated module (see services/agent/src/laken_agent/game.py): its code and adjustable params. */
+export interface ModuleSpec {
+  name: string;
+  code: string;
+  params?: { name: string; value: number }[];
+}
+
+/** Keyboard and mouse, read by modules each frame. */
+export interface Input {
+  down(code: string): boolean; // held now
+  pressed(code: string): boolean; // went down this frame
+  mouse(): { dx: number; dy: number }; // moved this frame while the pointer is locked
+}
+
+/** The only HUD: plain text and boxes. */
+export interface Ui {
+  prompt(text: string | null): void;
+  panel(id: string, html: string | null): void;
+  toast(text: string): void;
+}
+
+/** What every module's `setup(game, params)` gets, shared by all of them. */
+export interface Shared {
   THREE: typeof THREE;
   RAPIER: typeof RAPIER;
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  canvas: HTMLCanvasElement;
-  hud: HTMLElement;
   manifest: Manifest;
   zone: Manifest["zones"][number];
   heightAt: (x: number, z: number) => number;
   entities: Record<string, Entity>;
   spawn: THREE.Vector3; // where the player starts, on the ground
+  input: Input;
+  ui: Ui;
+  mode: string; // what controls the player: "walking", or the id of the mechanic in use
+  player?: { object: THREE.Object3D; velocity: THREE.Vector3; onGround: boolean; yaw: number }; // set by core
+  [shared: string]: unknown; // whatever a module shares under its name
 }
 
-/** What `start(ctx)` returns: `update(dt)` runs every frame before drawing; `state()` summarises it for tests. */
+/** What `setup` returns: `update(dt)` runs every frame before drawing; `state()` summarises it for tests. */
 export interface Game {
   update?: (dt: number) => void;
   state?: () => unknown;
@@ -53,7 +77,8 @@ export interface GameStatus {
 }
 
 const status: GameStatus = { started: false, frames: 0, errors: [], state: null };
-let game: Game | undefined;
+const games: [string, Game][] = [];
+let sharedState: Shared | undefined;
 
 function fail(error: unknown) {
   const text = String((error as Error)?.stack || error);
@@ -153,7 +178,78 @@ function placeTags(tags: [THREE.Vector3, HTMLElement, boolean][], camera: THREE.
   }
 }
 
-async function run(manifest: Manifest, code: string | null) {
+function makeInput(canvas: HTMLCanvasElement): Input & { endFrame(): void } {
+  const held = new Set<string>(), fresh = new Set<string>();
+  let dx = 0, dy = 0;
+  addEventListener("keydown", (e) => {
+    if (!held.has(e.code)) fresh.add(e.code);
+    held.add(e.code);
+  });
+  addEventListener("keyup", (e) => held.delete(e.code));
+  addEventListener("blur", () => held.clear());
+  canvas.addEventListener("click", () => canvas.requestPointerLock?.());
+  addEventListener("mousemove", (e) => {
+    if (document.pointerLockElement !== canvas) return;
+    dx += e.movementX;
+    dy += e.movementY;
+  });
+  return {
+    down: (code) => held.has(code),
+    pressed: (code) => fresh.has(code),
+    mouse: () => ({ dx, dy }),
+    endFrame() {
+      fresh.clear();
+      dx = dy = 0;
+    },
+  };
+}
+
+function makeUi(hud: HTMLElement): Ui {
+  const box = (css: string) => {
+    const d = hud.appendChild(document.createElement("div"));
+    d.style.cssText = "position:fixed;font-size:13px;background:#000a;padding:6px 10px;border-radius:6px;" + css;
+    d.hidden = true;
+    return d;
+  };
+  const panels = hud.appendChild(document.createElement("div"));
+  panels.style.cssText = "position:fixed;top:12px;left:12px;display:flex;flex-direction:column;gap:6px;max-width:40%";
+  const prompt = box("bottom:48px;left:50%;transform:translateX(-50%)");
+  const toast = box("top:12px;left:50%;transform:translateX(-50%)");
+  const open: Record<string, HTMLElement> = {};
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  return {
+    prompt(text) {
+      prompt.hidden = !text;
+      prompt.textContent = text ?? "";
+    },
+    panel(id, html) {
+      if (html == null) {
+        open[id]?.remove();
+        delete open[id];
+        return;
+      }
+      if (!open[id]) {
+        open[id] = panels.appendChild(document.createElement("div"));
+        open[id].style.cssText = "font-size:13px;background:#000a;padding:6px 10px;border-radius:6px";
+      }
+      open[id].innerHTML = html;
+    },
+    toast(text) {
+      toast.textContent = text;
+      toast.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => (toast.hidden = true), 2500);
+    },
+  };
+}
+
+/** Loads order: core, the mechanics, dialogue (as game.py writes them). */
+function ordered(modules: ModuleSpec[]): ModuleSpec[] {
+  const rank = (m: ModuleSpec) => (m.name === "core" ? 0 : m.name === "dialogue" ? 2 : 1);
+  return [...modules].sort((a, b) => rank(a) - rank(b));
+}
+
+async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
   try {
     await RAPIER.init();
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -171,21 +267,39 @@ async function run(manifest: Manifest, code: string | null) {
     const world = buildWorld(manifest, scene, document.getElementById("tags")!);
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
-    const start = code ? (await import(/* @vite-ignore */ URL.createObjectURL(new Blob([code], { type: "text/javascript" })))).default : walking;
-    const ctx: GameContext = { THREE, RAPIER, scene, camera, canvas, hud, manifest, zone: world.zone, heightAt: world.height, entities: world.entities, spawn: world.spawn };
-    game = (await start(ctx)) ?? {};
+    const input = makeInput(canvas);
+    const shared: Shared = {
+      THREE, RAPIER, scene, camera, manifest, zone: world.zone, heightAt: world.height, entities: world.entities,
+      spawn: world.spawn, input, ui: makeUi(hud), mode: "walking",
+    };
+    const specs = spec?.modules?.length ? ordered(spec.modules) : [{ name: "core", code: "" }];
+    for (const m of specs) {
+      const setup = m.code
+        ? (await import(/* @vite-ignore */ URL.createObjectURL(new Blob([m.code], { type: "text/javascript" })))).default
+        : walking;
+      const params = Object.fromEntries((m.params ?? []).map((p) => [p.name, p.value]));
+      try {
+        games.push([m.name, (await setup(shared, params)) ?? {}]);
+      } catch (e) {
+        throw new Error(`${m.name}: ${(e as Error)?.stack || e}`);
+      }
+    }
+    sharedState = shared;
     status.started = true;
     let last = performance.now();
     renderer.setAnimationLoop((now) => {
       status.frames++;
       const dt = Math.min((now - last) / 1000, 0.05);
       last = now;
-      try {
-        game?.update?.(dt);
-      } catch (e) {
-        fail(e);
-        game = { state: game?.state }; // one report, not one per frame
+      for (const entry of games) {
+        try {
+          entry[1].update?.(dt);
+        } catch (e) {
+          fail(`${entry[0]}: ${(e as Error)?.stack || e}`);
+          entry[1] = { state: entry[1].state }; // one report, not one per frame
+        }
       }
+      input.endFrame();
       wireframe(scene);
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
@@ -198,7 +312,11 @@ async function run(manifest: Manifest, code: string | null) {
 
 function snapshot(): GameStatus {
   try {
-    status.state = game?.state?.() ?? null;
+    const p = sharedState?.player?.object.position;
+    const modules = Object.fromEntries(games.map(([name, g]) => [name, g.state?.() ?? null]));
+    status.state = sharedState
+      ? { mode: sharedState.mode, player: p && [p.x, p.y, p.z].map((v) => Math.round(v * 100) / 100), modules }
+      : null;
   } catch (e) {
     fail(e);
   }
@@ -210,6 +328,6 @@ Object.assign(window, { laken: { run, status: snapshot } });
 // other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
-    run(e.data.manifest, e.data.code ?? null);
+    run(e.data.manifest, e.data.game ?? null);
 });
 parent.postMessage({ type: "laken:ready" }, "*");

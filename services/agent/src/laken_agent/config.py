@@ -9,7 +9,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://laken:laken@localhost:5432/laken"
     gemini_api_key: str | None = None
     chat_model: str = "gemini-3.1-pro-preview"
-    rules_model: str = "gemini-4-neon"  # translates world data into viewer settings during Generate
+    rules_model: str = "gemini-4-neon"  # translates world data and writes the game during Generate
+    fast_model: str = "gemini-3.5-flash-lite"  # sorts change requests by kind (changes.py)
     chat_temperature: float | None = None
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768

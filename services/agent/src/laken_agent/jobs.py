@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .db import Tables
 from .game import build_game
-from .manifest import PropSearch, compile_manifest, match_assets
+from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets
 from .quests import check_quests
 from .translation import translate
 from .world.repo import ProjectNotFound, WorldRepo
@@ -40,6 +40,29 @@ class Job(BaseModel):
     finished_at: datetime | None = None
 
 
+class GameVersion(BaseModel):
+    """A finished job's game: each approved change is a new version, and a rollback publishes an old one again."""
+
+    job_id: str
+    world_version: int
+    version: int
+    changes: list[str]
+    created_at: datetime
+
+
+def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
+    game = (manifest or {}).get("game") or {}
+    if not game.get("modules"):
+        return None
+    return GameVersion(
+        job_id=job.id,
+        world_version=job.world_version,
+        version=game.get("version", 0),
+        changes=game.get("changes", []),
+        created_at=job.created_at,
+    )
+
+
 class JobStore(Protocol):
     async def create(self, project_id: str, world_version: int) -> tuple[Job, bool]:
         """Queue a job; if one is already active, return it instead. The bool is True when a job was created."""
@@ -58,6 +81,27 @@ class JobStore(Protocol):
     async def fail_interrupted(self) -> None:
         """Mark running jobs as failed; call once when the worker starts, as they died with the previous one."""
 
+    async def manifest_at(self, project_id: str, world_version: int) -> dict | None:
+        """The manifest of the newest finished job for `world_version`, else for the newest version before it."""
+
+    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+        """A finished job for `world_version` with `manifest`, without running anything (a rollback)."""
+
+    async def game_history(self, project_id: str) -> list[GameVersion]:
+        """Each finished job's game, oldest first."""
+
+    async def current_game(self, project_id: str) -> GameModule | None:
+        """The game of the newest finished job."""
+
+
+async def current_game(jobs: JobStore, project_id: str) -> GameModule | None:
+    manifest = await jobs.last_manifest(project_id)
+    return WorldManifest.model_validate(manifest).game if manifest else None
+
+
+def _republished(manifest: dict, world_version: int) -> dict:
+    return {**manifest, "world_version": world_version}
+
 
 def _new_job(project_id: str, world_version: int) -> Job:
     return Job(
@@ -75,6 +119,7 @@ async def run_job(
     search: PropSearch,
     llm: Any = None,
     rules_llm: Any = None,
+    fast_llm: Any = None,
 ) -> None:
     """Compile the world at `job.world_version`, translate it into viewer settings and have `rules_llm` write its
     game (reviewed by `llm`), check its quests, and record the result on the job. Never raises."""
@@ -87,7 +132,8 @@ async def run_job(
         manifest = await asyncio.to_thread(check_quests, manifest)
         if rules_llm is not None and llm is not None:
             brief = await repo.get_brief(job.project_id)
-            manifest = await build_game(manifest, previous, brief.render() if brief else "", rules_llm, llm)
+            plan = brief.render() if brief else ""
+            manifest = await build_game(manifest, previous, plan, rules_llm, llm, fast_llm or llm)
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
         await jobs.set_status(job.id, "failed", error=str(e))
@@ -102,6 +148,7 @@ async def run_worker(
     llm: Any = None,
     rules_llm: Any = None,
     poll_seconds: float = 1.0,
+    fast_llm: Any = None,
 ) -> None:
     """Run queued jobs one at a time, forever. Run a single worker: starting one fails running jobs."""
     await jobs.fail_interrupted()
@@ -115,7 +162,7 @@ async def run_worker(
             await asyncio.sleep(poll_seconds)
             continue
         log.info("running job %s (%s v%d)", job.id, job.project_id, job.world_version)
-        await run_job(job, repo, jobs, search, llm, rules_llm)
+        await run_job(job, repo, jobs, search, llm, rules_llm, fast_llm)
 
 
 class InMemoryJobStore:
@@ -164,6 +211,29 @@ class InMemoryJobStore:
     async def fail_interrupted(self) -> None:
         for job in [j for j in self._jobs.values() if j.status == "running"]:
             await self.set_status(job.id, "failed", error="interrupted by a worker restart")
+
+    def _done(self, project_id: str) -> list[Job]:
+        done = [j for j in self._jobs.values() if j.project_id == project_id and j.status == "done"]
+        return sorted(done, key=lambda j: j.created_at)
+
+    async def manifest_at(self, project_id: str, world_version: int) -> dict | None:
+        done = [j for j in self._done(project_id) if j.world_version <= world_version]
+        return self._manifests.get(max(done, key=lambda j: (j.world_version, j.created_at)).id) if done else None
+
+    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+        job = _new_job(project_id, world_version).model_copy(
+            update={"status": "done", "finished_at": datetime.now(UTC)}
+        )
+        self._jobs[job.id] = job
+        self._manifests[job.id] = _republished(manifest, world_version)
+        return job
+
+    async def game_history(self, project_id: str) -> list[GameVersion]:
+        found = (_game_version(j, self._manifests.get(j.id)) for j in self._done(project_id))
+        return [g for g in found if g]
+
+    async def current_game(self, project_id: str) -> GameModule | None:
+        return await current_game(self, project_id)
 
 
 class PgJobStore:
@@ -254,3 +324,48 @@ class PgJobStore:
                 .where(j.c.status == "running")
                 .values(status="failed", error="interrupted by a worker restart", finished_at=datetime.now(UTC))
             )
+
+    async def manifest_at(self, project_id: str, world_version: int) -> dict | None:
+        j = self.t.generation_jobs
+        query = (
+            select(j.c.manifest)
+            .where(j.c.project_id == project_id, j.c.status == "done", j.c.world_version <= world_version)
+            .order_by(j.c.world_version.desc(), j.c.created_at.desc())
+            .limit(1)
+        )
+        async with self.engine.connect() as conn:
+            return (await conn.execute(query)).scalar_one_or_none()
+
+    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+        now = datetime.now(UTC)
+        job = _new_job(project_id, world_version).model_copy(update={"status": "done", "finished_at": now})
+        async with self.engine.begin() as conn:
+            values = job.model_dump() | {"manifest": _republished(manifest, world_version)}
+            await conn.execute(insert(self.t.generation_jobs).values(**values))
+        return job
+
+    async def game_history(self, project_id: str) -> list[GameVersion]:
+        j = self.t.generation_jobs
+        game = j.c.manifest["game"]
+        query = (
+            select(
+                *self._job_columns,
+                game["modules"].label("modules"),
+                game["version"].label("game_version"),
+                game["changes"].label("changes"),
+            )
+            .where(j.c.project_id == project_id, j.c.status == "done")
+            .order_by(j.c.created_at)
+        )
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+        found = []
+        for r in rows:
+            m = r._mapping
+            job = Job(**{f: m[f] for f in Job.model_fields})
+            game_data = {"modules": m["modules"], "version": m["game_version"], "changes": m["changes"] or []}
+            found.append(_game_version(job, {"game": game_data}))
+        return [g for g in found if g]
+
+    async def current_game(self, project_id: str) -> GameModule | None:
+        return await current_game(self, project_id)

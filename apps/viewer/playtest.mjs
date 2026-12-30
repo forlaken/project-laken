@@ -1,5 +1,5 @@
 // Generation worker entry for play-testing a generated game (see src/runtime.ts and game.py):
-// `node --experimental-strip-types playtest.mjs < {"code", "manifest", "scenarios"}` prints
+// `node --experimental-strip-types playtest.mjs < {"game": {"modules"}, "manifest", "scenarios"}` prints
 // {"problems": [...], "scenarios": [...]}, where each scenario has its name, expect, the game's state()
 // afterwards, errors and a base64 JPEG screenshot.
 // Needs the built viewer (`npm run build`, for runtime.js) and Chrome: LAKEN_CHROME, or Playwright's Chromium.
@@ -13,7 +13,7 @@ const IDLE = { name: "idle", steps: [{ keys: [], seconds: 3 }], expect: "the gam
 
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const { code, manifest, scenarios } = JSON.parse(input);
+const { game, manifest, scenarios } = JSON.parse(input);
 const html = runtimePage(await readFile(RUNTIME, "utf8"));
 const browser = await chromium.launch({
   executablePath: process.env.LAKEN_CHROME || undefined,
@@ -23,7 +23,7 @@ const browser = await chromium.launch({
 
 const problems = [];
 const results = [];
-for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 6)]) {
+for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.stack || e)));
@@ -31,7 +31,7 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 6)]) {
   await page.setContent(html);
   await page.waitForFunction(() => window.laken);
   // not awaited: a start() that never finishes is caught by the wait below
-  await page.evaluate(([m, c]) => void window.laken.run(m, c), [manifest, code]);
+  await page.evaluate(([m, g]) => void window.laken.run(m, g), [manifest, game]);
   const started = await page
     .waitForFunction(() => window.laken.status().started || window.laken.status().errors.length, null, { timeout: START_MS })
     .then(() => page.evaluate(() => window.laken.status().started))
