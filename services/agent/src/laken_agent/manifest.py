@@ -150,6 +150,7 @@ class Scenario(BaseModel):
 class GameModule(BaseModel):
     """A generated game (see game.py), carried into later manifests until a new request changes it."""
 
+    contract: int = 1  # the runtime.ts contract the code was written for (1: it drew the whole world itself)
     code: str | None = None  # the module apps/viewer/src/runtime.ts runs; None until a first build passes
     controls: str = ""
     built: list[str] = []  # the requests the code includes

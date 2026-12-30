@@ -116,11 +116,12 @@ export interface Manifest {
   dialogues?: Dialogue[];
   quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
   translation_problems?: string[]; // units the translation stage left on the fixed layout, and why
-  game?: Game | null; // a generated game, played by GameFrame instead of this viewer once it has code
+  game?: Game | null; // the generated game GameFrame plays
 }
 
 /** A generated game: one module run by runtime.ts (see services/agent/src/laken_agent/game.py). */
 export interface Game {
+  contract?: number; // the runtime.ts contract the code was written for; older code isn't run
   code: string | null;
   controls: string;
   failed?: Record<string, string>;

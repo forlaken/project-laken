@@ -1,9 +1,10 @@
 """Game-building stage of a generation job: Gemini writes the whole game, and it ships only after review.
 
-The writer (Gemini 4 Neon) gets the plan, the manifest and any requests, and writes one JavaScript module whose
-`start({THREE, RAPIER, canvas, hud, manifest})` builds and runs everything the player sees: terrain, player,
-camera, controls, characters, mechanics, quests and HUD (contract in apps/viewer/src/runtime.ts). It also
-writes play-test scenarios. Every draft must pass, in order:
+The viewer's fixed code draws exactly the world data as wireframes: terrain and a placeholder per entity
+(apps/viewer/src/runtime.ts). The writer (Gemini 4 Neon) gets the plan, the manifest and any requests, and
+writes one JavaScript module whose `start(ctx)` adds the behaviour: player, camera, controls, realistic physics,
+every mechanic, dialogue, quests and a plain HUD, inventing nothing beyond what was asked. It also writes
+play-test scenarios. Every draft must pass, in order:
 
 1. the play test: `node apps/viewer/playtest.mjs` runs the scenarios in headless Chrome and reports errors,
    a failed start or a frozen page;
@@ -30,6 +31,7 @@ from .manifest import GameModule, Scenario, WorldManifest
 from .tuning import run_node
 
 MAX_ATTEMPTS = 4
+CONTRACT = 2  # the apps/viewer/src/runtime.ts contract; code written for another isn't kept
 PLAYTEST_SECONDS = 240
 KEPT_SCENARIOS = 6  # the play test runs at most this many, plus an idle one
 FIRST_BUILD = "the game as planned"
@@ -58,7 +60,8 @@ async def build_game(
 ) -> WorldManifest:
     """The manifest with the previous game carried over, and written or edited for anything new that was asked."""
     game = WorldManifest.model_validate(previous).game if previous else None
-    game = game if game and game.code else GameModule()  # until a first build passes, everything is new
+    # until a first build passes for this contract, everything is new
+    game = game if game and game.code and game.contract == CONTRACT else GameModule()
     new = [r for r in _asks(manifest, game) if r not in game.built and r not in game.failed]
     if not new:
         return manifest.model_copy(update={"game": game})
@@ -71,6 +74,7 @@ async def build_game(
         )
     built = game.model_copy(
         update={
+            "contract": CONTRACT,
             "code": draft.code,
             "controls": draft.controls,
             "built": game.built + new,

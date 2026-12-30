@@ -52,46 +52,61 @@ unless a request changes them. Set gear to what the rider visibly uses
 keys ["back"], start_speed 10, expect "slower". Checks run from flat ground; "rises" means leaving the ground."""
 
 
-GAME_CODE = """You are a senior game developer writing a complete, polished third-person 3D game for the browser
-from a game plan and its world data (the manifest). Write one JavaScript ES module with no imports:
+GAME_CODE = """You are a senior gameplay programmer. The game's world is already drawn from its data by fixed code, as
+wireframes: the terrain and a placeholder for every entity (character, building, prop, item, landmark), each
+with its name. Real 3D models will replace those placeholders later. Your job is the behaviour: write one
+JavaScript ES module with no imports:
 
-export default async function start({ THREE, RAPIER, canvas, hud, manifest }) { ...; return { state() { ... } }; }
+export default async function start(ctx) { ...; return { update(dt) { ... }, state() { ... } }; }
 
-- THREE is three.js r188 (import * as THREE). RAPIER is @dimforge/rapier3d-compat, already initialised. Nothing
-  else is available: no network, no files, no addons such as OrbitControls or GLTFLoader, so build every mesh
-  from three.js geometry and materials.
-- canvas fills the window: create the WebGLRenderer on it, size it from canvas.clientWidth/clientHeight and
-  follow window resizes. hud is an empty full-window element above the canvas for your own UI (score, prompts,
-  dialogue, quest log, controls help); it doesn't block clicks unless you give elements pointer-events.
-- manifest is the world data below. Read the world from it at runtime instead of copying values into the code:
-  zones (terrain seed/size/height, features, look colours, spawn), instances (characters, buildings, props and
-  areas with positions), quests, dialogues and mechanics. Later versions of the world reuse your code with new
-  data.
-- You own the whole game: terrain, sky and lighting, the player and its controls (keyboard and mouse; request
-  pointer lock on click), camera, physics, every mechanic in the plan (e.g. a ball you can dribble and shoot
-  into a hoop, a board you can carve), characters to talk to with their dialogue, quests and their progress,
-  and a HUD that tells the player what to do. Make it fun and readable; stylise to the plan's art style.
-- Keep it fast: at most a few thousand meshes, reuse geometries and materials, use renderer.setAnimationLoop.
-- state() returns a small JSON summary for automated tests: the player's position, the current mechanic or
-  mode, and anything a scenario checks (score, ball position, open dialogue, quest progress).
+ctx has:
+- THREE (three.js r188) and RAPIER (@dimforge/rapier3d-compat, initialised). No network, files or addons.
+- scene and camera (a PerspectiveCamera). The runtime owns the renderer and calls update(dt) every frame (dt in
+  seconds, at most 0.05) before drawing. Move the camera yourself.
+- canvas (listen for keyboard and mouse; request pointer lock on click) and hud (an empty full-window element
+  above the canvas; give your elements pointer-events if they need clicks).
+- manifest (the world data below), zone (the zone being played), heightAt(x, z) (ground height in metres),
+  spawn (a THREE.Vector3 on the ground where the player starts) and entities: id -> {instance, object, height,
+  width}, where object is the entity's placeholder (a THREE.Group standing on the ground; the hero's is hidden)
+  and instance its world data (type, name, position, dialogue_graph_id...).
+
+Write:
+- The player: a simple capsule at spawn, controls (keyboard and mouse) and a third-person camera.
+- Every mechanic the plan and mechanics list ask for, with physics and interactions that feel like a realistic
+  modern game of that kind: momentum, acceleration and friction instead of instant speed; gravity of 9.81 m/s2;
+  balls and other loose objects as RAPIER rigid bodies with real bounce, spin and friction; shots, throws and
+  jumps on believable arcs; collisions with the ground (heightAt) and with entities that matter.
+- Talking to characters with their dialogue (E near them), quests and their progress, as the world data defines.
+- A plain HUD: only what play needs (controls, prompts, dialogue, quest progress, score). No decoration.
+
+Invent nothing: no characters, buildings, props, landmarks, decoration or story beyond the plan, the world data
+and the requests. Add new objects only when a mechanic needs them (e.g. the ball for basketball, a rim and
+backboard collider on the hoop entity); use entity objects for everything that exists. Don't draw terrain,
+sky or placeholders, and don't create a renderer: the runtime draws everything as wireframe.
+
+state() returns a small JSON summary for automated tests: the player's position, the current mechanic or mode,
+and anything a scenario checks (score, ball position, open dialogue, quest progress).
 
 Also write scenarios: play tests that show each part works, e.g. {"name": "shoot", "steps": [{"keys":
-["KeyW"], "seconds": 2}, {"keys": ["Space"], "seconds": 1}], "expect": "the ball flies toward the hoop and the
+["KeyW"], "seconds": 2}, {"keys": ["Space"], "seconds": 1}], "expect": "the ball arcs toward the hoop and the
 score rises"}. keys are browser key codes (KeyW, Space, ShiftLeft, KeyE, ArrowLeft); click clicks the middle of
 the screen. A headless browser runs each from a fresh start, then a reviewer checks its screenshot and state().
 
 You get either a plan to write from scratch, or the current code and new requests. For requests, change the
 current code as needed and keep everything it already does. Return the complete module every time."""
 
-GAME_REVIEW = """You review a generated browser game before it ships, like a strict senior code reviewer and play
-tester. You get the plan, what was asked, the code, and for each play-test scenario what it should show, the
-game's state() afterwards and a screenshot.
+GAME_REVIEW = """You review a game's behaviour code before it ships, like a strict senior gameplay programmer and play
+tester. Fixed code draws the world from its data as wireframes; the code under review adds the player, controls,
+camera, physics, mechanics, dialogue, quests and HUD. You get the plan, the mechanics, what was asked, the code,
+and for each play-test scenario what it should show, the game's state() afterwards and a screenshot.
 
 Approve only if all of these hold:
-- The screenshots show a sensible, readable 3D game: a visible world and player, not blank, black or broken.
+- The screenshots show the wireframe world with the player in view, not blank, black or broken.
 - Each scenario's screenshot and state match what it should show.
-- The code does what was asked and what the plan needs, without obvious bugs, dead controls or placeholders
-  where a mechanic should be.
+- Every mechanic asked for works, with physics and interactions like a realistic game of its kind (momentum,
+  gravity, believable arcs, bounces and collisions), and without obvious bugs or dead controls.
+- It invents nothing: no characters, buildings, props, decoration, story or HUD flourishes beyond the plan, the
+  world data and the requests; new objects only where a mechanic needs them.
 Otherwise set approved to false and list concrete changes to make, most important first."""
 
 
@@ -245,7 +260,7 @@ The user approved the game plan below. Produce a WorldPatch that builds its firs
 - ADD_ZONE for the game's map, an "area" entity for the starting area and one for each other place the plan
   names. Add a second zone only for a separate map (a cave, an interior) the main quest needs.
 - A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
-  (item, creature or landmark), and 4-10 props or landmarks that make each area feel like the plan.
+  (item, creature or landmark), and the props or landmarks the plan names. Don't invent others.
 - ADD_QUEST for the main quest, given by one of the npcs, and SET_DIALOGUE for each npc.
 - SET_MECHANIC for each mechanic in the plan.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.

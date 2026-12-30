@@ -174,7 +174,7 @@ export function App() {
 
   if (error) return <div className="msg">{error}</div>;
   if (!manifest) return <div className="msg">Loading…</div>;
-  if (manifest.game?.code && !new URLSearchParams(location.search).has("classic")) return <GameFrame manifest={manifest} />;
+  if (!new URLSearchParams(location.search).has("classic")) return <GameFrame manifest={manifest} />; // ?classic=1: the old viewer
   const zone = manifest.zones.find((z) => z.id === spot?.zoneId);
   if (!spot || !zone) return <div className="msg">This world has no zones.</div>;
   // The player stands in for the hero, so the hero isn't drawn twice.

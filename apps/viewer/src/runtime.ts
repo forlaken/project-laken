@@ -1,13 +1,49 @@
 /**
- * Runs a Gemini-written game module (see services/agent/src/laken_agent/game.py), bundled as runtime.js and
- * inlined into src/runtimePage.ts. GameFrame shows that page in a sandboxed iframe and posts {manifest, code};
- * the headless play test (playtest.mjs) calls `window.laken.run` itself and reads `window.laken.status()`.
+ * The game viewer's fixed shell, bundled as runtime.js and inlined into src/runtimePage.ts. GameFrame shows
+ * that page in a sandboxed iframe and posts {manifest, code}; the headless play test (playtest.mjs) calls
+ * `window.laken.run` itself and reads `window.laken.status()`.
  *
- * The module's default export is `start({THREE, RAPIER, canvas, hud, manifest})`. It owns everything on
- * screen and may return `{state()}`, a JSON summary of the game (player position, score...) for the tests.
+ * Fixed code draws exactly what the world data holds, as wireframes: the zone's terrain (terrain.ts, the same
+ * ground as the map and tests) and every entity as a placeholder sized by type, with its name. The game
+ * module, written by Gemini (services/agent/src/laken_agent/game.py), or walking.ts until one exists, adds the
+ * behaviour: player, camera, controls, physics, mechanics, dialogue and quests. It never draws the world itself,
+ * and whatever it adds is turned into wireframe too, so a real model can later replace each entity's placeholder.
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
+import { shapeFor } from "./look.ts";
+import type { Instance, Manifest } from "./manifest";
+import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
+import { walking } from "./walking.ts";
+
+/** An entity from the world data and the wireframe placeholder standing for it (hidden for the hero). */
+export interface Entity {
+  instance: Instance;
+  object: THREE.Object3D;
+  height: number;
+  width: number;
+}
+
+/** What a game module's `start(ctx)` gets. */
+export interface GameContext {
+  THREE: typeof THREE;
+  RAPIER: typeof RAPIER;
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  canvas: HTMLCanvasElement;
+  hud: HTMLElement;
+  manifest: Manifest;
+  zone: Manifest["zones"][number];
+  heightAt: (x: number, z: number) => number;
+  entities: Record<string, Entity>;
+  spawn: THREE.Vector3; // where the player starts, on the ground
+}
+
+/** What `start(ctx)` returns: `update(dt)` runs every frame before drawing; `state()` summarises it for tests. */
+export interface Game {
+  update?: (dt: number) => void;
+  state?: () => unknown;
+}
 
 export interface GameStatus {
   started: boolean;
@@ -17,7 +53,7 @@ export interface GameStatus {
 }
 
 const status: GameStatus = { started: false, frames: 0, errors: [], state: null };
-let game: { state?: () => unknown } | undefined;
+let game: Game | undefined;
 
 function fail(error: unknown) {
   const text = String((error as Error)?.stack || error);
@@ -31,21 +67,129 @@ function fail(error: unknown) {
 }
 addEventListener("error", (e) => fail(e.error ?? e.message));
 addEventListener("unhandledrejection", (e) => fail(e.reason));
-const tick = () => {
-  status.frames++;
-  requestAnimationFrame(tick);
-};
-requestAnimationFrame(tick);
 
-async function run(manifest: unknown, code: string) {
+const wires = new WeakMap<THREE.Material, THREE.Material>();
+/** The wireframe version of a material: same colour, no shading or textures. */
+function wire(material: THREE.Material): THREE.Material {
+  if ((material as THREE.MeshBasicMaterial).wireframe && material.type === "MeshBasicMaterial") return material;
+  let w = wires.get(material);
+  if (!w) {
+    const m = material as THREE.MeshStandardMaterial;
+    w = new THREE.MeshBasicMaterial({
+      color: m.color ?? 0xffffff,
+      vertexColors: m.vertexColors,
+      wireframe: true,
+      transparent: m.transparent,
+      opacity: m.opacity,
+    });
+    wires.set(material, w);
+  }
+  return w;
+}
+function wireframe(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.material = Array.isArray(mesh.material) ? mesh.material.map(wire) : wire(mesh.material);
+  });
+}
+
+/** Builds the zone the player starts in, from the world data only. */
+function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement) {
+  const hero = manifest.instances.find((i) => i.type === "hero");
+  const zone = manifest.zones.find((z) => z.id === hero?.zone_id) ?? manifest.zones[0];
+  const ground = groundsOf(manifest)[zone.id];
+  const height = (x: number, z: number) => heightAt(ground, x, z);
+  scene.background = new THREE.Color("#0b1020");
+  scene.fog = new THREE.Fog("#0b1020", 60, ground.look.fog || zone.terrain.size);
+  scene.add(new THREE.Mesh(terrainGeometry(ground), new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true })));
+  ground.features.forEach((f, i) => {
+    if (f.kind !== "lake") return;
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(f.width, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ground.look.water }));
+    lake.position.set(f.points[0].x, ground.levels[i], f.points[0].z);
+    scene.add(lake);
+  });
+  const entities: Record<string, Entity> = {};
+  const tags: [THREE.Vector3, HTMLElement, boolean][] = [];
+  for (const instance of manifest.instances.filter((i) => i.zone_id === zone.id)) {
+    const [x, , z] = instance.position;
+    const object = new THREE.Group();
+    object.name = instance.id;
+    object.position.set(x, height(x, z), z);
+    object.rotation.y = (instance.rotation_y * Math.PI) / 180;
+    let size = { height: 0, width: 0 };
+    if (instance.type !== "area") {
+      const shape = shapeFor(instance);
+      size = shape;
+      const r = shape.width / 2;
+      const geometry =
+        shape.kind === "capsule" ? new THREE.CapsuleGeometry(r, shape.height - 2 * r, 4, 8) : new THREE.BoxGeometry(shape.width, shape.height, shape.width);
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: shape.color }));
+      mesh.position.y = shape.height / 2;
+      object.add(mesh);
+      object.visible = instance.type !== "hero"; // the game's player stands in for the hero
+    }
+    scene.add(object);
+    entities[instance.id] = { instance, object, ...size };
+    if (instance.type === "hero") continue;
+    const tag = labels.appendChild(document.createElement("div"));
+    tag.className = instance.type === "area" ? "tag area" : "tag";
+    tag.textContent = instance.name;
+    tags.push([object.position.clone().setY(object.position.y + (instance.type === "area" ? 8 : size.height + 0.4)), tag, instance.type === "area"]);
+  }
+  const [sx, , sz] = hero?.position ?? zone.spawn;
+  const spawn = new THREE.Vector3(sx, height(sx, sz), sz);
+  return { zone, height, entities, spawn, tags };
+}
+
+/** Places each name tag over its entity on screen; tags behind the camera or far away are hidden. */
+function placeTags(tags: [THREE.Vector3, HTMLElement, boolean][], camera: THREE.Camera) {
+  const p = new THREE.Vector3();
+  for (const [at, tag, always] of tags) {
+    p.copy(at).project(camera);
+    const near = always || at.distanceTo(camera.position) < 60;
+    tag.style.display = p.z < 1 && near ? "" : "none";
+    tag.style.transform = `translate(-50%, -100%) translate(${((p.x + 1) / 2) * innerWidth}px, ${((1 - p.y) / 2) * innerHeight}px)`;
+  }
+}
+
+async function run(manifest: Manifest, code: string | null) {
   try {
     await RAPIER.init();
-    const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-    const module = await import(/* @vite-ignore */ url);
-    const canvas = document.getElementById("game")!;
+    const canvas = document.getElementById("game") as HTMLCanvasElement;
     const hud = document.getElementById("hud")!;
-    game = await module.default({ THREE, RAPIER, canvas, hud, manifest });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 3000);
+    const resize = () => {
+      renderer.setSize(innerWidth, innerHeight, false);
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+    };
+    resize();
+    addEventListener("resize", resize);
+    const scene = new THREE.Scene();
+    const world = buildWorld(manifest, scene, document.getElementById("tags")!);
+    camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
+    camera.lookAt(world.spawn);
+    const start = code ? (await import(/* @vite-ignore */ URL.createObjectURL(new Blob([code], { type: "text/javascript" })))).default : walking;
+    const ctx: GameContext = { THREE, RAPIER, scene, camera, canvas, hud, manifest, zone: world.zone, heightAt: world.height, entities: world.entities, spawn: world.spawn };
+    game = (await start(ctx)) ?? {};
     status.started = true;
+    let last = performance.now();
+    renderer.setAnimationLoop((now) => {
+      status.frames++;
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      try {
+        game?.update?.(dt);
+      } catch (e) {
+        fail(e);
+        game = { state: game?.state }; // one report, not one per frame
+      }
+      wireframe(scene);
+      placeTags(world.tags, camera);
+      renderer.render(scene, camera);
+    });
     canvas.focus();
   } catch (e) {
     fail(e);
@@ -66,6 +210,6 @@ Object.assign(window, { laken: { run, status: snapshot } });
 // other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
-    run(e.data.manifest, e.data.code);
+    run(e.data.manifest, e.data.code ?? null);
 });
 parent.postMessage({ type: "laken:ready" }, "*");

@@ -18,6 +18,10 @@ const STYLE = `
   #game { width: 100%; height: 100%; display: block; outline: none; }
   #hud { position: fixed; inset: 0; pointer-events: none; color: #fff; }
   #hud * { pointer-events: auto; }
+  #tags { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .tag { position: absolute; left: 0; top: 0; padding: 1px 6px; border-radius: 4px; background: #000a; color: #fff;
+         font-size: 12px; white-space: nowrap; }
+  .tag.area { background: #1e40afbf; font-size: 15px; font-weight: 600; }
   #crash { position: fixed; bottom: 0; left: 0; right: 0; margin: 0; padding: 8px 12px; background: #7f1d1dcc;
            color: #fff; font-size: 12px; white-space: pre-wrap; }`;
 
@@ -31,6 +35,7 @@ export function runtimePage(js: string): string {
 </head>
 <body>
 <canvas id="game" tabindex="0"></canvas>
+<div id="tags"></div>
 <div id="hud"></div>
 <script>${js.replaceAll("</script", "<\/script")}</script>
 </body>
