@@ -199,8 +199,9 @@ def _apply(
         ]
         if unit == zone_id and s.look:
             looks[zone_id] = s.look
+        movable = _movable(world, members)
         for p in s.placements:
-            if p.id in members:
+            if p.id in movable:
                 position = (inside(p.x), 0.0, inside(p.z))
                 instances[p.id] = instances[p.id].model_copy(update={"position": position, "rotation_y": p.rotation_y})
     positions = {i.id: i.position for i in instances.values()}
