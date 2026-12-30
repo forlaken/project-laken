@@ -298,6 +298,8 @@ async def _write(
     task += "## Asked for\n- " + "\n- ".join(asks)
     messages: list[BaseMessage] = [SystemMessage(prompts.GAME_CODE), HumanMessage(task)]
     problem = "no valid game was written"
+    changed: dict[str, ModuleDraft] = {}  # written so far: a retry only returns the modules it fixes
+    new_scenarios: list[Scenario] = []
     for _ in range(MAX_ATTEMPTS):
         work.attempts += 1
         try:
@@ -311,15 +313,18 @@ async def _write(
         work.written += sum(len(m.code) for m in draft.modules)
         written = {m.name for m in draft.modules}
         errors = [f"module {n} wasn't asked for: write only {', '.join(sorted(scope))}" for n in written - scope]
-        errors += [f"module {n} is missing" for n in sorted(new - written)]
+        errors += [f"module {n} is missing" for n in sorted(new - written - set(changed))]
         if errors:
             problem = "; ".join(errors)
             feedback = "Fix this:\n- " + "\n- ".join(errors)
         else:
+            changed |= {m.name: m for m in draft.modules}
+            new_scenarios = [s for s in draft.scenarios if s.module in changed] + new_scenarios
+            draft = draft.model_copy(update={"modules": list(changed.values())})
             modules = _order(
-                [m for m in base if m.name not in written] + [Module(**m.model_dump()) for m in draft.modules]
+                [m for m in base if m.name not in changed] + [Module(**m.model_dump()) for m in changed.values()]
             )
-            kept = _kept([s for s in draft.scenarios if s.module in written], scenarios)
+            kept = _kept(new_scenarios, scenarios)
             test = await _playtest(modules, manifest, kept)
             if test["problems"]:
                 problem = "the play test failed: " + "; ".join(test["problems"])
@@ -331,6 +336,7 @@ async def _write(
                 problem = "the reviewer didn't approve it: " + review.feedback
                 feedback = "The reviewer didn't approve it. Fix this:\n" + review.feedback
         log.warning("game attempt failed: %s", problem)
+        feedback += " Return only the modules you change; the others from your earlier answers are kept."
         messages += [AIMessage(draft.model_dump_json()), HumanMessage(feedback)]
     return None, problem
 

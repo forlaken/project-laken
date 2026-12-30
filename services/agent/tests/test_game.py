@@ -57,13 +57,22 @@ async def first_game(monkeypatch, m=None):
 async def test_the_first_build_writes_every_module_after_play_test_and_review(monkeypatch):
     calls = playtests(monkeypatch, FAIL, PASS, PASS)
     ride = Scenario(name="ride", module="lift", steps=[{"keys": ["KeyE"], "seconds": 1}], expect="on the lift")
-    writer = drafts(FULL, [module("core")], FULL, FULL, scenarios=[ride])
+    fixed = [module("lift", code=CODE + "// chairs")]
+    writer = drafts(FULL, [module("core")], fixed, scenarios=[ride])
     game = (await build_game(manifest(), None, "plan", writer, reviews((False, "no chairs"), (True, "")))).game
     assert [m.name for m in game.modules] == ["core", "lift", "dialogue"] and game.version == 1
+    assert game.modules[1].code.endswith("chairs")  # a retry returns only the modules it fixes
     assert game.built == [FIRST_BUILD, "mechanic: lift"] and game.scenarios == [ride]
     feedback = [m.content for m in writer.calls[-1][1][3::2]]
-    assert "frozen" in feedback[0] and "module dialogue is missing" in feedback[1] and "no chairs" in feedback[2]
-    assert len(calls) == 3 and game.last_build["kind"] == "rebuild" and game.last_build["attempts"] == 4
+    assert "frozen" in feedback[0] and "no chairs" in feedback[1]
+    assert len(calls) == 3 and game.last_build["kind"] == "rebuild" and game.last_build["attempts"] == 3
+
+
+async def test_a_first_build_needs_every_module(monkeypatch):
+    playtests(monkeypatch, PASS)
+    writer = drafts([module("core")], FULL)
+    game = (await build_game(manifest(), None, "plan", writer, reviews((True, "")))).game
+    assert "module dialogue is missing" in writer.calls[-1][1][3].content and len(game.modules) == 3
 
 
 async def test_nothing_new_reuses_the_game(monkeypatch):
