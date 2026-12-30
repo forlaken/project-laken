@@ -217,6 +217,7 @@ export function App() {
         </select>
         {manifest.mechanics?.map((m) => <div key={m.id}>{mechanicHint(m, playable.includes(m), m === current)}</div>)}
         <QuestTracker m={manifest} progress={progress} />
+        {manifest.translation_problems?.map((p) => <div key={p} className="note">{p}</div>)}
         <div>Click or arrows to look around · WASD move · Shift run · Space jump · E talk · J quests · M map · Esc frees the mouse</div>
       </div>
     </KeyboardControls>

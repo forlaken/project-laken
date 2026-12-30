@@ -37,16 +37,25 @@ class Runtime:
         await self.stack.aclose()
 
 
-def gemini_models(settings: Settings):
-    from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
+def gemini_chat(settings: Settings, model: str):
+    """A Gemini chat model using the service's key, retries and temperature."""
+    from langchain_google_genai import ChatGoogleGenerativeAI
 
     key = settings.resolved_gemini_key()
     if not key:
         raise RuntimeError("Set GEMINI_API_KEY (or LAKEN_GEMINI_API_KEY) to use Gemini")
     extra = {} if settings.chat_temperature is None else {"temperature": settings.chat_temperature}
-    llm = ChatGoogleGenerativeAI(model=settings.chat_model, google_api_key=key, max_retries=3, **extra)
+    return ChatGoogleGenerativeAI(model=model, google_api_key=key, max_retries=3, **extra)
+
+
+def gemini_models(settings: Settings):
+    from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+    llm = gemini_chat(settings, settings.chat_model)
     embeddings = GoogleGenerativeAIEmbeddings(
-        model=settings.embedding_model, google_api_key=key, output_dimensionality=settings.embedding_dim
+        model=settings.embedding_model,
+        google_api_key=settings.resolved_gemini_key(),
+        output_dimensionality=settings.embedding_dim,
     )
     return llm, embeddings
 

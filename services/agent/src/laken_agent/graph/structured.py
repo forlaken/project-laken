@@ -11,9 +11,13 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel
 
 _DROP = {"$defs", "discriminator", "title", "default"}
+# Number bounds and list lengths: Gemini rejects schemas with many of them as having "too many states".
+_BOUNDS = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minItems", "maxItems"}
 
 
-def gemini_schema(model: type[BaseModel]) -> dict[str, Any]:
+def gemini_schema(model: type[BaseModel], loose: bool = False) -> dict[str, Any]:
+    """`model`'s JSON schema in the form Gemini accepts; `loose` leaves out bounds, which Pydantic still checks."""
+    drop = _DROP | _BOUNDS if loose else _DROP
     root = model.model_json_schema()
     defs = root.get("$defs", {})
 
@@ -26,7 +30,7 @@ def gemini_schema(model: type[BaseModel]) -> dict[str, Any]:
             return walk(defs[node["$ref"].rsplit("/", 1)[-1]])
         out: dict[str, Any] = {}
         for key, value in node.items():
-            if key in _DROP:
+            if key in drop:
                 continue
             if key == "const":
                 out["enum"] = [value]
@@ -45,7 +49,10 @@ def gemini_schema(model: type[BaseModel]) -> dict[str, Any]:
     return schema
 
 
-def structured[M: BaseModel](llm: Any, model: type[M]) -> Runnable:
-    """`llm.with_structured_output` that works for nested/union models on Gemini and returns a validated `model`."""
-    raw = llm.with_structured_output(gemini_schema(model), method="json_schema")
+def structured[M: BaseModel](llm: Any, model: type[M], loose: bool = False) -> Runnable:
+    """`llm.with_structured_output` that works for nested/union models on Gemini and returns a validated `model`.
+
+    Pass `loose` for large nested models: Gemini then isn't told the bounds, and Pydantic rejects answers outside them.
+    """
+    raw = llm.with_structured_output(gemini_schema(model, loose), method="json_schema")
     return raw | RunnableLambda(lambda data: data if isinstance(data, model) else model.model_validate(data))

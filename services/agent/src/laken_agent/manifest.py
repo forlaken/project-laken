@@ -9,9 +9,9 @@ import hashlib
 import math
 import re
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, Field
 
 from .memory.semantic import Prop
 from .world.apply import validate_world
@@ -45,8 +45,59 @@ class Instance(BaseModel):
     dialogue_graph_id: str | None
 
 
+def _hex(colour: str) -> str:
+    """`colour` as #rrggbb in lower case. Models sometimes double or drop the '#', so any number is accepted."""
+    colour = "#" + colour.strip().lstrip("#")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", colour):
+        raise ValueError(f"{colour!r} is not a colour like #a1b2c3")
+    return colour.lower()
+
+
+Colour = Annotated[str, AfterValidator(_hex)]
+FeatureKind = Literal["peak", "ridge", "valley", "plateau", "cliff", "lake", "river", "road"]
+
+
+class XZ(BaseModel):
+    """A spot on the ground in metres from the zone centre: +x is east, +z is south. The terrain sets the height."""
+
+    x: float
+    z: float
+
+
+class TerrainFeature(BaseModel):
+    """A landform added to a zone's base hills. apps/viewer/src/terrain.ts draws it."""
+
+    kind: FeatureKind
+    points: list[XZ] = Field(
+        min_length=1, max_length=12, description="The centre of a peak, valley, plateau or lake; a line for the rest"
+    )
+    width: float = Field(gt=0, le=600, description="Radius, or for a line how far it reaches to each side, in metres")
+    height: float = Field(
+        ge=0, le=300, description="Metres raised (peak, ridge, cliff, plateau) or lowered (valley, lake, river)"
+    )
+    owner: str | None = None  # the zone or area whose settings these are, set by the translation stage
+
+
+class Look(BaseModel):
+    """How a zone is coloured and lit."""
+
+    ground: Colour
+    snow: Colour = "#f4f7fb"
+    snow_line: float | None = Field(default=None, description="Ground higher than this many metres shows snow")
+    water: Colour = "#3b7ea1"
+    road: Colour = "#8b7355"
+    sky: Colour
+    sun: float = Field(default=1.2, ge=0.2, le=2.5, description="Sunlight strength")
+    sun_azimuth: float = Field(default=135, ge=0, le=360, description="Compass degrees the sun shines from, 0 north")
+    sun_elevation: float = Field(default=45, ge=5, le=90, description="Degrees above the horizon")
+    fog: float = Field(default=0, ge=0, description="Metres at which fog hides everything; 0 for the zone's size")
+
+
 class ZoneManifest(BaseModel):
-    """A zone's terrain, sky and the point where the player starts."""
+    """A zone's terrain, sky and the point where the player starts.
+
+    `features` and `look` come from the translation stage; without them the viewer draws base hills in biome colours.
+    """
 
     id: str
     name: str
@@ -55,6 +106,8 @@ class ZoneManifest(BaseModel):
     sky_preset: str
     terrain: TerrainParams
     spawn: Point
+    features: list[TerrainFeature] = []
+    look: Look | None = None
 
 
 class Tested(BaseModel):
@@ -83,6 +136,8 @@ class WorldManifest(BaseModel):
     rules: list[Rule]
     mechanics: list[ManifestMechanic] = []
     quest_problems: list[str] = []  # set by the quest check: why a quest can't be played to the end
+    sources: dict[str, str] = {}  # set by the translation stage: unit id -> fingerprint of the data it translated
+    translation_problems: list[str] = []  # set by the translation stage: units left on the fixed layout, and why
 
 
 class ManifestError(Exception):
@@ -194,7 +249,7 @@ async def match_assets(world: WorldState, search: PropSearch) -> dict[str, str]:
     }
 
 
-def _spawn(zone_id: str, world: WorldState, positions: dict[str, Point]) -> Point:
+def spawn_point(zone_id: str, world: WorldState, positions: dict[str, Point]) -> Point:
     """Where the player starts in a zone: at the hero, else at the zone's first area, else at the centre."""
     for kind in ("hero", "area"):
         ids = sorted(e.id for e in world.entities.values() if e.zone_id == zone_id and e.type == kind)
@@ -212,7 +267,7 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
     zones = [
         ZoneManifest(
             **z.model_dump(include={"id", "name", "biome", "description", "sky_preset", "terrain"}),
-            spawn=_spawn(z.id, world, positions),
+            spawn=spawn_point(z.id, world, positions),
         )
         for z in world.zones.values()
     ]

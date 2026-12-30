@@ -9,6 +9,35 @@ export interface Terrain {
   roughness: number;
 }
 
+/** A spot on the ground in metres from the zone centre: +x east, +z south. */
+export interface XZ {
+  x: number;
+  z: number;
+}
+
+/** A landform on a zone's base hills, set by the translation stage; terrain.ts draws it. */
+export interface Feature {
+  kind: "peak" | "ridge" | "valley" | "plateau" | "cliff" | "lake" | "river" | "road";
+  points: XZ[]; // one centre, or a line
+  width: number; // radius, or how far a line reaches to each side
+  height: number; // metres raised, lowered, or deep
+  owner: string | null; // the zone or area these settings belong to
+}
+
+/** A zone's colours and light, set by the translation stage. */
+export interface Look {
+  ground: string;
+  snow: string;
+  snow_line: number | null; // ground above this height shows snow
+  water: string;
+  road: string;
+  sky: string;
+  sun: number; // strength
+  sun_azimuth: number; // compass degrees the sun shines from, 0 north
+  sun_elevation: number; // degrees above the horizon
+  fog: number; // metres at which fog hides everything; 0 for the zone's size
+}
+
 export interface Zone {
   id: string;
   name: string;
@@ -17,6 +46,8 @@ export interface Zone {
   sky_preset: string;
   terrain: Terrain;
   spawn: Point;
+  features?: Feature[]; // missing in manifests made before the translation stage
+  look?: Look | null;
 }
 
 export interface Instance {
@@ -79,6 +110,7 @@ export interface Manifest {
   quests?: Quest[];
   dialogues?: Dialogue[];
   quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
+  translation_problems?: string[]; // units the translation stage left on the fixed layout, and why
 }
 
 /** Load the manifest named in the page URL: /play/?project=<id>&job=<id>. */

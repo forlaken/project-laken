@@ -1,11 +1,17 @@
 import { Html } from "@react-three/drei";
 import { CapsuleCollider, CuboidCollider, RigidBody } from "@react-three/rapier";
 import { useMemo } from "react";
-import { GROUND, shapeFor, skyFor } from "./look";
-import type { Instance, Zone } from "./manifest";
+import { shapeFor } from "./look";
+import type { Instance, Look, Zone } from "./manifest";
 import { heightAt, terrainGeometry, type Ground } from "./terrain";
 
-/** One zone: sky, lights, terrain and a placeholder for every instance in it. */
+/** Where the sun sits, 100 m out along its compass direction and elevation (north is -z). */
+function sunAt(look: Look): [number, number, number] {
+  const az = (look.sun_azimuth * Math.PI) / 180, el = (look.sun_elevation * Math.PI) / 180;
+  return [100 * Math.sin(az) * Math.cos(el), 100 * Math.sin(el), -100 * Math.cos(az) * Math.cos(el)];
+}
+
+/** One zone: sky, lights, terrain with its lakes, and a placeholder for every instance in it. */
 export function ZoneScene({ zone, ground, instances, marks }: {
   zone: Zone;
   ground: Ground;
@@ -13,19 +19,26 @@ export function ZoneScene({ zone, ground, instances, marks }: {
   marks: Record<string, string>; // quest markers shown before names: "!" offers a quest, "?" is where to go
 }) {
   const geometry = useMemo(() => terrainGeometry(ground), [ground]);
-  const sky = skyFor(zone.sky_preset);
-  const soil = GROUND[zone.biome] ?? "#7a7a7a";
+  const look = ground.look;
   return (
     <>
-      <color attach="background" args={[sky.color]} />
-      <fog attach="fog" args={[sky.color, 40, zone.terrain.size]} />
-      <hemisphereLight args={[sky.color, soil, 0.6 * sky.light]} />
-      <directionalLight position={[30, 50, 20]} intensity={sky.light} />
+      <color attach="background" args={[look.sky]} />
+      <fog attach="fog" args={[look.sky, 40, look.fog || zone.terrain.size]} />
+      <hemisphereLight args={[look.sky, look.ground, 0.6 * look.sun]} />
+      <directionalLight position={sunAt(look)} intensity={look.sun} />
       <RigidBody type="fixed" colliders="trimesh">
         <mesh geometry={geometry}>
-          <meshStandardMaterial color={soil} flatShading />
+          <meshStandardMaterial vertexColors flatShading />
         </mesh>
       </RigidBody>
+      {ground.features.map((f, i) =>
+        f.kind === "lake" ? (
+          <mesh key={i} position={[f.points[0].x, ground.levels[i], f.points[0].z]} rotation-x={-Math.PI / 2}>
+            <circleGeometry args={[f.width, 48]} />
+            <meshStandardMaterial color={look.water} transparent opacity={0.85} />
+          </mesh>
+        ) : null,
+      )}
       {instances.map((instance) =>
         instance.type === "area" ? (
           <AreaLabel key={instance.id} area={instance} ground={ground} />
