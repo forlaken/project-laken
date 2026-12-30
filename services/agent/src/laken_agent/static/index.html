@@ -215,7 +215,7 @@ async function refresh() {
     if (!(w.mechanics || {}).walking) node(tree, "mechanic-walking", "controls", "On-foot controls", 1);
   }
   // chats about something since removed from the world stay reachable
-  chats.map(c => topicOf(c.thread_id)).filter(t => !(t in names)).forEach(t => node(tree, t, "removed", t.split("-").slice(1).join("-"), 1));
+  [...new Set(chats.map(c => topicOf(c.thread_id)))].filter(t => !(t in names)).forEach(t => node(tree, t, "removed", t.split("-").slice(1).join("-"), 1));
   const chat = chats.find(c => c.thread_id === currentThread());
   $("topic").textContent = names[topicOf(currentThread())] || topicOf(currentThread());
   $("topic").appendChild(span("t", chat ? chat.title : "new chat"));
