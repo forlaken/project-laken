@@ -11,7 +11,12 @@ through structured WorldPatch operations that are validated and committed for yo
 PLANNING = """You are in the planning conversation for a new game; nothing has been built yet. Talk like a warm,
 enthusiastic creative partner: natural prose, no headings, no checklists, never mention fields or schemas."""
 
-PATCH_GUIDELINES = """Guidelines:
+MECHANICS = """The game runtime plays exploring, talking and quests, plus this fixed mechanic catalog:
+- board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
+Any other mechanic (e.g. hunting, fishing, crafting, combat) is not playable yet."""
+
+PATCH_GUIDELINES = (
+    """Guidelines:
 - Ids are lowercase snake_case, unique, and descriptive (e.g. "npc_blacksmith", "emerald_cove").
 - Reference only ids that exist in the world or are created earlier in the same patch. Create a zone first
   if the world has none.
@@ -29,7 +34,14 @@ PATCH_GUIDELINES = """Guidelines:
 - Quests need an npc giver and an existing target; avoid prerequisite cycles.
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
-  rule with LOCK_RULE using its existing id, instead of adding a second rule beside it."""
+  rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
+- For each gameplay mechanic the user wants, add SET_MECHANIC: kind is the catalog mechanic that plays it, or the
+  closest stand-in (null if none fits); tune speed and grip to the setting; describe in missing what the catalog
+  can't play yet. Also build what you can from entities and quests (for hunting: creatures to track and a quest
+  to find them).
+"""
+    + MECHANICS
+)
 
 
 def _context_block(ctx: dict) -> str:
@@ -120,6 +132,10 @@ Each turn, do two things in one response:
      complete and already summarized, just reply with one short excited sentence that you're building it now.
      If it is complete but not yet summarized, present the game plan as above and set summarized instead.
      If they want to build before the plan is complete, say what's still needed and offer to pick defaults.
+   - In the game plan, mark each mechanic as playable, played by a stand-in (say which and what's missing),
+     or not playable yet.
+
+{MECHANICS}
 
 {stage}
 
@@ -139,6 +155,7 @@ The user approved the game plan below. Produce a WorldPatch that builds its firs
 - A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
   (item, creature or landmark), and 4-10 props or landmarks that make each area feel like the plan.
 - ADD_QUEST for the main quest, given by one of the npcs.
+- SET_MECHANIC for each mechanic in the plan.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing what was built.
 {PATCH_GUIDELINES}
