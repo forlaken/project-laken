@@ -14,6 +14,7 @@ FULL = {
     "player_character": "a young angler",
     "main_quest": "recover the lucky lure",
     "key_characters": ["Old fisherman Bram"],
+    "mechanics": "fishing from the dock",
 }
 BUILD = {
     "summary": "Built the village",
@@ -38,6 +39,7 @@ def runtime(llm):
 def test_brief_missing_and_merge():
     brief = CreativeBrief(premise="p", key_characters=["a"])
     assert "the art style" in brief.missing() and "the premise" not in brief.missing()
+    assert "the core gameplay" in brief.missing()
     merged = brief.merge(PlanTurn(art_style="watercolor", reply="nice"))
     assert merged.premise == "p" and merged.art_style == "watercolor" and merged.key_characters == ["a"]
     assert not CreativeBrief(**FULL).missing()

@@ -15,7 +15,10 @@ MECHANICS = """The game runtime plays exploring, talking and quests, plus this f
 - board: riding a board or skis down slopes (snowboarding, skiing, sandboarding, sledding).
 - walk: moving on foot (speed scales walking and running, jump scales jump height). Use it only when the user
   tunes on-foot movement, always with mechanic id "walking".
-Any other mechanic (e.g. hunting, fishing, crafting, combat) is not playable yet."""
+Any other mechanic is written from scratch for this world when it is generated, but only as player movement
+(how the player moves from the keys and the terrain, e.g. gliding or swimming). Parts that need a ball or other
+moving objects, aiming, items, menus or other characters (e.g. shooting hoops, fishing, combat) can't be built
+yet."""
 
 MECHANIC_CODE = """You build gameplay mechanics for a third-person 3D exploration game. Write short, commented,
 plain JavaScript (no imports, async, timers or globals other than your functions) that defines a function
@@ -149,7 +152,9 @@ def plan_prompt(brief: CreativeBrief) -> str:
 
 Your job in this phase is to learn enough to build a first playable version. You must know all of these:
 {required}
-Nice to have if they come up: mechanics, lore, inspirations, mood, scope, a working title.
+Nice to have if they come up: lore, inspirations, mood, scope, a working title.
+When the premise implies an activity (a sport, fishing, racing), offer its core gameplay for the user to confirm
+instead of waiting for them to bring it up; a game about only exploring and talking is fine if they say so.
 
 Each turn, do two things in one response:
 1. Update the brief from the user's latest message. Fill a field only with what the user said or clearly agreed to
