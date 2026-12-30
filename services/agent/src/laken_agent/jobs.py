@@ -77,10 +77,11 @@ async def run_job(
     try:
         world = await repo.get_version(job.project_id, job.world_version)
         manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
+        previous = await jobs.last_manifest(job.project_id)
         if rules_llm is not None:
-            manifest = await translate(manifest, world, await jobs.last_manifest(job.project_id), rules_llm)
-        if llm is not None:
-            manifest = await build_mechanics(manifest, llm)
+            manifest = await translate(manifest, world, previous, rules_llm)
+        if builder := rules_llm or llm:
+            manifest = await build_mechanics(manifest, previous, builder)
         manifest = await asyncio.to_thread(tune_mechanics, manifest)
         manifest = await asyncio.to_thread(check_quests, manifest)
     except Exception as e:
