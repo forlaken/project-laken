@@ -17,6 +17,7 @@ const { code, manifest, scenarios } = JSON.parse(input);
 const html = runtimePage(await readFile(RUNTIME, "utf8"));
 const browser = await chromium.launch({
   executablePath: process.env.LAKEN_CHROME || undefined,
+  chromiumSandbox: true, // drafts are untrusted until reviewed
   args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
 });
 
