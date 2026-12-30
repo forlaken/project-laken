@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from ..db import Tables
 from .apply import apply_patch
 from .brief import CreativeBrief
-from .repo import ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion, new_project_id
+from .repo import ChatInfo, ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion, new_project_id
 from .schema import WorldPatch, WorldState
 
 
@@ -163,3 +163,15 @@ class PgWorldRepo:
             await conn.execute(
                 update(wv).where(wv.c.project_id == project_id, wv.c.version == current).values(brief=data)
             )
+
+    async def save_chat(self, project_id: str, thread_id: str, title: str) -> None:
+        stmt = pg_insert(self.t.chats).values(project_id=project_id, thread_id=thread_id, title=title)
+        async with self.engine.begin() as conn:
+            await conn.execute(stmt.on_conflict_do_nothing())
+
+    async def list_chats(self, project_id: str) -> list[ChatInfo]:
+        c = self.t.chats
+        query = select(c.c.thread_id, c.c.title, c.c.created_at).where(c.c.project_id == project_id)
+        async with self.engine.connect() as conn:
+            rows = (await conn.execute(query.order_by(c.c.created_at))).all()
+        return [ChatInfo(**r._mapping) for r in rows]

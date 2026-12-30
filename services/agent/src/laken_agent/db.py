@@ -69,6 +69,15 @@ class Tables:
             Column("data", JSONB, nullable=False),
             Column("updated_at", DateTime(timezone=True), server_default=func.now(), onupdate=func.now()),
         )
+        self.chats = Table(
+            "chats",
+            md,
+            Column("project_id", Text, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+            Column("thread_id", Text, nullable=False),
+            Column("title", Text, nullable=False),
+            Column("created_at", DateTime(timezone=True), server_default=func.now()),
+            PrimaryKeyConstraint("project_id", "thread_id"),
+        )
         self.generation_jobs = Table(
             "generation_jobs",
             md,

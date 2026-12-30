@@ -65,3 +65,14 @@ def test_generate_game_compiles_a_manifest():
         manifest = client.get(f"/projects/{pid}/jobs/{job['id']}/manifest").json()
         assert manifest["world_version"] == 1 and manifest["zones"][0]["id"] == "cove"
         assert client.get(f"/projects/{pid}/jobs/job_missing/manifest").status_code == 404
+
+
+def test_chat_history_is_served_per_thread():
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo", "skip_planning": True}).json()["project_id"]
+        thread = client.post(f"/projects/{pid}/chat", json={"message": "make a cove"}).json()["thread_id"]
+        said = client.get(f"/projects/{pid}/chat/{thread}").json()
+        assert [m["role"] for m in said["messages"]] == ["user", "director"] and said["interrupt"] is None
+        assert client.get(f"/projects/{pid}/chat/entity-area_cove").json() == {"messages": [], "interrupt": None}
+        assert [c["thread_id"] for c in client.get(f"/projects/{pid}/chats").json()] == [thread]
+        assert [c["title"] for c in client.get(f"/projects/{pid}/chats").json()] == ["make a cove"]

@@ -14,11 +14,11 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
-from .graph.runner import TurnResult
+from .graph.runner import ChatHistory, TurnResult
 from .jobs import Job
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
-from .world.repo import ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
+from .world.repo import ChatInfo, ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
 
 log = logging.getLogger(__name__)
 
@@ -160,7 +160,19 @@ def create_app(
 
     @app.post("/projects/{project_id}/chat")
     async def chat(project_id: Project, body: ChatRequest, request: Request) -> TurnResult:
-        return await rt(request).runner.send(project_id, body.message, body.thread_id)
+        r = rt(request)
+        result = await r.runner.send(project_id, body.message, body.thread_id)
+        title = " ".join(body.message.split())
+        await r.repo.save_chat(project_id, result.thread_id, title[:60] + ("…" if len(title) > 60 else ""))
+        return result
+
+    @app.get("/projects/{project_id}/chats")
+    async def list_chats(project_id: Project, request: Request) -> list[ChatInfo]:
+        return await rt(request).repo.list_chats(project_id)
+
+    @app.get("/projects/{project_id}/chat/{thread_id}")
+    async def chat_history(project_id: Project, thread_id: str, request: Request) -> ChatHistory:
+        return await rt(request).runner.history(project_id, thread_id)
 
     @app.post("/projects/{project_id}/chat/{thread_id}/resume")
     async def resume(project_id: Project, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:

@@ -25,6 +25,14 @@ class ProjectInfo(BaseModel):
     created_at: datetime
 
 
+class ChatInfo(BaseModel):
+    """A chat in a project; the thread id says which topic it's about (see topics.py)."""
+
+    thread_id: str
+    title: str  # the chat's first message, shortened
+    created_at: datetime
+
+
 class WorldVersion(BaseModel):
     version: int
     summary: str
@@ -48,6 +56,8 @@ class WorldRepo(Protocol):
     async def history(self, project_id: str) -> list[WorldVersion]: ...
     async def get_brief(self, project_id: str) -> CreativeBrief | None: ...
     async def save_brief(self, project_id: str, brief: CreativeBrief) -> None: ...
+    async def save_chat(self, project_id: str, thread_id: str, title: str) -> None: ...  # keeps the first title
+    async def list_chats(self, project_id: str) -> list[ChatInfo]: ...  # oldest first
 
 
 class InMemoryWorldRepo:
@@ -57,6 +67,7 @@ class InMemoryWorldRepo:
         self._version_briefs: dict[tuple[str, int], CreativeBrief] = {}
         self._info: dict[str, tuple[ProjectInfo, str | None]] = {}
         self._users: dict[str, tuple[str | None, str | None]] = {}
+        self._chats: dict[str, dict[str, ChatInfo]] = {}
 
     def _versions(self, project_id: str):
         if project_id not in self._projects:
@@ -124,3 +135,10 @@ class InMemoryWorldRepo:
     async def save_brief(self, project_id: str, brief: CreativeBrief) -> None:
         current = self._versions(project_id)[-1][0].version
         self._briefs[project_id] = self._version_briefs[project_id, current] = brief.model_copy(deep=True)
+
+    async def save_chat(self, project_id: str, thread_id: str, title: str) -> None:
+        chats = self._chats.setdefault(project_id, {})
+        chats.setdefault(thread_id, ChatInfo(thread_id=thread_id, title=title, created_at=datetime.now(UTC)))
+
+    async def list_chats(self, project_id: str) -> list[ChatInfo]:
+        return list(self._chats.get(project_id, {}).values())

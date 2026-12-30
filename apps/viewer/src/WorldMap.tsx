@@ -27,13 +27,15 @@ function shade(ground: Ground): string {
 /**
  * Top-down map of one zone, toggled with M: shaded terrain, every area (click one to go there),
  * a dot per character or object, and an arrow for the player pointing where the camera looks.
+ * Each area links to its own chat with the Creative Director.
  */
-export function WorldMap({ zone, ground, instances, pose, onGo }: {
+export function WorldMap({ zone, ground, instances, pose, onGo, chatHref }: {
   zone: Zone;
   ground: Ground;
   instances: Instance[];
   pose: Pose;
   onGo: (id: string) => void;
+  chatHref: (id: string) => string; // the chat page URL for an area's topic chat
 }) {
   const [open, setOpen] = useState(false);
   const [, redraw] = useState(0);
@@ -74,6 +76,11 @@ export function WorldMap({ zone, ground, instances, pose, onGo }: {
             <text x={a.position[0]} y={a.position[2] - 2.5 * u} fontSize={3.5 * u} strokeWidth={0.6 * u}>
               {a.name}
             </text>
+            <a href={chatHref(a.id)} target="laken-chat" onClick={(e) => e.stopPropagation()}>
+              <text className="map-chat" x={a.position[0]} y={a.position[2] + 4.5 * u} fontSize={2.5 * u} strokeWidth={0.5 * u}>
+                open chat
+              </text>
+            </a>
           </g>
         ))}
         <path
@@ -83,7 +90,7 @@ export function WorldMap({ zone, ground, instances, pose, onGo }: {
           strokeWidth={0.3 * u}
         />
       </svg>
-      <div>{zone.name} · M closes the map · click an area to go there</div>
+      <div>{zone.name} · M closes the map · click an area to go there, or its chat link to tune it</div>
     </div>
   );
 }
