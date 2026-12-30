@@ -6,10 +6,10 @@
  *   carves, grip and braking slow it, and pushing gets it going on the flat.
  */
 import type { Mechanic } from "./manifest";
-import { heightAt, type Ground } from "./terrain";
+import { heightAt, type Ground } from "./terrain.ts"; // .ts so the worker can run it in Node
 
 const GRAVITY = 9.8;
-const TOP_SPEED = 20; // metres per second at speed 1
+export const TOP_SPEED = 20; // metres per second at speed 1
 const PUSH = 3; // metres per second² when pushing off
 const PUSH_UNTIL = 4; // pushing only helps below this speed
 const BRAKE = 10; // metres per second²
