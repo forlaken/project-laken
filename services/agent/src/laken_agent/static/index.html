@@ -322,7 +322,11 @@ async function boot() {
   const link = new URLSearchParams(location.search);
   if (link.has("project")) {
     if (link.get("project") !== state.pid) state = {pid: link.get("project")};
-    state.chat = link.get("chat");
+    // a map link names a topic; open its latest chat like clicking it in the tree would
+    const topic = link.get("chat");
+    const saved = await api(project("/chats")).catch(() => []);
+    const last = saved.filter(c => topicOf(c.thread_id) === topic).pop();
+    state.chat = last ? last.thread_id : topic;
     save();
     history.replaceState(null, "", location.pathname);
   }
