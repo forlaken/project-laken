@@ -305,10 +305,11 @@ async function newGame() {
 // Shows the open chat's messages from the server, and the question or confirmation it waits on.
 async function loadChat() {
   const id = currentThread();
+  $("log").innerHTML = ""; // drop the last chat's buttons at once, so they can't act on this one
+  actionBar = null;
+  pending = null;
   const past = id ? await api(project("/chat/" + id)) : {messages: [], interrupt: null};
   if (currentThread() !== id) return;
-  $("log").innerHTML = "";
-  actionBar = null;
   if (!past.messages.length)
     add("director", state.chat ? "This chat is just for this part of your world. What would you like to change or tune?" : GREETING);
   past.messages.forEach(m => add(m.role, m.text));
