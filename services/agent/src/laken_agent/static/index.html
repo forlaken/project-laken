@@ -156,6 +156,8 @@ function node(box, topic, type, name, depth) {
   d.append(span("t", type), span("n", name), plus);
   box.appendChild(d);
   const mine = chats.filter(c => topicOf(c.thread_id) === topic);
+  if (topic === "world" && state.thread && !mine.some(c => c.thread_id === state.thread))
+    mine.unshift({thread_id: state.thread, title: "Planning chat"}); // started before chats were saved
   if (open && currentThread() && !mine.some(c => c.thread_id === currentThread()))
     mine.push({thread_id: currentThread(), title: "New chat"});
   for (const c of mine) {
