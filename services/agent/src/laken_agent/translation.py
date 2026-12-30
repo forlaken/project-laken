@@ -155,12 +155,23 @@ async def _ask(
     for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
             answer: ZoneSettings = await structured(llm, ZoneSettings, loose=True).ainvoke(messages)
-            return {u.id: u for u in answer.units if u.id in stale}
+            return {u.id: u for u in answer.units if u.id in stale and _complete(world, u, zone_id, stale[u.id])}
         except (OutputParserException, ValidationError):
             if attempt == MAX_ATTEMPTS:
                 raise
             log.warning("invalid settings for zone %s, retrying", zone_id, exc_info=True)
     return {}
+
+
+def _complete(world: WorldState, s: UnitSettings, zone_id: str, members: list[str]) -> bool:
+    """Whether `s` places every entity it should move, and gives a zone its look; else it isn't kept."""
+    placed = {p.id for p in s.placements}
+    return all(m in placed for m in _movable(world, members)) and (s.id != zone_id or s.look is not None)
+
+
+def _movable(world: WorldState, members: list[str]) -> list[str]:
+    """The `members` without a position written in the world data."""
+    return [m for m in members if world.entities[m].placement.position is None]
 
 
 def _apply(
