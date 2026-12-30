@@ -8,7 +8,7 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://laken:laken@localhost:5432/laken"
     gemini_api_key: str | None = None
-    chat_model: str = "gemini-3.5-flash-lite"
+    chat_model: str = "gemini-3.1-pro-preview"
     rules_model: str = "gemini-4-neon"  # translates world data into viewer settings during Generate
     chat_temperature: float | None = None
     embedding_model: str = "gemini-embedding-001"
