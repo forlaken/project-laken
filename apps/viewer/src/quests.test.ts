@@ -85,7 +85,7 @@ test("an item a later quest needs comes back after an earlier quest collected it
   const m = {
     instances: [{ id: "mira", name: "Mira", type: "npc" }, { id: "ski", name: "Ski", type: "item" }],
     quests: [
-      { id: "one", title: "One", giver: "mira", steps: [step], return_to_giver: false },
+      { id: "one", title: "One", giver: "mira", prerequisites: [], steps: [step], return_to_giver: false },
       { id: "two", title: "Two", giver: "mira", prerequisites: ["one"], steps: [step], return_to_giver: false },
     ],
   } as unknown as Manifest;
