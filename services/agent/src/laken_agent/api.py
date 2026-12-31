@@ -258,7 +258,10 @@ def create_app(
             gone, order = members(world, topic.id), [topic.id]
             for eid in order:
                 order += [e.id for e in world.entities.values() if e.placement.near == eid and e.id in gone]
-            ops = [{"op": "REMOVE_ENTITY", "entity_id": eid} for eid in reversed(order)]
+            ops = [
+                {"op": "REMOVE_DIALOGUE", "dialogue_id": d.id} for d in world.dialogues.values() if d.entity_id in gone
+            ]
+            ops += [{"op": "REMOVE_ENTITY", "entity_id": eid} for eid in reversed(order)]
             name = world.entities[topic.id].name if topic.id in world.entities else topic.id
         else:
             ops = [{"op": f"REMOVE_{topic.kind.upper()}", f"{topic.kind}_id": topic.id}]
