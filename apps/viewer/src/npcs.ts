@@ -80,7 +80,9 @@ export function startNpcs(game: Shared, ui: Ui, flags: () => string[], talking: 
     if (activity === "patrol") n.target = where(now.route?.[n.leg % (now.route?.length || 1)], n);
     if (activity === "wander" && !n.target && (n.wait -= dt) <= 0) {
       const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * (n.b.radius ?? 6);
-      n.target = base.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+      const edge = game.zone.terrain.size / 2 - 2; // stay on the map
+      const x = THREE.MathUtils.clamp(base.x + Math.cos(a) * r, -edge, edge), z = THREE.MathUtils.clamp(base.z + Math.sin(a) * r, -edge, edge);
+      n.target = new THREE.Vector3(x, base.y, z);
     }
     if (!n.target) return;
     const speed = (n.b.speed ?? 1.4) * (activity === "follow" && near > 8 ? 2.5 : 1);
