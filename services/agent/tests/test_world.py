@@ -265,16 +265,24 @@ def test_shops_need_a_keeper_goods_and_a_currency():
     with pytest.raises(PatchError) as e:
         apply_patch(base(), patch(*GOODS[1:]))
     assert "shops and money rewards need the game's currency (SET_ECONOMY)" in e.value.errors
-    bad = {"op": "SET_SHOP", "shop": {"id": "x", "name": "X", "keeper": "item_lantern", "stock": [{"good": "net"}]}}
+    bad = {"op": "SET_SHOP", "shop": {"id": "xx", "name": "X", "keeper": "item_lantern", "stock": [{"good": "net"}]}}
     with pytest.raises(PatchError) as e:
         apply_patch(world, patch(bad))
-    assert "shop 'x' keeper 'item_lantern' must be an existing npc" in e.value.errors
-    assert "shop 'x' sells 'net', which is not a good (SET_GOOD it first)" in e.value.errors
+    assert "shop 'xx' keeper 'item_lantern' must be an existing npc" in e.value.errors
+    assert "shop 'xx' sells 'net', which is not a good (SET_GOOD it first)" in e.value.errors
 
 
 def test_removing_a_keeper_or_good_updates_shops_and_owned_goods_count_as_flags():
     world = apply_patch(base(), patch(*GOODS))
-    assert "tackle" not in apply_patch(world, patch({"op": "REMOVE_ENTITY", "entity_id": "npc_smith"})).shops
+    assert (
+        "tackle"
+        not in apply_patch(
+            world,
+            patch(
+                {"op": "REMOVE_ENTITY", "entity_id": "item_lantern"}, {"op": "REMOVE_ENTITY", "entity_id": "npc_smith"}
+            ),
+        ).shops
+    )
     quest = {
         "id": "catch",
         "title": "Big catch",
