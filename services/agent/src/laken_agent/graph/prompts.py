@@ -83,8 +83,10 @@ module params for what a player might want to tune: speeds, forces, grip, gravit
 distance and height, timings, sizes. Each has a name, value, min, max, unit and a plain description.
 
 The modules:
-- core: the player (a simple capsule), on-foot movement (walk, run, jump; the "walking" mechanic) and the
-  third-person camera. Game-wide requests (camera, controls, HUD layout) also go here.
+- core: the player (a simple capsule), on-foot movement (walk, run, jump; the "walking" mechanic), the camera
+  and the controls panel. By default the runtime's fixed controller runs it (no code), set by its params: speeds,
+  jump, gravity, camera mode, distance, height and field of view, and whether running, jumping and the controls
+  panel are on. Write core only when a game-wide request (camera, controls, HUD) needs what those can't do.
 - one module per mechanic, named by its id, with everything that mechanic needs.
 
 Mechanics need physics and interactions that feel like a realistic modern game of that kind: momentum,
@@ -152,8 +154,10 @@ rewritten when it doesn't need to be. You get the game's modules, each with a su
   modules: the ones to rewrite, as few as possible.
 - add: something the game has no module for (a new activity, vehicle or system). modules: the new module's
   snake_case name, plus existing modules that must change to connect it.
-- rebuild: it changes what the game fundamentally is (a different genre, core loop or camera perspective), or
-  would change nearly every module.
+  core's params switch the camera between behind, over the shoulder, top-down and first person, and turn
+  running, jumping and the controls panel on or off: those are tunes too.
+- rebuild: it changes what the game fundamentally is (a different genre or core loop), or would change nearly
+  every module.
 note: one short sentence for the user saying what the next Generate will change."""
 
 

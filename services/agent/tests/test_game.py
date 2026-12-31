@@ -140,7 +140,9 @@ async def test_a_rebuild_writes_everything_again(monkeypatch):
     playtests(monkeypatch, PASS)
     writer = drafts(FULL)
     game = (await build_game(manifest([pivot]), first.model_dump(mode="json"), "p", writer, reviews((True, "")))).game
-    assert "Write every module" in writer.calls[0][1][1].content and game.version == 2
+    task = writer.calls[0][1][1].content
+    assert "Write or change only these modules: core, lift" in task and "core is the fixed default" in task
+    assert game.version == 2
     assert game.last_build["kind"] == "rebuild" and "game: make it a racing game" in game.built
 
 
@@ -200,3 +202,16 @@ async def test_an_older_games_dialogue_module_is_dropped_for_the_story_system(mo
     playtests(monkeypatch, PASS)
     game = (await build_game(manifest(), old, "plan", ScriptedLLM(), reviews((True, "")))).game
     assert [m.name for m in game.modules] == ["core", "lift"]
+
+
+async def test_core_is_the_fixed_controller_until_a_request_needs_more(monkeypatch):
+    playtests(monkeypatch, PASS)
+    built = await build_game(manifest(), None, "plan", drafts([module("lift", params=[SPEED])]), reviews((True, "")))
+    core = built.game.modules[0]
+    assert core.name == "core" and core.code == "" and "camera_distance" in [p.name for p in core.params]
+    tune = {"module": "game", "text": "camera further back", "kind": "tune", "modules": ["core"]}
+    tune["settings"] = [{"module": "core", "param": "camera_distance", "value": 12}]
+    playtests(monkeypatch, PASS)
+    game = (await build_game(manifest([tune]), built.model_dump(mode="json"), "plan", ScriptedLLM(), None)).game
+    assert next(p.value for p in game.modules[0].params if p.name == "camera_distance") == 12
+    assert game.modules[0].code == "" and game.last_build["kind"] == "tune"

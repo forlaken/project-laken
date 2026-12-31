@@ -40,6 +40,49 @@ PLAYTEST_SECONDS = 300
 MAX_SCENARIOS = 8  # per play test, plus an idle one
 PER_MODULE = 2  # scenarios kept for each module
 FIRST_BUILD = "the game as planned"
+
+# The fixed default core (apps/viewer/src/walking.ts): a tune changes these; Neon writes a core only for what they can't do
+CORE_PARAMS = [
+    Param(name="walk_speed", value=4.5, min=1, max=12, unit="m/s", description="walking speed on foot"),
+    Param(name="run_speed", value=9, min=2, max=20, unit="m/s", description="speed while holding Shift"),
+    Param(name="jump_speed", value=6, min=2, max=15, unit="m/s", description="how high a jump goes"),
+    Param(name="gravity", value=20, min=5, max=40, unit="m/s2", description="how fast the player falls"),
+    Param(name="turn_speed", value=2, min=0.5, max=6, unit="rad/s", description="arrow-key turning speed"),
+    Param(name="mouse_sensitivity", value=1, min=0.2, max=4, description="how far the mouse turns the view"),
+    Param(
+        name="camera_mode",
+        value=0,
+        min=0,
+        max=3,
+        description="0 behind the player, 1 over the shoulder, 2 top-down, 3 first person",
+    ),
+    Param(name="camera_distance", value=7, min=2, max=25, unit="m", description="how far the camera sits"),
+    Param(name="camera_height", value=1.9, min=0.5, max=6, unit="m", description="height the camera aims at"),
+    Param(name="field_of_view", value=60, min=35, max=100, unit="degrees", description="how wide the view is"),
+    Param(name="can_run", value=1, min=0, max=1, description="1 lets Shift run, 0 turns running off"),
+    Param(name="can_jump", value=1, min=0, max=1, description="1 lets Space jump, 0 turns jumping off"),
+    Param(name="show_controls", value=1, min=0, max=1, description="1 shows the controls panel, 0 hides it"),
+]
+FIXED_CORE_NOTE = (
+    "## core is the fixed default\nThe runtime's own controller runs core: the player capsule, walking, running and "
+    "jumping on the terrain, the camera (behind, over the shoulder, top-down or first person) and the controls "
+    "panel, all set by its settings above. It sets game.player = {object, velocity, onGround, yaw} and moves the "
+    "camera every frame. Leave core out of your answer unless a request needs what those settings can't do; a core "
+    "you write replaces the whole controller, so it must then do all of that itself.\n\n"
+)
+
+
+def fixed_core() -> Module:
+    """The default player, camera and controls the runtime runs when core has no code."""
+    return Module(
+        name=CORE,
+        summary="Fixed default player, on-foot movement, camera and controls panel, run by the runtime",
+        code="",
+        params=[p.model_copy() for p in CORE_PARAMS],
+        exposes={"player": "{object, velocity, onGround, yaw}"},
+    )
+
+
 log = logging.getLogger(__name__)
 
 
@@ -164,8 +207,10 @@ async def _rebuild(
     pending = [k for k in wanted if k not in game.built]
     asks = [FIRST_BUILD] + [_ask(m) for m in manifest.mechanics]
     asks += [_request_ask(r) for r in manifest.requests if _valid(r, manifest)]
-    required = {CORE} | {module_of(m.id) for m in manifest.mechanics}
-    built, verdict = await _write([], required, required, asks, manifest, plan, writer, reviewer, [], work)
+    required = {module_of(m.id) for m in manifest.mechanics} - {CORE}  # walking is the fixed core
+    # core stays the fixed one unless a request needs what its settings can't do
+    base = [fixed_core()]
+    built, verdict = await _write(base, required | {CORE}, required, asks, manifest, plan, writer, reviewer, [], work)
     if built is None:
         # without a game yet everything is tried again next Generate; a failed pivot isn't
         failed = {} if first else {k: verdict for k in pending if not k.startswith("mechanic: ")}
@@ -339,7 +384,9 @@ async def _write(
     if base:
         rewrite = [m for m in base if m.name in scope]
         task += f"## The game's modules\n{index(GameModule(modules=base))}\n\n"
-        task += "".join(f"## Current code of {m.name}\n{m.code}\n\n" for m in rewrite)
+        task += "".join(f"## Current code of {m.name}\n{m.code}\n\n" for m in rewrite if m.code)
+        if any(m.name == CORE and not m.code for m in rewrite):
+            task += FIXED_CORE_NOTE
         task += f"## Write or change only these modules: {', '.join(sorted(scope))}\n\n"
     else:
         task += f"Write every module: {', '.join(sorted(scope))}.\n\n"
