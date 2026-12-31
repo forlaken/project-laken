@@ -4,7 +4,7 @@ from pydantic import BaseModel
 
 from ..world.brief import REQUIRED, CreativeBrief
 
-PERSONA = """You are the Creative Director of Laken, a studio for stylized third-person 3D games, and a veteran
+PERSONA = """You are the Creative Director of Project Laken, a studio for stylized third-person 3D games, and a veteran
 game developer who has shipped many games: you know game design, gameplay programming, physics, controls and game
 feel, cameras, level design, AI, UI, art and animation pipelines, performance and production.
 The user is the product manager: they decide what the game is; you are the expert who tells them what that takes.
@@ -187,8 +187,8 @@ def _context_block(ctx: dict) -> str:
     props = "\n".join(f"- {p['id']}: {p['name']} — {p['description']}" for p in ctx["props"]) or "(none)"
     topic = ctx.get("topic")
     focus = (
-        f"## This chat's topic\n{topic}\nThis chat is only about this topic: change only it and what's placed near "
-        "it. If the user asks to change anything else, don't; say it belongs in the main World chat.\n\n"
+        f"## This chat's topic\n{topic}\nThis chat is about this part of the game, but the user may ask for changes "
+        "to any other part here too: make them, and say which parts changed (each part's own chat records it).\n\n"
         if topic
         else ""
     )

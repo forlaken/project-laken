@@ -283,6 +283,7 @@ DESTRUCTIVE_OPS = frozenset(
 class WorldPatch(BaseModel):
     summary: str = Field(description="One sentence describing the change for the user")
     ops: list[PatchOp] = Field(min_length=1)
+    source: SkipJsonSchema[str | None] = None  # the chat thread it was asked for in, or "ui"
 
     @property
     def destructive_ops(self) -> list[PatchOp]:

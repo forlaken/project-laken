@@ -17,9 +17,13 @@ from .config import Settings
 from .graph.runner import ChatHistory, TurnResult
 from .jobs import GameVersion, Job
 from .manifest import GameModule, match_assets, restore_manifest
+from .modules import parts
 from .runtime import Runtime, build_pg_runtime
+from .world.apply import PatchError
 from .world.brief import CreativeBrief
-from .world.repo import ChatInfo, ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
+from .world.repo import ChatInfo, ProjectNotFound, VersionNotFound, WorldVersion
+from .world.schema import WorldPatch
+from .world.topics import members, topic_of
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +40,10 @@ class ChatRequest(BaseModel):
 
 class ResumeRequest(BaseModel):
     value: Any
+
+
+class RemovePart(BaseModel):
+    topic: str
 
 
 class RollbackRequest(BaseModel):
@@ -126,8 +134,21 @@ def create_app(
         return FileResponse(Path(__file__).parent / "static" / "index.html")
 
     @app.get("/projects")
-    async def list_projects(request: Request, user: CurrentUser) -> list[ProjectInfo]:
-        return await rt(request).repo.list_projects(user.id if client_id else None)
+    async def list_projects(request: Request, user: CurrentUser) -> list[dict]:
+        """Each game with its status: planning, generating, failed, ready, or not generated yet."""
+        r = rt(request)
+        found = []
+        for p in await r.repo.list_projects(user.id if client_id else None):
+            brief, job = await r.repo.get_brief(p.id), await r.jobs.latest(p.id)
+            if job and job.status in ("queued", "running"):
+                status = "generating"
+            elif brief is None or brief.status != "built":
+                status = "planning"
+            else:
+                status = {"done": "ready", "failed": "failed"}.get(job.status, "") if job else "not generated"
+            changed = job.finished_at or job.created_at if job else p.created_at
+            found.append(p.model_dump(mode="json") | {"status": status, "changed_at": changed.isoformat()})
+        return found
 
     @app.post("/projects")
     async def create_project(body: CreateProject, request: Request, user: CurrentUser) -> dict:
@@ -214,6 +235,42 @@ def create_app(
         modules = [m.model_dump(mode="json", exclude={"code", "exposes"}) for m in game.modules]
         info = game.model_dump(mode="json", include={"version", "controls", "changes", "last_build", "problem"})
         return info | {"modules": modules, "requests": requests}
+
+    @app.get("/projects/{project_id}/parts")
+    async def list_parts(project_id: Project, request: Request) -> list[dict]:
+        """The game's parts for the sidebar: what each is, its status, requests and changes from other chats."""
+        r = rt(request)
+        _, world = await r.repo.get_state(project_id)
+        game = await r.jobs.current_game(project_id) or GameModule()
+        builds = await r.jobs.game_history(project_id)
+        generated = max(builds, key=lambda b: b.created_at).world_version if builds else None
+        return parts(world, game, await r.repo.history(project_id), generated)
+
+    @app.post("/projects/{project_id}/parts/remove")
+    async def remove_part(project_id: Project, body: RemovePart, request: Request) -> dict:
+        """Removes a part (an entity with what's placed near it) as a new world version."""
+        r = rt(request)
+        _, world = await r.repo.get_state(project_id)
+        topic = topic_of(body.topic)
+        if topic is None or topic.kind == "game":
+            raise HTTPException(400, f"{body.topic} can't be removed")
+        if topic.kind == "entity":
+            gone, order = members(world, topic.id), [topic.id]
+            for eid in order:
+                order += [e.id for e in world.entities.values() if e.placement.near == eid and e.id in gone]
+            ops = [
+                {"op": "REMOVE_DIALOGUE", "dialogue_id": d.id} for d in world.dialogues.values() if d.entity_id in gone
+            ]
+            ops += [{"op": "REMOVE_ENTITY", "entity_id": eid} for eid in reversed(order)]
+            name = world.entities[topic.id].name if topic.id in world.entities else topic.id
+        else:
+            ops = [{"op": f"REMOVE_{topic.kind.upper()}", f"{topic.kind}_id": topic.id}]
+            name = topic.id
+        patch = WorldPatch.model_validate({"summary": f"Removed {name}", "ops": ops, "source": "ui"})
+        try:
+            return {"version": await r.repo.commit_patch(project_id, patch)}
+        except PatchError as e:
+            raise HTTPException(409, "; ".join(e.errors))
 
     @app.get("/projects/{project_id}/games")
     async def game_history(project_id: Project, request: Request) -> list[GameVersion]:
