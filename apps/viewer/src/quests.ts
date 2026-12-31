@@ -195,7 +195,9 @@ const rank = (qp?: QuestProgress) => (!qp ? -1 : qp.state === "done" ? 1e6 : qp.
  */
 export function checkQuests(m: Manifest, limit = 2000): string[] {
   const events = (m.quests ?? []).flatMap((q) => stepsOf(q).filter((s) => s.kind === "event").map((s) => s.target!));
-  const key = (p: Progress) => JSON.stringify(p);
+  // the same flags and quest progress reached in another order is the same state
+  const key = (p: Progress) =>
+    JSON.stringify([[...p.flags].sort(), Object.keys(p.quests).sort().map((id) => [id, p.quests[id].step, p.quests[id].state, [...p.quests[id].got].sort()])]);
   // characters a reaction has hidden can't be met
   const happenings = (p: Progress): Happening[] => [
     ...m.instances.filter((i) => !gone(i, p.flags)).flatMap((i) => [{ near: i.id }, { talk: i.id }]),
