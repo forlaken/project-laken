@@ -439,9 +439,10 @@ function addPart(group) {
 }
 // Removing a part saves a new world version, so a rollback brings it back; its chat stays readable.
 function removePart(p) {
-  const under = [];
-  const walk = (t) => parts.filter(c => c.parent === t).forEach(c => { under.push(c.name); walk(c.topic); });
+  const under = [], gone = new Set([p.topic]);
+  const walk = (t) => parts.filter(c => c.parent === t).forEach(c => { under.push(c.name); gone.add(c.topic); walk(c.topic); });
   walk(p.topic);
+  parts.filter(c => c.of && gone.has(c.of)).forEach(c => under.push(c.name));
   modal((box, close) => {
     const ok = el("button", "danger", "Remove"), cancel = el("button", "secondary", "Cancel");
     cancel.onclick = close;
@@ -454,7 +455,7 @@ function removePart(p) {
     };
     const bar = el("div", "actions"); bar.append(ok, cancel);
     box.append(el("h3", "", "Remove " + p.name + "?"),
-      el("div", "", under.length ? "This also removes what's placed near it: " + under.join(", ") + "." : "Only this " + p.kind.toLowerCase() + " is removed."),
+      el("div", "", under.length ? "This also removes: " + under.join(", ") + "." : "Only this " + p.kind.toLowerCase() + " is removed."),
       el("div", "note", "This saves a new version, so you can roll back to bring it back. Its chat stays under Removed, and the game changes on the next Generate."), bar);
   });
 }

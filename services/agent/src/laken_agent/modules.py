@@ -66,6 +66,7 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
                 f"What {name(d.entity_id)} says.",
                 facts=[("Lines", str(len(d.nodes)))],
             )
+            | {"of": f"entity-{d.entity_id}"}  # removing the character removes it too
         )
     by_topic = {p["topic"]: p for p in found}
 

@@ -106,7 +106,12 @@ def test_parts_list_changes_from_other_chats_and_can_be_removed():
             "entity": {"id": eid, "zone_id": "cove", "type": "area" if near is None else "npc", "name": eid}
             | ({"placement": {"near": near}} if near else {}),
         }
-        hello = {"id": "hi", "entity_id": "jo", "start_node": "aa", "nodes": [{"id": "aa", "speaker": "Jo", "text": "Hi"}]}
+        hello = {
+            "id": "hi",
+            "entity_id": "jo",
+            "start_node": "aa",
+            "nodes": [{"id": "aa", "speaker": "Jo", "text": "Hi"}],
+        }
         seed = {
             "summary": "seed",
             "ops": [ZONE, place("dock"), place("jo", "dock"), {"op": "SET_DIALOGUE", "dialogue": hello}],
@@ -119,7 +124,7 @@ def test_parts_list_changes_from_other_chats_and_can_be_removed():
         assert found["entity-jo"]["parent"] == "entity-dock" and found["entity-jo"]["status"] == "none"
         assert found["entity-jo"]["activity"][-1] == {"version": 2, "from": "entity-dock", "summary": "Jo waves"}
         assert found["entity-dock"]["activity"] == [{"version": 1, "from": "abc123", "summary": "seed"}]
-        assert found["game"]["group"] == "game" and found["dialogue-hi"]["group"] == "story"
+        assert found["game"]["group"] == "game" and found["dialogue-hi"]["of"] == "entity-jo"
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "entity-dock"}).json() == {"version": 3}
         assert {p["topic"] for p in client.get(f"/projects/{pid}/parts").json()} == {"game"}
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "game"}).status_code == 400
