@@ -63,7 +63,13 @@ CORE_PARAMS = [
     Param(name="can_jump", value=1, min=0, max=1, description="1 lets Space jump, 0 turns jumping off"),
     Param(name="show_controls", value=1, min=0, max=1, description="1 shows the controls panel, 0 hides it"),
 ]
-FIXED_CONTROLS = "WASD move · Shift run · Space jump · mouse or arrows look"
+FIXED_CORE_NOTE = (
+    "## core is the fixed default\nThe runtime's own controller runs core: the player capsule, walking, running and "
+    "jumping on the terrain, the camera (behind, over the shoulder, top-down or first person) and the controls "
+    "panel, all set by its settings above. It sets game.player = {object, velocity, onGround, yaw} and moves the "
+    "camera every frame. Leave core out of your answer unless a request needs what those settings can't do; a core "
+    "you write replaces the whole controller, so it must then do all of that itself.\n\n"
+)
 
 
 def fixed_core() -> Module:
@@ -75,6 +81,8 @@ def fixed_core() -> Module:
         params=[p.model_copy() for p in CORE_PARAMS],
         exposes={"player": "{object, velocity, onGround, yaw}"},
     )
+
+
 log = logging.getLogger(__name__)
 
 
@@ -376,7 +384,9 @@ async def _write(
     if base:
         rewrite = [m for m in base if m.name in scope]
         task += f"## The game's modules\n{index(GameModule(modules=base))}\n\n"
-        task += "".join(f"## Current code of {m.name}\n{m.code}\n\n" for m in rewrite)
+        task += "".join(f"## Current code of {m.name}\n{m.code}\n\n" for m in rewrite if m.code)
+        if any(m.name == CORE and not m.code for m in rewrite):
+            task += FIXED_CORE_NOTE
         task += f"## Write or change only these modules: {', '.join(sorted(scope))}\n\n"
     else:
         task += f"Write every module: {', '.join(sorted(scope))}.\n\n"
