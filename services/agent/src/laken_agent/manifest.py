@@ -18,12 +18,15 @@ from .world.apply import validate_world
 from .world.schema import (
     Behavior,
     DialogueGraph,
+    Economy,
     Entity,
     EntityType,
+    Good,
     Mechanic,
     Quest,
     Request,
     Rule,
+    Shop,
     TerrainParams,
     WorldState,
 )
@@ -196,6 +199,9 @@ class WorldManifest(BaseModel):
     dialogues: list[DialogueGraph]
     rules: list[Rule]
     mechanics: list[Mechanic] = []
+    goods: list[Good] = []
+    shops: list[Shop] = []
+    economy: Economy | None = None
     requests: list[Request] = []
     quest_problems: list[str] = []  # set by the quest check: why a quest can't be played to the end
     sources: dict[str, str] = {}  # set by the translation stage: unit id -> fingerprint of the data it translated
@@ -391,5 +397,8 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
         dialogues=list(world.dialogues.values()),
         rules=list(world.rules.values()),
         mechanics=list(world.mechanics.values()),
+        goods=list(world.goods.values()),
+        shops=list(world.shops.values()),
+        economy=world.economy,
         requests=world.requests,
     )

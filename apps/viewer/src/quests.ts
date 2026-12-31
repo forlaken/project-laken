@@ -18,6 +18,8 @@ export interface QuestProgress {
 export interface Progress {
   quests: Record<string, QuestProgress>; // started quests only
   flags: string[];
+  money?: number; // unset until the first purchase or reward: the economy's start_money
+  bag?: Record<string, number>; // good id -> how many
 }
 /** Something the player did: talked to or came near an entity, started a mechanic, or a module's event. */
 export interface Happening {
@@ -26,6 +28,7 @@ export interface Happening {
   use?: string;
   event?: string;
   flags?: string[]; // set by a dialogue choice
+  goods?: string[]; // came to own these (bought or given); sets owns_<id>
 }
 
 export const fresh = (): Progress => ({ quests: {}, flags: [] });
@@ -35,6 +38,7 @@ export function stepsOf(q: Quest): QuestStep[] {
   return q.target_entity ? [{ kind: "reach", target: q.target_entity }] : [];
 }
 
+export const money = (m: Manifest, p: Progress) => p.money ?? m.economy?.start_money ?? 0;
 const heroOf = (m: Manifest) => m.instances.find((i) => i.type === "hero")?.id;
 const has = (p: Progress, flags: string[] = []) => flags.every((f) => p.flags.includes(f));
 
@@ -65,10 +69,11 @@ function stepDone(s: QuestStep, qp: QuestProgress, h: Happening): boolean {
 
 /** Progress after `h`, and a line for each change ("Quest started: ..."). */
 export function advance(m: Manifest, before: Progress, h: Happening): { progress: Progress; notes: string[] } {
-  const p: Progress = { quests: structuredClone(before.quests), flags: [...before.flags] };
+  const p: Progress = { ...before, quests: structuredClone(before.quests), flags: [...before.flags] };
+  if (before.bag) p.bag = { ...before.bag };
   const notes: string[] = [];
   const hero = heroOf(m);
-  for (const f of h.flags ?? []) if (!p.flags.includes(f)) p.flags.push(f);
+  for (const f of [...(h.flags ?? []), ...(h.goods ?? []).map((g) => `owns_${g}`)]) if (!p.flags.includes(f)) p.flags.push(f);
   for (let changed = true, first = true; changed; first = false) {
     changed = false;
     for (const q of available(m, p)) {
@@ -97,6 +102,11 @@ export function advance(m: Manifest, before: Progress, h: Happening): { progress
       }
       if (qp.state === "done") {
         for (const f of q.sets ?? []) if (!p.flags.includes(f)) p.flags.push(f);
+        if (q.reward_money) p.money = money(m, p) + q.reward_money;
+        for (const g of q.reward_goods ?? []) {
+          p.bag = { ...p.bag, [g]: (p.bag?.[g] ?? 0) + 1 };
+          if (!p.flags.includes(`owns_${g}`)) p.flags.push(`owns_${g}`);
+        }
         notes.push(`Quest complete: ${q.title}` + (q.reward ? ` (${q.reward})` : ""));
       }
     }
@@ -207,6 +217,10 @@ export function checkQuests(m: Manifest, limit = 2000): string[] {
       .filter((d) => m.instances.some((i) => !gone(i, p.flags) && dialogueOf(m, i) === d))
       .flatMap((d) => d.nodes.flatMap((n) => choicesOf(n, p)))
       .map((c) => ({ flags: c.sets ?? [] })),
+    // anything a shop sells can be bought, given time to earn the money
+    ...(m.shops ?? [])
+      .filter((s) => m.instances.some((i) => i.id === s.keeper && !gone(i, p.flags)))
+      .flatMap((s) => s.stock.map((i) => ({ goods: [i.good] }))),
   ];
   const sets = (p: Progress, next: Progress) => next.flags.some((f) => !p.flags.includes(f));
   const settle = (start: Progress) => {

@@ -13,12 +13,17 @@ from .schema import (
     LockRule,
     RemoveDialogue,
     RemoveEntity,
+    RemoveGood,
     RemoveMechanic,
     RemoveQuest,
+    RemoveShop,
     RemoveZone,
     Request,
     SetDialogue,
+    SetEconomy,
+    SetGood,
     SetMechanic,
+    SetShop,
     UnlockRule,
     UpdateEntity,
     UpdateQuest,
@@ -81,6 +86,7 @@ def _apply_op(state: WorldState, op) -> None:
         case RemoveEntity():
             _require(state.entities, op.entity_id, "entity")
             del state.entities[op.entity_id]
+            state.shops = {k: s for k, s in state.shops.items() if s.keeper != op.entity_id}
         case AddQuest():
             _add(state.quests, op.quest, "quest")
         case UpdateQuest():
@@ -106,6 +112,20 @@ def _apply_op(state: WorldState, op) -> None:
         case RemoveMechanic():
             _require(state.mechanics, op.mechanic_id, "mechanic")
             del state.mechanics[op.mechanic_id]
+        case SetGood():
+            state.goods[op.good.id] = op.good
+        case RemoveGood():
+            _require(state.goods, op.good_id, "good")
+            del state.goods[op.good_id]
+            for s in state.shops.values():
+                s.stock = [i for i in s.stock if i.good != op.good_id]
+        case SetShop():
+            state.shops[op.shop.id] = op.shop
+        case RemoveShop():
+            _require(state.shops, op.shop_id, "shop")
+            del state.shops[op.shop_id]
+        case SetEconomy():
+            state.economy = op.economy
         case AddRequest():
             if op.module not in state.mechanics and op.module not in (GAME, "walking"):
                 raise PatchError([f'request about unknown module {op.module!r}: use a mechanic id or "game"'])
@@ -114,6 +134,13 @@ def _apply_op(state: WorldState, op) -> None:
             state.requests.append(request.model_copy(update=fields))
         case _:
             raise PatchError([f"unsupported op {op!r}"])
+
+
+def obtainable(state: WorldState) -> set[str]:
+    """Goods the player can come to own: sold somewhere or given by a quest."""
+    return {i.good for s in state.shops.values() for i in s.stock} | {
+        g for q in state.quests.values() for g in q.reward_goods
+    }
 
 
 def apply_patch(state: WorldState, patch: WorldPatch) -> WorldState:
@@ -179,6 +206,27 @@ def validate_world(state: WorldState) -> list[str]:
                 if r.activity == "patrol" and len(r.route) < 2:
                     errors.append(f"entity '{e.id}' patrols a route of fewer than 2 places")
 
+    for g in state.goods.values():
+        if g.price < 0:
+            errors.append(f"good '{g.id}' has a negative price")
+    for s in state.shops.values():
+        if s.keeper not in ents or ents[s.keeper].type != "npc":
+            errors.append(f"shop '{s.id}' keeper '{s.keeper}' must be an existing npc")
+        if not s.stock:
+            errors.append(f"shop '{s.id}' sells nothing")
+        for i in s.stock:
+            if i.good not in state.goods:
+                errors.append(f"shop '{s.id}' sells '{i.good}', which is not a good (SET_GOOD it first)")
+            if i.price is not None and i.price < 0:
+                errors.append(f"shop '{s.id}' has a negative price for '{i.good}'")
+    if (state.shops or any(q.reward_money for q in state.quests.values())) and not state.economy:
+        errors.append("shops and money rewards need the game's currency (SET_ECONOMY)")
+    for q in state.quests.values():
+        for g in q.reward_goods:
+            if g not in state.goods:
+                errors.append(f"quest '{q.id}' rewards '{g}', which is not a good")
+        if q.reward_money < 0:
+            errors.append(f"quest '{q.id}' has a negative money reward")
     for q in state.quests.values():
         if q.giver not in ents:
             errors.append(f"quest '{q.id}' giver '{q.giver}' does not exist")
@@ -205,6 +253,7 @@ def validate_world(state: WorldState) -> list[str]:
     set_somewhere = {f for q in state.quests.values() for f in q.sets} | {
         f for d in state.dialogues.values() for n in d.nodes for c in n.choices for f in c.sets
     }
+    set_somewhere |= {f"owns_{g}" for g in obtainable(state)}
     needed = [(f"quest '{q.id}'", q.requires) for q in state.quests.values()]
     needed += [
         (f"entity '{e.id}' behavior", [f for r in e.behavior.reactions for f in r.requires])
