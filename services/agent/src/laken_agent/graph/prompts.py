@@ -358,7 +358,8 @@ Gameplay is yours to design: each mechanic in the plan is built in full, at the 
 gets 1-3 challenges that use it (a time trial, a contest, a run of escalating goals), each with a goal,
 difficulty, place, the role that runs it and a reward. When a mechanic or challenge needs a story decision (who
 runs the race, why the town holds it), ask it under questions instead of deciding.
-Add no new mechanics."""
+Add no new mechanics. Walking, the camera, talking, quests and NPC routines are built into every game: they are
+not mechanics, so give them no spec."""
 
 
 def world_draft_prompt(brief: CreativeBrief) -> str:
@@ -393,8 +394,9 @@ places, people and quests of each area are added in later steps. Produce a World
 - ADD_ZONE for the game's map (add a second zone only for a separate map, a cave or an interior, the plan needs).
 - One "area" entity per area in the draft, named exactly as in the draft, with its description.
 - A "hero" entity for the player character, placed near the starting area.
-- SET_MECHANIC for each mechanic in the plan, and no others, with its spec from the draft, plus the landmarks
-  each one needs in the world: a race's start gate, checkpoints and finish, a lift's stations, a court.
+- SET_MECHANIC for each mechanic in the plan, and no others (walking, camera, talking and quests are built in),
+  with its spec from the draft, plus every landmark its spec needs in the world, as many as the spec counts:
+  all of a race's checkpoints along its course, its start and finish gates, a lift's stations, a court.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
 - summary: one friendly sentence describing the world.
 {PATCH_GUIDELINES}{MECHANICS}
