@@ -55,7 +55,12 @@ class AgentRunner:
     async def send(self, project_id: str, message: str, thread_id: str | None = None) -> TurnResult:
         thread_id = thread_id or uuid.uuid4().hex[:12]
         topic = topic_of(thread_id)
-        payload = {"project_id": project_id, "messages": [("user", message)], "topic": topic and topic.model_dump()}
+        payload = {
+            "project_id": project_id,
+            "messages": [("user", message)],
+            "topic": topic and topic.model_dump(),
+            "thread_id": thread_id,
+        }
         return await self._run(project_id, thread_id, payload)
 
     async def resume(self, project_id: str, thread_id: str, value: Any) -> TurnResult:

@@ -2,11 +2,10 @@ from fakes import HashEmbedding, ScriptedLLM
 
 from laken_agent.graph.build import EditDraft, RouteDecision
 from laken_agent.runtime import build_memory_runtime
-from laken_agent.world.apply import apply_patch
 from laken_agent.world.brief import CreativeBrief
 from laken_agent.world.repo import InMemoryWorldRepo
 from laken_agent.world.schema import WorldPatch, WorldState
-from laken_agent.world.topics import Topic, members, scope_errors, topic_of
+from laken_agent.world.topics import Topic, members, op_topics, topic_of
 
 WORLD = WorldState.model_validate(
     {
@@ -33,11 +32,6 @@ WORLD = WorldState.model_validate(
 )
 
 
-def errors(topic: Topic, *ops: dict) -> list[str]:
-    patch = WorldPatch.model_validate({"summary": "s", "ops": list(ops)})
-    return scope_errors(topic, WORLD, apply_patch(WORLD, patch), patch)
-
-
 def rename(entity_id: str) -> dict:
     return {"op": "UPDATE_ENTITY", "entity_id": entity_id, "name": "New"}
 
@@ -53,25 +47,18 @@ def test_an_area_owns_what_is_placed_near_it():
     assert members(WORLD, "area_squaw") == {"area_squaw", "prop_lodge", "prop_sign"}
 
 
-def test_area_chat_edits_only_its_area():
-    squaw = Topic(kind="entity", id="area_squaw")
-    lift = {"id": "prop_lift", "zone_id": "tahoe", "type": "prop", "name": "Lift", "placement": {"near": "prop_lodge"}}
-    assert errors(squaw, rename("prop_sign"), {"op": "ADD_ENTITY", "entity": lift}) == []
-    assert len(errors(squaw, rename("area_cabin"))) == 1
-    assert len(errors(squaw, {"op": "SET_MECHANIC", "mechanic": {"id": "ski", "name": "ski", "kind": "board"}})) == 1
+def test_ops_name_the_parts_they_change():
+    assert op_topics(rename("prop_lodge")) == ["entity-prop_lodge"]
+    assert op_topics({"op": "REMOVE_QUEST", "quest_id": "q1"}) == ["quest-q1"]
+    assert op_topics({"op": "SET_MECHANIC", "mechanic": {"id": "ski", "name": "ski"}}) == ["mechanic-ski"]
+    assert op_topics({"op": "ADD_REQUEST", "module": "walking", "text": "t"}) == ["game"]
+    assert op_topics({"op": "LOCK_RULE", "rule": {"id": "r", "category": "tone", "text": "t"}}) == []
+    assert topic_of("quest-q1") == Topic(kind="quest", id="q1")
 
 
-def test_mechanic_chat_edits_only_its_mechanic():
-    ride = Topic(kind="mechanic", id="snowboarding")
-    board = {"op": "SET_MECHANIC", "mechanic": {"id": "snowboarding", "name": "snowboarding", "kind": "board"}}
-    assert errors(ride, board) == []
-    assert len(errors(ride, rename("prop_lodge"))) == 1
-
-
-async def test_topic_chat_redrafts_out_of_scope_patches_and_keeps_its_history():
-    stray = {"summary": "Renamed the cabin", "ops": [rename("area_cabin")]}
-    fixed = {"summary": "Renamed the lodge", "ops": [rename("prop_lodge")]}
-    llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="edit")], EditDraft: [stray, fixed]})
+async def test_a_topic_chat_can_change_other_parts_and_records_where_it_was_asked():
+    other = {"summary": "Renamed the cabin", "ops": [rename("area_cabin")]}
+    llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="edit")], EditDraft: [other]})
     rt = build_memory_runtime(llm, HashEmbedding(size=16))
     pid = await rt.repo.create_project("t")
     await rt.repo.save_brief(pid, CreativeBrief(status="built"))
@@ -83,10 +70,9 @@ async def test_topic_chat_redrafts_out_of_scope_patches_and_keeps_its_history():
         }
     )
     await rt.repo.commit_patch(pid, seed)
-    result = await rt.runner.send(pid, "rename the lodge", "entity-area_squaw")
-    assert result.outcome["summary"] == "Renamed the lodge"
-    drafts = [msgs for name, msgs in llm.calls if name == "EditDraft"]
-    assert "This chat's topic" in drafts[0][0].content and "outside this chat's topic" in drafts[1][0].content
+    result = await rt.runner.send(pid, "rename the cabin too", "entity-area_squaw")
+    assert result.outcome["summary"] == "Renamed the cabin"
+    assert (await rt.repo.history(pid))[-1].patch["source"] == "entity-area_squaw"
     history = await rt.runner.history(pid, "entity-area_squaw")
     assert [m.role for m in history.messages] == ["user", "director"] and history.interrupt is None
 

@@ -187,8 +187,8 @@ def _context_block(ctx: dict) -> str:
     props = "\n".join(f"- {p['id']}: {p['name']} — {p['description']}" for p in ctx["props"]) or "(none)"
     topic = ctx.get("topic")
     focus = (
-        f"## This chat's topic\n{topic}\nThis chat is only about this topic: change only it and what's placed near "
-        "it. If the user asks to change anything else, don't; say it belongs in the main World chat.\n\n"
+        f"## This chat's topic\n{topic}\nThis chat is about this part of the game, but the user may ask for changes "
+        "to any other part here too: make them, and say which parts changed (each part's own chat records it).\n\n"
         if topic
         else ""
     )
