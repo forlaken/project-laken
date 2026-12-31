@@ -28,7 +28,7 @@ def test_chat_history_rollback_and_props():
         turn = client.post(f"/projects/{pid}/chat", json={"message": "make a cove"}).json()
         assert turn["outcome"]["version"] == 1
         assert client.get(f"/projects/{pid}/world").json()["world"]["zones"]["cove"]["biome"] == "coast"
-        assert client.post(f"/projects/{pid}/rollback", json={"version": 0}).json() == {"version": 2}
+        assert client.post(f"/projects/{pid}/rollback", json={"version": 0}).json() == {"version": 2, "game": None}
         assert client.get(f"/projects/{pid}/world").json()["world"]["zones"] == {}
         assert [v["version"] for v in client.get(f"/projects/{pid}/history").json()] == [0, 1, 2]
         assert client.get("/props/search", params={"q": "wooden barrel"}).json()[0]["id"] == "barrel_wood"
@@ -76,3 +76,20 @@ def test_chat_history_is_served_per_thread():
         assert client.get(f"/projects/{pid}/chat/entity-area_cove").json() == {"messages": [], "interrupt": None}
         assert [c["thread_id"] for c in client.get(f"/projects/{pid}/chats").json()] == [thread]
         assert [c["title"] for c in client.get(f"/projects/{pid}/chats").json()] == ["make a cove"]
+
+
+def test_rollback_brings_back_the_game_built_from_that_version():
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo", "skip_planning": True}).json()["project_id"]
+        client.post(f"/projects/{pid}/chat", json={"message": "make a cove"})
+        rt = client.app.state.rt
+        game = {"contract": 3, "version": 4, "modules": [{"name": "core", "code": "x"}], "changes": ["faster"]}
+        manifest = {"project_id": pid, "world_version": 1, "zones": [], "instances": [], "quests": []}
+        manifest |= {"dialogues": [], "rules": [], "game": game}
+        client.portal.call(rt.jobs.publish, pid, 1, manifest)
+        assert client.post(f"/projects/{pid}/rollback", json={"version": 0}).json() == {"version": 2, "game": None}
+        assert client.post(f"/projects/{pid}/rollback", json={"version": 1}).json() == {"version": 3, "game": 4}
+        games = client.get(f"/projects/{pid}/games").json()
+        assert [(g["world_version"], g["version"]) for g in games] == [(1, 4), (3, 4)]
+        status = client.get(f"/projects/{pid}/game").json()
+        assert status["version"] == 4 and status["modules"] == [{"name": "core", "summary": "", "params": []}]

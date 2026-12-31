@@ -11,11 +11,21 @@ import re
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from .memory.semantic import Prop
 from .world.apply import validate_world
-from .world.schema import DialogueGraph, Entity, EntityType, Mechanic, Quest, Rule, TerrainParams, WorldState
+from .world.schema import (
+    DialogueGraph,
+    Entity,
+    EntityType,
+    Mechanic,
+    Quest,
+    Request,
+    Rule,
+    TerrainParams,
+    WorldState,
+)
 
 SCHEMA_VERSION = 1
 MIN_GAP = 2.0  # metres kept between computed positions in a zone
@@ -124,19 +134,52 @@ class Scenario(BaseModel):
     name: str
     steps: list[Step]
     expect: str = Field(description="What the screen and the game's state() should show afterwards")
+    module: str = Field(default="", description="The module it tests")
+
+
+class Param(BaseModel):
+    """One of a module's adjustable numbers: a tune request changes only these, with no code written."""
+
+    name: str = Field(description="snake_case, as the code reads it: params.lift_speed")
+    value: float
+    min: float
+    max: float
+    unit: str = ""
+    description: str = Field(default="", description="What it changes in play, e.g. 'how fast the chairs move'")
+
+    @model_validator(mode="after")
+    def _in_range(self) -> "Param":
+        self.min, self.max = sorted((self.min, self.max))
+        self.value = min(self.max, max(self.min, self.value))
+        return self
+
+
+class Module(BaseModel):
+    """One part of a generated game: "core" (player, on-foot movement, camera), one per mechanic, or "dialogue"."""
+
+    name: str
+    summary: str = Field(default="", description="What it does and what it shares with other modules")
+    code: str
+    params: list[Param] = []
+    exposes: dict[str, str] | None = (
+        None  # what it puts on `game`, by key, as the play test saw it (runtime.ts `shape`)
+    )
 
 
 class GameModule(BaseModel):
-    """A generated game (see game.py), carried into later manifests until a new request changes it."""
+    """A generated game (see game.py), carried into later manifests and changed module by module."""
 
-    contract: int = 1  # the runtime.ts contract the code was written for (1: it drew the whole world itself)
-    code: str | None = None  # the module apps/viewer/src/runtime.ts runs; None until a first build passes
+    contract: int = 1  # the runtime.ts contract the code was written for; older games are rebuilt
+    version: int = 0  # goes up each time an approved change ships
+    modules: list[Module] = []  # empty until a first build passes
     controls: str = ""
-    built: list[str] = []  # the requests the code includes
-    scenarios: list[Scenario] = []  # play tests each edit must still pass
-    failed: dict[str, str] = {}  # requests that couldn't be built, and why; the previous code stays
+    built: list[str] = []  # what the modules include: the first build, each mechanic, each request's key
+    scenarios: list[Scenario] = []  # play tests later changes must still pass
+    failed: dict[str, str] = {}  # requests that couldn't be built, and why; the previous modules stay
+    changes: list[str] = []  # what this version changed
     review: str = ""  # the reviewer's note on the approved code
     problem: str | None = None  # why the last attempt failed
+    last_build: dict = {}  # how the last Generate built it: kind, seconds, characters of code written
 
 
 class WorldManifest(BaseModel):
@@ -151,6 +194,7 @@ class WorldManifest(BaseModel):
     dialogues: list[DialogueGraph]
     rules: list[Rule]
     mechanics: list[Mechanic] = []
+    requests: list[Request] = []
     quest_problems: list[str] = []  # set by the quest check: why a quest can't be played to the end
     sources: dict[str, str] = {}  # set by the translation stage: unit id -> fingerprint of the data it translated
     translation_problems: list[str] = []  # set by the translation stage: units left on the fixed layout, and why
@@ -254,6 +298,38 @@ def place_entities(world: WorldState) -> dict[str, Point]:
     return placed
 
 
+def restore_manifest(world: WorldState, project_id: str, version: int, assets: dict[str, str], older: dict | None):
+    """The manifest for a rolled-back world without running Generate: `world` compiled, with the viewer settings
+    and game of `older` (the newest finished manifest at or before that version), if any. Units whose data
+    changed since `older` are translated again on the next Generate, as their sources won't match."""
+    manifest = compile_manifest(project_id, version, world, assets)
+    if older is None:
+        return manifest
+    prev = WorldManifest.model_validate(older)
+    zones = {z.id: z for z in prev.zones}
+    placed = {i.id: i for i in prev.instances}
+    return manifest.model_copy(
+        update={
+            "zones": [
+                z.model_copy(
+                    update={"features": zones[z.id].features, "look": zones[z.id].look, "spawn": zones[z.id].spawn}
+                )
+                if z.id in zones
+                else z
+                for z in manifest.zones
+            ],
+            "instances": [
+                i.model_copy(update={"position": placed[i.id].position, "rotation_y": placed[i.id].rotation_y})
+                if i.id in placed and i.zone_id == placed[i.id].zone_id
+                else i
+                for i in manifest.instances
+            ],
+            "sources": prev.sources,
+            "game": prev.game,
+        }
+    )
+
+
 async def match_assets(world: WorldState, search: PropSearch) -> dict[str, str]:
     """Map entity id to a prop-library id for non-characters whose best hit shares a word with the query.
 
@@ -312,4 +388,5 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
         dialogues=list(world.dialogues.values()),
         rules=list(world.rules.values()),
         mechanics=list(world.mechanics.values()),
+        requests=world.requests,
     )

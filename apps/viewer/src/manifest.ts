@@ -68,7 +68,13 @@ export interface Mechanic {
   id: string;
   name: string;
   description?: string; // how it plays; missing in manifests made before generated games
-  requests?: string[]; // changes the user asked for
+}
+
+/** A change the user asked for; the next Generate builds it by its kind (see changes.py). */
+export interface ChangeRequest {
+  module: string; // a mechanic id, or "game"
+  text: string;
+  kind?: "tune" | "edit" | "add" | "rebuild" | null;
 }
 
 export interface Quest {
@@ -101,6 +107,7 @@ export interface Manifest {
   zones: Zone[];
   instances: Instance[];
   mechanics?: Mechanic[]; // missing in manifests compiled before mechanics existed
+  requests?: ChangeRequest[];
   quests?: Quest[];
   dialogues?: Dialogue[];
   quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
@@ -108,10 +115,11 @@ export interface Manifest {
   game?: Game | null; // the generated game GameFrame plays
 }
 
-/** A generated game: one module run by runtime.ts (see services/agent/src/laken_agent/game.py). */
+/** A generated game: modules run by runtime.ts (see services/agent/src/laken_agent/game.py). */
 export interface Game {
-  contract?: number; // the runtime.ts contract the code was written for; older code isn't run
-  code: string | null;
+  contract?: number; // the runtime.ts contract the code was written for; older games aren't run
+  version?: number;
+  modules?: { name: string; summary?: string; code: string; params?: { name: string; value: number }[] }[];
   controls: string;
   failed?: Record<string, string>;
   problem?: string | null; // why the last attempt failed

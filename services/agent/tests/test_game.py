@@ -1,19 +1,23 @@
 from fakes import ScriptedLLM
 
 from laken_agent import game as game_stage
-from laken_agent.game import FIRST_BUILD, GameCode, Review, build_game
-from laken_agent.manifest import Scenario, compile_manifest
-from laken_agent.world.schema import WorldState
+from laken_agent.changes import Classification, classify
+from laken_agent.game import FIRST_BUILD, Edit, GameDraft, ModuleDraft, Review, build_game
+from laken_agent.manifest import GameModule, Module, Param, Scenario, compile_manifest
+from laken_agent.world.schema import Request, WorldState
 
-CODE = "export default function start() { return { state: () => ({}) }; }"
+CODE = "export default function setup(game, params) { return { state: () => ({}) }; }"
 SHOT = {"name": "idle", "expect": "the world", "state": {}, "errors": [], "screenshot": "AAAA"}
 PASS = {"problems": [], "scenarios": [SHOT]}
+FAIL = {"problems": ["idle: frozen"], "scenarios": []}
+SPEED = Param(name="lift_speed", value=4, min=1, max=8, unit="m/s", description="how fast the chairs move")
 
 
-def manifest(requests=()):
-    zone = {"id": "court", "name": "Court", "biome": "village"}
-    hoops = {"id": "hoops", "name": "basketball", "kind": None, "requests": list(requests)}
-    state = WorldState.model_validate({"zones": {"court": zone}, "mechanics": {"hoops": hoops}})
+def manifest(requests=(), mechanics=("lift",)):
+    zone = {"id": "slope", "name": "Slope", "biome": "snow"}
+    mechs = {m: {"id": m, "name": f"riding the {m}"} for m in mechanics}
+    reqs = [r if isinstance(r, dict) else {"module": "lift", "text": r} for r in requests]
+    state = WorldState.model_validate({"zones": {"slope": zone}, "mechanics": mechs, "requests": reqs})
     return compile_manifest("proj_x", 1, state, {})
 
 
@@ -25,66 +29,165 @@ def playtests(monkeypatch, *results):
         calls.append(payload)
         return queue.pop(0)
 
+    async def baseline(base, manifest, scenarios):  # the game before a change: no saved states
+        return [m.model_copy(update={"exposes": m.exposes or {}}) for m in base], {}
+
     monkeypatch.setattr(game_stage, "run_node", fake)
+    monkeypatch.setattr(game_stage, "_baseline", baseline)
     return calls
 
 
-def drafts(*codes, scenarios=()):
-    return ScriptedLLM({GameCode: [GameCode(code=c, controls="Space shoot", scenarios=list(scenarios)) for c in codes]})
+def module(name, code=CODE, params=()):
+    return ModuleDraft(name=name, summary=f"the {name}", code=code, params=list(params))
+
+
+def drafts(*module_lists, scenarios=()):
+    answers = [GameDraft(modules=list(ms), controls="E ride", scenarios=list(scenarios)) for ms in module_lists]
+    return ScriptedLLM({GameDraft: answers})
 
 
 def reviews(*verdicts):
     return ScriptedLLM({Review: [Review(approved=a, feedback=f) for a, f in verdicts]})
 
 
-async def test_a_draft_ships_only_after_the_play_test_and_review_pass(monkeypatch):
-    calls = playtests(monkeypatch, {"problems": ["idle: boom"], "scenarios": []}, PASS, PASS)
-    shoot = Scenario(name="shoot", steps=[{"keys": ["Space"], "seconds": 1}], expect="the ball flies")
-    writer = drafts("bad", "meh", CODE, scenarios=[shoot])
-    reviewer = reviews((False, "no hoop"), (True, ""))
-    game = (await build_game(manifest(), None, "a basketball game", writer, reviewer)).game
-    assert game.code == CODE and game.built[0] == FIRST_BUILD and game.scenarios == [shoot]
-    feedback = [m.content for m in writer.calls[-1][1][3::2]]  # after each AI draft
-    assert "idle: boom" in feedback[0] and "no hoop" in feedback[1]
-    assert len(calls) == 3
+FULL = [module("core"), module("lift", params=[SPEED]), module("dialogue")]
 
 
-async def test_the_game_is_kept_and_only_new_requests_are_built(monkeypatch):
+async def first_game(monkeypatch, m=None):
     playtests(monkeypatch, PASS)
-    first = await build_game(manifest(), None, "plan", drafts(CODE), reviews((True, "")))
-    previous = first.model_dump(mode="json")
-    again = await build_game(manifest(), previous, "plan", ScriptedLLM(), ScriptedLLM())
-    assert again.game == first.game  # nothing new: no model call
-    playtests(monkeypatch, *[{"problems": ["idle: frozen"], "scenarios": []}] * game_stage.MAX_ATTEMPTS)
-    edit = drafts(*["x"] * game_stage.MAX_ATTEMPTS)
-    failed = await build_game(manifest(["dunking"]), previous, "plan", edit, ScriptedLLM())
-    assert failed.game.code == CODE and "frozen" in failed.game.failed["basketball (hoops): dunking"]
-    assert "Current code" in edit.calls[0][1][1].content and "dunking" in edit.calls[0][1][1].content
+    return await build_game(m or manifest(), None, "plan", drafts(FULL), reviews((True, "")))
 
 
-async def test_a_failed_first_build_is_retried_next_time(monkeypatch):
-    playtests(monkeypatch, *[{"problems": ["idle: start() didn't finish"], "scenarios": []}] * game_stage.MAX_ATTEMPTS)
-    writer = drafts(*["x"] * game_stage.MAX_ATTEMPTS)
-    first = await build_game(manifest(["dunking"]), None, "plan", writer, ScriptedLLM())
-    first_manifest, game = first.model_dump(mode="json"), first.game
-    assert game.code is None and game.failed == {} and "start() didn't finish" in game.problem
+async def test_the_first_build_writes_every_module_after_play_test_and_review(monkeypatch):
+    calls = playtests(monkeypatch, FAIL, PASS, PASS)
+    ride = Scenario(name="ride", module="lift", steps=[{"keys": ["KeyE"], "seconds": 1}], expect="on the lift")
+    fixed = [module("lift", code=CODE + "// chairs")]
+    writer = drafts(FULL, [module("core")], fixed, scenarios=[ride])
+    game = (await build_game(manifest(), None, "plan", writer, reviews((False, "no chairs"), (True, "")))).game
+    assert [m.name for m in game.modules] == ["core", "lift", "dialogue"] and game.version == 1
+    assert game.modules[1].code.endswith("chairs")  # a retry returns only the modules it fixes
+    assert game.built == [FIRST_BUILD, "mechanic: lift"] and game.scenarios == [ride]
+    feedback = [m.content for m in writer.calls[-1][1][3::2]]
+    assert "frozen" in feedback[0] and "no chairs" in feedback[1]
+    assert len(calls) == 3 and game.last_build["kind"] == "rebuild" and game.last_build["attempts"] == 3
+
+
+async def test_a_first_build_needs_every_module(monkeypatch):
     playtests(monkeypatch, PASS)
-    retry = drafts(CODE)
-    later = await build_game(
-        manifest(["dunking"]), {**first_manifest, "game": game.model_dump()}, "plan", retry, reviews((True, ""))
-    )
-    assert later.game.built == [FIRST_BUILD, "basketball (hoops)", "basketball (hoops): dunking"]
+    writer = drafts([module("core")], FULL)
+    game = (await build_game(manifest(), None, "plan", writer, reviews((True, "")))).game
+    assert "module dialogue is missing" in writer.calls[-1][1][3].content and len(game.modules) == 3
 
 
-async def test_a_new_mechanic_is_added_to_the_game(monkeypatch):
-    playtests(monkeypatch, PASS, PASS)
-    first = await build_game(manifest(), None, "plan", drafts(CODE), reviews((True, "")))
-    zone = {"id": "court", "name": "Court", "biome": "village"}
-    both = {
-        "hoops": {"id": "hoops", "name": "basketball", "kind": None},
-        "skate": {"id": "skate", "name": "skating", "kind": None},
-    }
-    bigger = compile_manifest("proj_x", 2, WorldState.model_validate({"zones": {"court": zone}, "mechanics": both}), {})
-    writer = drafts(CODE)
-    game = (await build_game(bigger, first.model_dump(mode="json"), "plan", writer, reviews((True, "")))).game
-    assert "skating (skate)" in writer.calls[0][1][1].content and game.built[-1] == "skating (skate)"
+async def test_nothing_new_reuses_the_game(monkeypatch):
+    first = await first_game(monkeypatch)
+    again = await build_game(manifest(), first.model_dump(mode="json"), "plan", ScriptedLLM(), ScriptedLLM())
+    assert again.game.modules == first.game.modules and again.game.version == 1
+    assert again.game.last_build["kind"] == "none"
+
+
+async def test_a_tune_changes_only_settings_with_a_play_test_and_no_model(monkeypatch):
+    first = await first_game(monkeypatch)
+    tune = {"module": "lift", "text": "faster lift", "kind": "tune", "modules": ["lift"]}
+    tune["settings"] = [{"module": "lift", "param": "lift_speed", "value": 6}]
+    calls = playtests(monkeypatch, PASS)
+    game = (await build_game(manifest([tune]), first.model_dump(mode="json"), "plan", ScriptedLLM(), None)).game
+    assert next(m for m in game.modules if m.name == "lift").params[0].value == 6
+    assert [m.code for m in game.modules] == [m.code for m in first.game.modules]
+    assert game.version == 2 and game.built[-1] == "lift: faster lift" and game.last_build["kind"] == "tune"
+    assert len(calls) == 1 and game.last_build["written_chars"] == 0
+
+
+async def test_an_edit_rewrites_only_its_modules(monkeypatch):
+    first = await first_game(monkeypatch)
+    edit = {"module": "lift", "text": "chairs swing", "kind": "edit", "modules": ["lift"]}
+    playtests(monkeypatch, PASS)
+    writer = drafts([module("lift", code=CODE + "// swing")])
+    game = (await build_game(manifest([edit]), first.model_dump(mode="json"), "plan", writer, reviews((True, "")))).game
+    task = writer.calls[0][1][1].content
+    assert "Current code of lift" in task and "Current code of core" not in task and "chairs swing" in task
+    assert [m.name for m in game.modules] == ["core", "lift", "dialogue"]
+    assert next(m for m in game.modules if m.name == "lift").code.endswith("swing")
+    assert game.version == 2 and game.last_build["kind"] == "edit"
+
+
+async def test_a_failed_edit_keeps_the_game_and_records_why(monkeypatch):
+    first = await first_game(monkeypatch)
+    edit = {"module": "lift", "text": "chairs swing", "kind": "edit", "modules": ["lift"]}
+    playtests(monkeypatch, *[FAIL] * game_stage.MAX_ATTEMPTS)
+    writer = drafts(*[[module("lift", code="x")]] * game_stage.MAX_ATTEMPTS)
+    game = (await build_game(manifest([edit]), first.model_dump(mode="json"), "plan", writer, ScriptedLLM())).game
+    assert game.modules == first.game.modules and game.version == 1 and "frozen" in game.failed["lift: chairs swing"]
+
+
+async def test_a_new_mechanic_adds_a_module_and_a_removed_one_drops_it(monkeypatch):
+    first = await first_game(monkeypatch)
+    playtests(monkeypatch, PASS)
+    writer = drafts([module("board")])
+    both = manifest(mechanics=("lift", "board"))
+    game = (await build_game(both, first.model_dump(mode="json"), "plan", writer, reviews((True, "")))).game
+    assert [m.name for m in game.modules] == ["core", "lift", "board", "dialogue"]
+    assert "Write or change only these modules: board" in writer.calls[0][1][1].content
+    playtests(monkeypatch, PASS)
+    only_board = manifest(mechanics=("board",))
+    later = await build_game(only_board, {**both.model_dump(mode="json"), "game": game.model_dump()}, "p", None, None)
+    assert "lift" not in {m.name for m in later.game.modules} and later.game.changes == ["removed lift"]
+
+
+async def test_a_rebuild_writes_everything_again(monkeypatch):
+    first = await first_game(monkeypatch)
+    pivot = {"module": "game", "text": "make it a racing game", "kind": "rebuild"}
+    playtests(monkeypatch, PASS)
+    writer = drafts(FULL)
+    game = (await build_game(manifest([pivot]), first.model_dump(mode="json"), "p", writer, reviews((True, "")))).game
+    assert "Write every module" in writer.calls[0][1][1].content and game.version == 2
+    assert game.last_build["kind"] == "rebuild" and "game: make it a racing game" in game.built
+
+
+async def test_requests_are_sorted_against_the_game():
+    first = Request(module="lift", text="faster")
+    assert (await classify(first, GameModule(), [], ScriptedLLM())).kind is None  # the first build has it
+    built = GameModule(modules=[Module(name="lift", code=CODE, params=[SPEED])])
+    too_fast = [{"module": "lift", "param": "lift_speed", "value": 20}]
+    llm = ScriptedLLM({Classification: [Classification(kind="tune", settings=too_fast, note="faster")]})
+    tuned = await classify(first, built, [], llm)
+    assert tuned.kind == "tune" and tuned.settings[0].value == 8 and tuned.modules == ["lift"]
+    unknown = [{"module": "lift", "param": "nope", "value": 1}]
+    llm = ScriptedLLM({Classification: [Classification(kind="tune", settings=unknown, note="")]})
+    assert (await classify(first, built, [], llm)).kind == "edit"
+    fishing = Request(module="fishing", text="bigger fish")
+    assert (await classify(fishing, built, [], ScriptedLLM())).kind == "add"
+
+
+async def test_a_tune_whose_param_an_edit_replaced_becomes_an_edit(monkeypatch):
+    first = await first_game(monkeypatch)
+    tune = {"module": "lift", "text": "faster", "kind": "tune", "modules": ["lift"]}
+    tune["settings"] = [{"module": "lift", "param": "chair_speed", "value": 6}]  # not a param of the lift any more
+    playtests(monkeypatch, PASS)
+    writer = drafts([module("lift")])
+    game = (await build_game(manifest([tune]), first.model_dump(mode="json"), "p", writer, reviews((True, "")))).game
+    assert writer.calls and game.last_build["kind"] == "edit"
+
+
+async def test_a_part_added_by_request_is_kept_without_a_mechanic(monkeypatch):
+    first = await first_game(monkeypatch)
+    board = {"module": "game", "text": "add a scoreboard", "kind": "add", "modules": ["scoreboard"]}
+    playtests(monkeypatch, PASS)
+    m = manifest([board])
+    game = await build_game(m, first.model_dump(mode="json"), "p", drafts([module("scoreboard")]), reviews((True, "")))
+    again = await build_game(m, game.model_dump(mode="json"), "p", None, None)
+    assert "scoreboard" in {x.name for x in again.game.modules} and again.game.last_build["kind"] == "none"
+
+
+async def test_an_edit_can_send_changed_lines_instead_of_the_module(monkeypatch):
+    first = await first_game(monkeypatch)
+    playtests(monkeypatch, PASS)
+    req = {"module": "lift", "text": "let the chairs sway", "kind": "edit", "modules": ["lift"]}
+    bad = ModuleDraft(name="lift", edits=[Edit(find="nope", replace="x")])
+    good = ModuleDraft(name="lift", edits=[Edit(find="return {", replace="const sway = 1; return {")])
+    writer = drafts([bad], [good])
+    game = (await build_game(manifest([req]), first.model_dump(mode="json"), "p", writer, reviews((True, "")))).game
+    lift = next(m for m in game.modules if m.name == "lift")
+    assert "const sway = 1; return {" in lift.code and lift.params == [SPEED] and lift.summary == "the lift"
+    assert "find text isn't in the current code" in writer.calls[-1][1][3].content
+    assert game.last_build["written_chars"] < len(CODE)

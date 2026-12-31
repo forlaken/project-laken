@@ -1,8 +1,9 @@
 """Canonical world state and the patch operations the agent is allowed to emit."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 Id = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,63}$")]
 Vec3 = Annotated[
@@ -94,11 +95,35 @@ class Mechanic(BaseModel):
     description: str = Field(
         default="", description="How it plays: what the player does, the controls, and the entities it uses"
     )
-    requests: list[str] = Field(
-        default=[],
-        description="Changes the user asked for to how it plays or looks, in their words, oldest first; "
-        "the next Generate builds and tests each one",
-    )
+
+
+GAME = "game"  # the module a request names when it's about the game as a whole: player, camera, controls, HUD
+RequestKind = Literal["tune", "edit", "add", "rebuild"]
+
+
+class Setting(BaseModel):
+    """A new value for one of a game module's adjustable numbers."""
+
+    module: str
+    param: str
+    value: float
+
+
+class Request(BaseModel):
+    """A change the user asked for to how the game plays or looks. The next Generate builds it, by its kind:
+    tune (only settings change), edit (existing modules are rewritten), add (a new module), rebuild (everything)."""
+
+    id: str = ""  # tells apart requests with the same words; empty on requests saved before ids
+    module: str = Field(description='The mechanic id it is about, or "game" for the player, camera, controls or HUD')
+    text: str = Field(description="The request in the user's words")
+    kind: RequestKind | None = None  # set when the request is saved, see changes.py
+    modules: list[str] = []  # the game modules it changes
+    settings: list[Setting] = []  # for a tune: the new values
+    note: str = ""  # why it's that kind, for the user
+
+    @property
+    def key(self) -> str:
+        return f"{self.module}: {self.text}" + (f" ({self.id})" if self.id else "")
 
 
 class WorldState(BaseModel):
@@ -108,6 +133,24 @@ class WorldState(BaseModel):
     dialogues: dict[str, DialogueGraph] = {}
     rules: dict[str, Rule] = {}
     mechanics: dict[str, Mechanic] = {}
+    requests: list[Request] = []  # oldest first
+
+    @model_validator(mode="before")
+    @classmethod
+    def _requests_on_mechanics(cls, data: Any) -> Any:
+        """Worlds saved before requests had kinds kept them as text on their mechanic."""
+        if not isinstance(data, dict) or not any(
+            isinstance(m, dict) and m.get("requests") for m in (data.get("mechanics") or {}).values()
+        ):
+            return data
+        old = [
+            {"module": m["id"], "text": text}
+            for m in data["mechanics"].values()
+            if isinstance(m, dict)
+            for text in m.get("requests") or []
+        ]
+        mechanics = {k: {f: v for f, v in m.items() if f != "requests"} for k, m in data["mechanics"].items()}
+        return {**data, "mechanics": mechanics, "requests": old + list(data.get("requests") or [])}
 
 
 class AddZone(BaseModel):
@@ -203,6 +246,15 @@ class RemoveMechanic(BaseModel):
     mechanic_id: Id
 
 
+class AddRequest(BaseModel):
+    """Ask for a change to how the game plays or looks; built on the next Generate."""
+
+    op: Literal["ADD_REQUEST"]
+    module: str = Field(description='The mechanic id the change is about, or "game" for player, camera, controls, HUD')
+    text: str = Field(description="The user's request in their words")
+    classified: SkipJsonSchema[Request | None] = None  # filled in when the request is saved (changes.py)
+
+
 PatchOp = Annotated[
     AddZone
     | UpdateZone
@@ -218,7 +270,8 @@ PatchOp = Annotated[
     | LockRule
     | UnlockRule
     | SetMechanic
-    | RemoveMechanic,
+    | RemoveMechanic
+    | AddRequest,
     Field(discriminator="op"),
 ]
 

@@ -15,7 +15,8 @@ from starlette.middleware.sessions import SessionMiddleware
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import ChatHistory, TurnResult
-from .jobs import Job
+from .jobs import GameVersion, Job
+from .manifest import GameModule, match_assets, restore_manifest
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
 from .world.repo import ChatInfo, ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
@@ -155,8 +156,16 @@ def create_app(
             version = await rt(request).repo.rollback(project_id, body.version)
         except VersionNotFound:
             raise HTTPException(404, f"version {body.version} not found")
-        await rt(request).reindex_rules(project_id)
-        return {"version": version}
+        r = rt(request)
+        await r.reindex_rules(project_id)
+        # the game built from that version comes back with it, or no game when none was built by then
+        world = await r.repo.get_version(project_id, version)
+        older = await r.jobs.manifest_at(project_id, body.version)
+        if world.zones and (older is not None or await r.jobs.last_manifest(project_id) is not None):
+            assets = await match_assets(world, r.memory.search_props)
+            restored = restore_manifest(world, project_id, version, assets, older)
+            await r.jobs.publish(project_id, version, restored.model_dump(mode="json"))
+        return {"version": version, "game": ((older or {}).get("game") or {}).get("version")}
 
     @app.post("/projects/{project_id}/chat")
     async def chat(project_id: Project, body: ChatRequest, request: Request) -> TurnResult:
@@ -186,6 +195,29 @@ def create_app(
         if not world.zones:
             raise HTTPException(409, "build the world before generating the game")
         return (await r.jobs.create(project_id, version))[0]
+
+    @app.get("/projects/{project_id}/game")
+    async def game_status(project_id: Project, request: Request) -> dict:
+        """The current game's modules and settings, and each change request with its kind and status."""
+        r = rt(request)
+        _, world = await r.repo.get_state(project_id)
+        game = await r.jobs.current_game(project_id) or GameModule()
+        built, failed = set(game.built), game.failed
+        requests = [
+            q.model_dump(mode="json")
+            | {
+                "status": "built" if q.key in built else "failed" if q.key in failed else "pending",
+                "reason": failed.get(q.key),
+            }
+            for q in world.requests
+        ]
+        modules = [m.model_dump(mode="json", exclude={"code", "exposes"}) for m in game.modules]
+        info = game.model_dump(mode="json", include={"version", "controls", "changes", "last_build", "problem"})
+        return info | {"modules": modules, "requests": requests}
+
+    @app.get("/projects/{project_id}/games")
+    async def game_history(project_id: Project, request: Request) -> list[GameVersion]:
+        return await rt(request).jobs.game_history(project_id)
 
     @app.get("/projects/{project_id}/jobs/latest")
     async def latest_job(project_id: Project, request: Request) -> Job | None:

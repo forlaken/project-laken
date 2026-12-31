@@ -60,7 +60,9 @@ def gemini_models(settings: Settings):
     return llm, embeddings
 
 
-async def build_pg_runtime(settings: Settings, llm=None, embeddings: Embeddings | None = None) -> Runtime:
+async def build_pg_runtime(
+    settings: Settings, llm=None, embeddings: Embeddings | None = None, fast_llm=None
+) -> Runtime:
     if llm is None or embeddings is None:
         default_llm, default_embeddings = gemini_models(settings)
         llm, embeddings = llm or default_llm, embeddings or default_embeddings
@@ -73,18 +75,29 @@ async def build_pg_runtime(settings: Settings, llm=None, embeddings: Embeddings 
     await checkpointer.setup()
     repo = PgWorldRepo(engine, tables)
     memory = PgSemanticMemory(engine, tables, embeddings)
+    jobs = PgJobStore(engine, tables)
     deps = AgentDeps(
         llm=llm,
         repo=repo,
         memory=memory,
         max_draft_attempts=settings.max_draft_attempts,
+        fast_llm=fast_llm or (gemini_chat(settings, settings.fast_model) if settings.resolved_gemini_key() else llm),
+        current_game=jobs.current_game,
     )
-    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), PgJobStore(engine, tables), stack)
+    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), jobs, stack)
 
 
-def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 3) -> Runtime:
+def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 3, fast_llm=None) -> Runtime:
     repo = InMemoryWorldRepo()
     memory = InMemorySemanticMemory(embeddings)
-    deps = AgentDeps(llm=llm, repo=repo, memory=memory, max_draft_attempts=max_draft_attempts)
+    jobs = InMemoryJobStore()
+    deps = AgentDeps(
+        llm=llm,
+        repo=repo,
+        memory=memory,
+        max_draft_attempts=max_draft_attempts,
+        fast_llm=fast_llm,
+        current_game=jobs.current_game,
+    )
     runner = AgentRunner(build_graph(deps, InMemorySaver()))
-    return Runtime(repo, memory, runner, InMemoryJobStore(), contextlib.AsyncExitStack())
+    return Runtime(repo, memory, runner, jobs, contextlib.AsyncExitStack())

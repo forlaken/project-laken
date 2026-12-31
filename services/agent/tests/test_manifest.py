@@ -146,6 +146,6 @@ def test_mechanics_carry_into_the_manifest():
     world = WorldState.model_validate({"zones": {"slope": zone}, "mechanics": {"ski_lift": lift, "snowboarding": old}})
     mechanics = [m.model_dump() for m in compile_manifest("proj_x", 1, world, {}).mechanics]
     assert mechanics == [
-        {**lift, "requests": []},
-        {"id": "snowboarding", "name": "snowboarding", "description": "", "requests": []},
+        lift,
+        {"id": "snowboarding", "name": "snowboarding", "description": ""},
     ]
