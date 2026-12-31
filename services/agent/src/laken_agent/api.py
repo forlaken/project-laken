@@ -186,6 +186,9 @@ def create_app(
         if world.zones and (older is not None or await r.jobs.last_manifest(project_id) is not None):
             assets = await match_assets(world, r.memory.search_props)
             restored = restore_manifest(world, project_id, version, assets, older)
+            if restored.game and "tokens" in restored.game.last_build:  # a rollback calls no model
+                last = {k: v for k, v in restored.game.last_build.items() if k != "tokens"}
+                restored = restored.model_copy(update={"game": restored.game.model_copy(update={"last_build": last})})
             await r.jobs.publish(project_id, version, restored.model_dump(mode="json"))
         return {"version": version, "game": ((older or {}).get("game") or {}).get("version")}
 
