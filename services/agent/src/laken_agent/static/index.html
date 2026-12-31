@@ -317,19 +317,21 @@ function renderSide(builds) {
     return r;
   }) : [el("div", "empty", gameInfo.version ? "Nothing; the game is up to date." : hasWorld ? "The first Generate builds the whole game." : "Approve the plan first.")]));
   $("generate").dataset.waiting = rows.length;
-  const latest = {};
-  builds.forEach(b => { if (!latest[b.version] || latest[b.version].created_at < b.created_at) latest[b.version] = b; });
-  const shown = Object.values(latest).sort((x, y) => y.version - x.version);
+  // a world-only Generate keeps the game version, so a build is its game version plus the world it was built from
+  const latest = {}, key = b => b.version + "/" + b.world_version;
+  builds.forEach(b => { if (!latest[key(b)] || latest[key(b)].created_at < b.created_at) latest[key(b)] = b; });
+  const shown = Object.values(latest).sort((x, y) => y.created_at.localeCompare(x.created_at));
+  const current = shown[0], same = v => shown.filter(b => b.version === v).length > 1;
   $("versions").replaceChildren(...(shown.length ? shown.map(b => {
     const r = el("div", "ver");
     const x = el("div", "x");
-    x.append(el("b", "", "Build " + b.version), el("div", "note", (b.changes.map(c => c.replace(/ [(][0-9a-f]{8}[)]$/, "")).join("; ") || "First build") + " · " + when(b.created_at)));
+    x.append(el("b", "", "Build " + b.version + (same(b.version) ? " · world v" + b.world_version : "")), el("div", "note", (b.changes.map(c => c.replace(/ [(][0-9a-f]{8}[)]$/, "")).join("; ") || "First build") + " · " + when(b.created_at)));
     r.append(x);
-    if (b.version === gameInfo.version) r.append(el("span", "pill built", "current"));
+    if (b === current) r.append(el("span", "pill built", "current"));
     else {
       const btn = el("button", "secondary small", "Roll back");
       btn.onclick = async () => {
-        if (!confirm("Roll the game back to build " + b.version + ", with the world it was built from? This saves a new version; nothing is deleted.")) return;
+        if (!confirm("Roll the game back to build " + b.version + " (world v" + b.world_version + "), with the world it was built from? This saves a new version; nothing is deleted.")) return;
         await api(project("/rollback"), {version: b.world_version});
         refresh();
       };
