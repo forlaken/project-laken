@@ -151,6 +151,15 @@ export function collected(m: Manifest, p: Progress): Set<string> {
       else if (i === qp.step) qp.got.forEach((x) => out.add(x));
     });
   }
+  // an item a quest still has to collect stays out until that quest picks it up
+  for (const q of m.quests ?? []) {
+    const qp = p.quests[q.id];
+    if (qp?.state === "done" || qp?.state === "returning") continue;
+    stepsOf(q).forEach((s, i) => {
+      if (s.kind !== "collect" || i < (qp?.step ?? 0)) return;
+      for (const x of s.items ?? []) if (!(qp && i === qp.step && qp.got.includes(x))) out.delete(x);
+    });
+  }
   return out;
 }
 

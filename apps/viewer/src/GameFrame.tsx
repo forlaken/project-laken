@@ -10,6 +10,15 @@ const CONTRACT = 3; // see runtime.ts and CONTRACT in game.py
  * frame (src/runtimePage.ts) without network access, cookies or this page's data; this page only hands it the
  * manifest and modules once the frame says it's ready.
  */
+/** A storage call, or null where the browser blocks site storage: the game then runs without saving. */
+function stored<T>(use: () => T): T | null {
+  try {
+    return use();
+  } catch {
+    return null;
+  }
+}
+
 export function GameFrame({ manifest }: { manifest: Manifest }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [page, setPage] = useState<string>();
@@ -27,9 +36,9 @@ export function GameFrame({ manifest }: { manifest: Manifest }) {
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return;
-      if (e.data?.type === "laken:save") localStorage.setItem(saveKey, JSON.stringify(e.data.progress));
+      if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
       if (e.data?.type !== "laken:ready") return;
-      const save = JSON.parse(localStorage.getItem(saveKey) ?? "null");
+      const save = stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"));
       frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save }, "*");
       frame.current.focus();
     };
@@ -43,7 +52,7 @@ export function GameFrame({ manifest }: { manifest: Manifest }) {
       <div className="hud">
         {modules ? `Game v${game?.version ?? 1} · ${game?.controls}` : "No game written yet: Generate writes one."} · click the game to play
         {manifest.quests?.length ? (
-          <button onClick={() => (localStorage.removeItem(saveKey), setRestarts((n) => n + 1))}>Restart quests</button>
+          <button onClick={() => (stored(() => localStorage.removeItem(saveKey)), setRestarts((n) => n + 1))}>Restart quests</button>
         ) : null}
         {game?.problem && <div className="note">The last Generate couldn't write the game: {game.problem}</div>}
         {Object.entries(game?.failed ?? {}).map(([request, why]) => (

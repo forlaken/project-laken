@@ -89,3 +89,22 @@ test("the quest check can't hand a quest in to a character a reaction hid", () =
   } as unknown as Manifest;
   assert.match(checkQuests(m).join(), /can't be handed in/);
 });
+
+test("an item a later quest needs comes back after an earlier quest collected it", () => {
+  const step = { kind: "collect" as const, items: ["ski"] };
+  const m = {
+    instances: [{ id: "mira", name: "Mira", type: "npc" }, { id: "ski", name: "Ski", type: "item" }],
+    quests: [
+      { id: "one", title: "One", giver: "mira", prerequisites: [], steps: [step], return_to_giver: false },
+      { id: "two", title: "Two", giver: "mira", prerequisites: ["one"], steps: [step], return_to_giver: false },
+    ],
+  } as unknown as Manifest;
+  let p = advance(m, fresh(), { talk: "mira" }).progress;
+  p = advance(m, p, { near: "ski" }).progress;
+  assert.equal(p.quests.one.state, "done");
+  assert.ok(!collected(m, p).has("ski"));
+  p = advance(m, p, { talk: "mira" }).progress;
+  p = advance(m, p, { near: "ski" }).progress;
+  assert.equal(p.quests.two.state, "done");
+  assert.ok(collected(m, p).has("ski"));
+});
