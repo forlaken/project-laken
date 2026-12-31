@@ -20,7 +20,9 @@ it, besides any entity for the thing itself (the ski lift's stations as landmark
 
 RUNTIME_FACTS = """What the runtime guarantees, so code needn't guard against it or work around it: params holds every
 param the module declares, at its current value; entities and their objects exist before any setup runs;
-core's setup sets game.player (with its velocity) before the mechanics' setups run; input and ui always exist.
+core's setup sets game.player (with its velocity) before the mechanics' setups run; input and ui always exist;
+each module's ui.prompt is its own line, and the runtime shows the one of the module in control, so one module's
+prompt never hides or erases another's.
 What other modules put on game is listed under each ("puts game.x = ...", recorded from the running game:
 a getter or plain value is read without calling it, a function is called): use only that, and nothing else of theirs."""
 
@@ -112,8 +114,10 @@ Approve only if all of these hold:
 - Adjustable numbers are params read live, not hard-coded.
 - It invents nothing: no characters, buildings, props, decoration, story, scoring or HUD flourishes beyond the
   plan, the world data and the requests; new objects only where a mechanic needs them.
+Judge only what was asked in this change: a mechanic with no module yet comes with its own request, not this one.
 Reject only for a problem you can point to: a scenario whose screenshot or state is wrong, code that breaks
-something asked for, a dead control, or invented content. Don't reject for missing guards against what the
+something asked for, a dead control, or invented content. Name the failing scenario and what it shows; give a cause
+only when you can see it in the code, never a guess. Don't reject for missing guards against what the
 runtime guarantees (below), for style or for polish: approve, and put minor notes in feedback. When rejecting,
 list the concrete changes to make, most important first.
 
