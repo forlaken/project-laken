@@ -95,21 +95,10 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
 
     built, failed = set(game.built), game.failed
     for q in world.requests:
-        p = by_topic.get(request_topic(q.module))
-        if p is None:
-            continue
-        status = "built" if q.key in built else "failed" if q.key in failed else "waiting"
-        source = asked_in.get(q.id)
-        p["requests"].append(
-            {
-                "text": q.text,
-                "kind": q.kind,
-                "status": status,
-                "reason": failed.get(q.key),
-                "note": q.note,
-                "from": source if source != p["topic"] else None,
-            }
-        )
+        # a request is listed by its module and by each other mechanic it rewrites
+        topics = dict.fromkeys([request_topic(q.module)] + [f"mechanic-{m}" for m in q.modules])
+        for p in (by_topic[t] for t in topics if t in by_topic):
+            _add_request(p, q, built, failed, asked_in)
     for p in found:
         if generated is None and p["status"] == "built":
             p["status"] = "none"
@@ -120,3 +109,18 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
         elif p["requests"] and p["requests"][-1]["status"] == "failed":
             p["status"] = "failed"
     return found
+
+
+def _add_request(p: dict, q, built: set[str], failed: dict[str, str], asked_in: dict) -> None:
+    status = "built" if q.key in built else "failed" if q.key in failed else "waiting"
+    source = asked_in.get(q.id)
+    p["requests"].append(
+        {
+            "text": q.text,
+            "kind": q.kind,
+            "status": status,
+            "reason": failed.get(q.key),
+            "note": q.note,
+            "from": source if source != p["topic"] else None,
+        }
+    )
