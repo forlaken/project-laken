@@ -60,3 +60,12 @@ test("a quest pays money and goods, and one that needs a bought good can be fini
   assert.deepEqual(unfinished(w), []);
   assert.deepEqual(unfinished({ ...w, shops: [] } as Manifest), ["Big catch can't be finished: a flag it requires is never set"]);
 });
+
+test("a reward a later quest needs and no shop sells can't be sold", () => {
+  const medal = { id: "medal", name: "Regatta medal", price: 10 };
+  const later = { id: "club", title: "Rowing club", giver: "tobias", requires: ["owns_medal"], steps: [{ kind: "talk", target: "tobias" }] };
+  const world = { ...m, goods: [...m.goods!, medal], quests: [later] } as unknown as Manifest;
+  const p = give(give(fresh(), "medal"), "bait");
+  assert.deepEqual(sellable(world, p, shop), ["bait"]);
+  assert.deepEqual(sellable(world, give(p, "rod"), shop), ["bait", "rod"], "a good a shop sells can be bought back");
+});

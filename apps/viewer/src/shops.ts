@@ -44,9 +44,16 @@ export function buy(m: Manifest, p: Progress, s: Shop, good: string): Trade {
   return { progress: give(paid, good), note: `Bought ${nameOfGood(m, good)} for ${price} ${currency(m)}` };
 }
 
-/** Goods in the bag this shop would buy; key items are never sold. */
+/** A good the story asks the player to own that no shop sells: selling it could lock a quest for good. */
+const storyNeeds = (m: Manifest, good: string) =>
+  !(m.shops ?? []).some((s) => s.stock.some((i) => i.good === good)) &&
+  JSON.stringify([m.quests ?? [], m.dialogues ?? [], m.instances]).includes(`"owns_${good}"`);
+
+/** Goods in the bag this shop would buy; key items and goods the story still needs are never sold. */
 export const sellable = (m: Manifest, p: Progress, s: Shop) =>
-  s.buys === false ? [] : Object.keys(p.bag ?? {}).filter((g) => count(p, g) > 0 && goodOf(m, g) && goodOf(m, g)!.kind !== "key");
+  s.buys === false
+    ? []
+    : Object.keys(p.bag ?? {}).filter((g) => count(p, g) > 0 && goodOf(m, g) && goodOf(m, g)!.kind !== "key" && !storyNeeds(m, g));
 
 export function sell(m: Manifest, p: Progress, s: Shop, good: string): Trade {
   if (!sellable(m, p, s).includes(good)) return { progress: p, note: `${s.name} won't buy that` };
