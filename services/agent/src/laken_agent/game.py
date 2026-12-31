@@ -329,6 +329,8 @@ async def _write(
     """`base` with the modules in `scope` written or rewritten for `asks` and approved, or None and why not."""
     world = manifest.model_dump(mode="json", exclude={"game", "requests"})
     task = f"## The plan\n{plan}\n\n## The manifest\n{json.dumps(world)}\n\n"
+    if base and any(m.exposes is None for m in base):  # games built before modules' exposes were recorded
+        base = _exposing(base, (await _playtest(base, manifest, [])).get("exposes", {}))
     if base:
         rewrite = [m for m in base if m.name in scope]
         task += f"## The game's modules\n{index(GameModule(modules=base))}\n\n"
@@ -375,6 +377,7 @@ async def _write(
             )
             kept = _kept(new_scenarios, scenarios)
             test = await _playtest(modules, manifest, kept)
+            modules = _exposing(modules, test.get("exposes", {}))
             if test["problems"]:
                 problem = "the play test failed: " + "; ".join(test["problems"])
                 feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
@@ -388,6 +391,11 @@ async def _write(
         feedback += " Return only the modules you change; the others from your earlier answers are kept."
         messages += [AIMessage(draft.model_dump_json()), HumanMessage(feedback)]
     return None, problem
+
+
+def _exposing(modules: list[Module], exposes: dict) -> list[Module]:
+    """`modules` with what the play test saw each put on `game`."""
+    return [m.model_copy(update={"exposes": exposes.get(m.name, {})}) for m in modules]
 
 
 async def _playtest(modules: list[Module], manifest: WorldManifest, scenarios: list[Scenario]) -> dict:

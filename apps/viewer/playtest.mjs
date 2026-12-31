@@ -1,7 +1,7 @@
 // Generation worker entry for play-testing a generated game (see src/runtime.ts and game.py):
 // `node --experimental-strip-types playtest.mjs < {"game": {"modules"}, "manifest", "scenarios"}` prints
-// {"problems": [...], "scenarios": [...]}, where each scenario has its name, expect, the game's state()
-// afterwards, errors and a base64 JPEG screenshot.
+// {"problems": [...], "scenarios": [...], "exposes": {...}}, where each scenario has its name, expect, the game's
+// state() afterwards, errors and a base64 JPEG screenshot, and exposes is what each module put on `game`.
 // Needs the built viewer (`npm run build`, for runtime.js) and Chrome: LAKEN_CHROME, or Playwright's Chromium.
 import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
@@ -22,6 +22,7 @@ const browser = await chromium.launch({
 });
 
 const problems = [];
+let exposes = {};
 const results = [];
 for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
@@ -54,6 +55,7 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
     for (const key of keys) await page.keyboard.up(key).catch(() => {});
   }
   const status = await page.evaluate(() => window.laken.status());
+  exposes = status.exposes ?? exposes;
   const fps = (status.frames - before) / Math.max(seconds, 0.1);
   const errs = [...new Set([...status.errors, ...errors])].slice(0, 3);
   for (const e of errs) problems.push(`${scenario.name}: ${e.split("\n").slice(0, 3).join(" | ")}`);
@@ -63,4 +65,4 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
   await page.close();
 }
 await browser.close();
-process.stdout.write(JSON.stringify({ problems, scenarios: results }));
+process.stdout.write(JSON.stringify({ problems, scenarios: results, exposes }));

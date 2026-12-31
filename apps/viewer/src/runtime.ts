@@ -75,9 +75,26 @@ export interface GameStatus {
   frames: number;
   errors: string[];
   state: unknown;
+  /** What each module put on `game` in its setup, as `key: shape` (see `shape`). */
+  exposes: Record<string, Record<string, string>>;
 }
 
-const status: GameStatus = { started: false, frames: 0, errors: [], state: null };
+const status: GameStatus = { started: false, frames: 0, errors: [], state: null, exposes: {} };
+
+/** How other modules can use `v`: a function and its arity, a THREE object, or an object's members. */
+function shape(v: unknown, depth = 0): string {
+  if (typeof v === "function") return `function(${v.length} args)`;
+  if (v === null || typeof v !== "object") return typeof v;
+  if ((v as { isObject3D?: boolean }).isObject3D || (v as { isVector3?: boolean }).isVector3) {
+    return `THREE.${(v as object).constructor?.name || "object"}`;
+  }
+  if (Array.isArray(v)) return "array";
+  if (depth > 0) return "object";
+  const members = Object.entries(Object.getOwnPropertyDescriptors(v)).map(([k, d]) =>
+    `${k}: ${d.get ? "getter (read as a value)" : shape(d.value, depth + 1)}`,
+  );
+  return `{ ${members.join(", ")} }`;
+}
 const games: [string, Game][] = [];
 let sharedState: Shared | undefined;
 let shownPrompt: string | null = null;
@@ -293,8 +310,11 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
         ? (await import(/* @vite-ignore */ URL.createObjectURL(new Blob([m.code], { type: "text/javascript" })))).default
         : walking;
       const params = Object.fromEntries((m.params ?? []).map((p) => [p.name, p.value]));
+      const before = new Set(Object.keys(shared));
       try {
         games.push([m.name, (await setup(view(m.name), params)) ?? {}]);
+        const own = Object.keys(shared).filter((k) => !before.has(k));
+        status.exposes[m.name] = Object.fromEntries(own.map((k) => [k, shape(shared[k])]));
       } catch (e) {
         throw new Error(`${m.name}: ${(e as Error)?.stack || e}`);
       }

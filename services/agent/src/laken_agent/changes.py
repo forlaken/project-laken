@@ -45,6 +45,7 @@ def index(game: GameModule) -> str:
     lines = []
     for m in game.modules:
         lines.append(f"- {m.name}: {m.summary}")
+        lines += [f"  - puts game.{k} = {v}" for k, v in (m.exposes or {}).items()]
         lines += [
             f"  - {p.name} = {p.value:g}{p.unit and ' ' + p.unit} [{p.min:g} to {p.max:g}]: {p.description}"
             for p in m.params

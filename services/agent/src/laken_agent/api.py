@@ -211,7 +211,7 @@ def create_app(
             }
             for q in world.requests
         ]
-        modules = [m.model_dump(mode="json", exclude={"code"}) for m in game.modules]
+        modules = [m.model_dump(mode="json", exclude={"code", "exposes"}) for m in game.modules]
         info = game.model_dump(mode="json", include={"version", "controls", "changes", "last_build", "problem"})
         return info | {"modules": modules, "requests": requests}
 

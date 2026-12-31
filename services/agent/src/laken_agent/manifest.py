@@ -161,6 +161,9 @@ class Module(BaseModel):
     summary: str = Field(default="", description="What it does and what it shares with other modules")
     code: str
     params: list[Param] = []
+    exposes: dict[str, str] | None = (
+        None  # what it puts on `game`, by key, as the play test saw it (runtime.ts `shape`)
+    )
 
 
 class GameModule(BaseModel):
