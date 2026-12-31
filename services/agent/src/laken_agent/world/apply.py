@@ -175,13 +175,36 @@ def validate_world(state: WorldState) -> list[str]:
             errors.append(f"quest '{q.id}' giver '{q.giver}' does not exist")
         elif ents[q.giver].type not in ("npc", "hero"):
             errors.append(f"quest '{q.id}' giver '{q.giver}' must be an npc")
-        if q.target_entity not in ents:
-            errors.append(f"quest '{q.id}' target '{q.target_entity}' does not exist")
+        if not q.plan():
+            errors.append(f"quest '{q.id}' has no steps")
+        for i, s in enumerate(q.plan()):
+            where = f"quest '{q.id}' step {i + 1} ({s.kind})"
+            if s.kind in ("talk", "reach") and s.target not in ents:
+                errors.append(f"{where}: target '{s.target}' does not exist")
+            if s.kind == "use" and s.target not in state.mechanics:
+                errors.append(f"{where}: mechanic '{s.target}' does not exist")
+            if s.kind == "event" and not s.target:
+                errors.append(f"{where}: needs the event name as target")
+            if s.kind == "collect" and (not s.items or any(i not in ents for i in s.items)):
+                errors.append(f"{where}: items must be existing entities, got {s.items}")
         for pre in q.prerequisites:
             if pre not in state.quests:
                 errors.append(f"quest '{q.id}' prerequisite '{pre}' does not exist")
     if cycle := _quest_cycle(state):
         errors.append("quest prerequisites form a cycle (soft-lock): " + " -> ".join(cycle))
+
+    set_somewhere = {f for q in state.quests.values() for f in q.sets} | {
+        f for d in state.dialogues.values() for n in d.nodes for c in n.choices for f in c.sets
+    }
+    needed = [(f"quest '{q.id}'", q.requires) for q in state.quests.values()]
+    needed += [
+        (f"dialogue '{d.id}'", [f for n in d.nodes for c in n.choices for f in c.requires])
+        for d in state.dialogues.values()
+    ]
+    needed += [(f"dialogue '{d.id}'", [f for w in d.start_when for f in w.requires]) for d in state.dialogues.values()]
+    for who, flags in needed:
+        for f in sorted(set(flags) - set_somewhere):
+            errors.append(f"{who} requires flag '{f}', but no quest or dialogue choice sets it (soft-lock)")
 
     for d in state.dialogues.values():
         if d.entity_id not in ents:
@@ -195,5 +218,8 @@ def validate_world(state: WorldState) -> list[str]:
             for c in n.choices:
                 if c.next is not None and c.next not in node_ids:
                     errors.append(f"dialogue '{d.id}' node '{n.id}' links to unknown node '{c.next}'")
+        for w in d.start_when:
+            if w.node not in node_ids:
+                errors.append(f"dialogue '{d.id}' start_when node '{w.node}' does not exist")
 
     return errors

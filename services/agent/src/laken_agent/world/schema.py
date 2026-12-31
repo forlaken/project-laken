@@ -53,18 +53,51 @@ class Entity(BaseModel):
     dialogue_graph_id: Id | None = None
 
 
+StepKind = Literal["talk", "reach", "collect", "use", "event"]
+
+
+class QuestStep(BaseModel):
+    """One objective, done in order. The fixed quest system runs it; no game code is written for it."""
+
+    kind: StepKind = Field(
+        description="talk: talk to target; reach: get close to target; collect: walk over every item in items; "
+        "use: start the mechanic whose id is target; event: a mechanic reports the event named target"
+    )
+    target: Id | None = Field(default=None, description="Entity id (talk, reach), mechanic id (use) or event name")
+    items: list[Id] = Field(default=[], description="collect: the item entities to pick up")
+    text: str = Field(default="", description="The objective as the player reads it, e.g. 'Find 3 lost skis'")
+
+
 class Quest(BaseModel):
     id: Id
     title: str
     description: str = ""
     giver: Id
-    target_entity: Id
+    target_entity: Id | None = None  # quests saved before steps: reach this, then return to the giver
+    steps: list[QuestStep] = []
     prerequisites: list[Id] = []
+    requires: list[Id] = Field(default=[], description="Flags that must be set before the giver offers it")
+    sets: list[Id] = Field(default=[], description="Flags set when it's complete")
+    reward: str = Field(default="", description="What the player gets, shown on completion")
+    return_to_giver: bool = Field(default=True, description="Talk to the giver again to complete it")
+
+    def plan(self) -> list[QuestStep]:
+        """Its steps; a quest saved before steps reaches its target."""
+        if self.steps or not self.target_entity:
+            return self.steps
+        return [QuestStep(kind="reach", target=self.target_entity)]
 
 
 class DialogueChoice(BaseModel):
     text: str
     next: Id | None = None
+    requires: list[Id] = Field(default=[], description="Shown only once these flags are set")
+    sets: list[Id] = Field(default=[], description="Flags set when the player picks it")
+
+
+class StartWhen(BaseModel):
+    requires: list[Id]
+    node: Id
 
 
 class DialogueNode(BaseModel):
@@ -79,6 +112,9 @@ class DialogueGraph(BaseModel):
     entity_id: Id
     start_node: Id
     nodes: list[DialogueNode] = Field(min_length=1)
+    start_when: list[StartWhen] = Field(
+        default=[], description="Other start nodes, first whose flags are all set wins: what they say after a quest"
+    )
 
 
 class Rule(BaseModel):
@@ -208,7 +244,12 @@ class UpdateQuest(BaseModel):
     description: str | None = None
     giver: Id | None = None
     target_entity: Id | None = None
+    steps: list[QuestStep] | None = None
     prerequisites: list[Id] | None = None
+    requires: list[Id] | None = None
+    sets: list[Id] | None = None
+    reward: str | None = None
+    return_to_giver: bool | None = None
 
 
 class RemoveQuest(BaseModel):
