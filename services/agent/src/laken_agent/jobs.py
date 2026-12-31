@@ -357,6 +357,7 @@ class PgJobStore:
                 game["modules"].label("modules"),
                 game["version"].label("game_version"),
                 game["changes"].label("changes"),
+                game["last_build"]["tokens"].label("tokens"),
             )
             .where(j.c.project_id == project_id, j.c.status == "done")
             .order_by(j.c.created_at)
@@ -368,6 +369,7 @@ class PgJobStore:
             m = r._mapping
             job = Job(**{f: m[f] for f in Job.model_fields})
             game_data = {"modules": m["modules"], "version": m["game_version"], "changes": m["changes"] or []}
+            game_data["last_build"] = {"tokens": m["tokens"] or {}}
             found.append(_game_version(job, {"game": game_data}))
         return [g for g in found if g]
 
