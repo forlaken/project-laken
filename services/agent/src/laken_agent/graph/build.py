@@ -226,6 +226,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         reply = interrupt({"type": "clarify", "question": question})
         return {"messages": [AIMessage(question), HumanMessage(str(reply))]}
 
+    def dump_draft(patch: WorldPatch) -> dict:
+        """Only the fields the model wrote, so a partial update keeps what it leaves out once revalidated."""
+        return patch.model_dump(mode="json", exclude_unset=True)
+
     async def answer(state: AgentState) -> dict:
         msg = await deps.llm.ainvoke([SystemMessage(prompts.answer_prompt(state["context"])), *history(state)])
         return {"messages": [AIMessage(str(msg.text))]}
@@ -303,7 +307,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 patch = await scaffold(state)
             except PatchError as e:
                 return {"draft": None, "attempts": deps.max_draft_attempts, "errors": e.errors}
-            return {"draft": patch.model_dump(mode="json"), "attempts": attempts, "errors": []}
+            return {"draft": dump_draft(patch), "attempts": attempts, "errors": []}
         model, system = EditDraft, SystemMessage(prompts.draft_prompt(state["context"], brief, errors))
         try:
             patch = await structured(deps.llm, model).ainvoke([system, *history(state)])
@@ -312,7 +316,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             ValidationError,
         ) as e:  # malformed model output is fed back as a validation error
             return {"draft": None, "attempts": attempts, "errors": [f"output did not match the WorldPatch schema: {e}"]}
-        return {"draft": patch.model_dump(mode="json"), "attempts": attempts, "errors": []}
+        return {"draft": dump_draft(patch), "attempts": attempts, "errors": []}
 
     async def validate(state: AgentState) -> dict:
         if state.get("draft") is None:
