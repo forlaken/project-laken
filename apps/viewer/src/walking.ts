@@ -1,46 +1,89 @@
 import type { Game, Shared } from "./runtime";
 
+/** The fixed controller's settings: a tune changes these with no code written. Mirrors game.py CORE_PARAMS. */
+export const CORE_DEFAULTS = {
+  walk_speed: 4.5,
+  run_speed: 9,
+  jump_speed: 6,
+  gravity: 20,
+  turn_speed: 2,
+  mouse_sensitivity: 1,
+  camera_mode: 0, // 0 behind the player, 1 over the shoulder, 2 top-down, 3 first person
+  camera_distance: 7,
+  camera_height: 1.9,
+  field_of_view: 60,
+  can_run: 1,
+  can_jump: 1,
+  show_controls: 1,
+};
+export type CoreParams = typeof CORE_DEFAULTS;
+
+/** Where the camera sits and looks for a mode, relative to the player's feet. */
+export function cameraOffset(p: CoreParams, yaw: number, pitch: number): { eye: number[]; look: number[] } {
+  const h = p.camera_height;
+  const ahead = [-Math.sin(yaw), -Math.cos(yaw)];
+  if (p.camera_mode === 3) return { eye: [0, h, 0], look: [ahead[0] * 10, h - Math.sin(pitch - 0.35) * 10, ahead[1] * 10] };
+  if (p.camera_mode === 2) {
+    const d = p.camera_distance * 2;
+    return { eye: [-ahead[0] * d * 0.35, d, -ahead[1] * d * 0.35], look: [0, 0, 0] };
+  }
+  const d = p.camera_distance * (p.camera_mode === 1 ? 0.45 : 1);
+  const back = [Math.sin(yaw) * Math.cos(pitch) * d, Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d];
+  const side = p.camera_mode === 1 ? 0.7 : 0; // shoulder: shifted to the right of the player
+  const right = [Math.cos(yaw) * side, -Math.sin(yaw) * side];
+  return { eye: [back[0] + right[0], back[1] + h, back[2] + right[1]], look: [right[0], h, right[1]] };
+}
+
 /**
- * The game's core until Generate writes one (see runtime.ts): walk the world on foot. WASD move, Shift run,
- * Space jump, mouse (click to capture) or arrow keys look around.
+ * The fixed default core (see runtime.ts): the player, walking on foot and the camera, with modes and settings
+ * the director tunes. WASD move, Shift run, Space jump, mouse (click to capture) or arrow keys look around.
  */
-export function walking(game: Shared): Game {
+export function walking(game: Shared, given: Partial<CoreParams> = {}): Game {
+  const p: CoreParams = { ...CORE_DEFAULTS, ...given };
   const { THREE, scene, camera, heightAt, spawn, input } = game;
-  const player = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.1, 4, 8), new THREE.MeshBasicMaterial({ color: "#3b82f6" }));
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.1, 4, 8), new THREE.MeshBasicMaterial({ color: "#3b82f6" }));
   const feet = new THREE.Group();
-  feet.add(player);
-  player.position.y = 0.9;
+  feet.add(body);
+  body.position.y = 0.9;
+  body.visible = p.camera_mode !== 3;
   feet.position.copy(spawn);
   scene.add(feet);
+  if (camera instanceof THREE.PerspectiveCamera) {
+    camera.fov = p.field_of_view;
+    camera.updateProjectionMatrix();
+  }
   const velocity = new THREE.Vector3();
   game.player = { object: feet, velocity, onGround: true, yaw: 0 };
-  game.ui.panel("controls", "Walking · WASD move · Shift run · Space jump · click or arrows to look");
+  const keys = ["WASD move", p.can_run ? "Shift run" : "", p.can_jump ? "Space jump" : "", "click or arrows to look"];
+  if (p.show_controls) game.ui.panel("controls", "Walking · " + keys.filter(Boolean).join(" · "));
   let pitch = 0.35;
   const held = (...codes: string[]) => codes.some((c) => input.down(c));
   return {
     update(dt) {
-      const p = game.player!;
+      const pl = game.player!;
       const mouse = input.mouse();
-      p.yaw += (Number(held("ArrowLeft")) - Number(held("ArrowRight"))) * 2 * dt - mouse.dx * 0.003;
-      pitch = Math.min(1.2, Math.max(-0.2, pitch + (Number(held("ArrowDown")) - Number(held("ArrowUp"))) * dt + mouse.dy * 0.003));
+      const look = 0.003 * p.mouse_sensitivity;
+      pl.yaw += (Number(held("ArrowLeft")) - Number(held("ArrowRight"))) * p.turn_speed * dt - mouse.dx * look;
+      pitch = Math.min(1.2, Math.max(-0.2, pitch + (Number(held("ArrowDown")) - Number(held("ArrowUp"))) * dt + mouse.dy * look));
       if (game.mode === "walking") {
         const forward = Number(held("KeyW")) - Number(held("KeyS")), side = Number(held("KeyD")) - Number(held("KeyA"));
-        const yaw = p.yaw;
+        const yaw = pl.yaw;
         const move = new THREE.Vector3(-Math.sin(yaw) * forward + Math.cos(yaw) * side, 0, -Math.cos(yaw) * forward - Math.sin(yaw) * side);
-        if (move.lengthSq() > 0) feet.position.addScaledVector(move.normalize(), (held("ShiftLeft", "ShiftRight") ? 9 : 4.5) * dt);
+        const speed = p.can_run && held("ShiftLeft", "ShiftRight") ? p.run_speed : p.walk_speed;
+        if (move.lengthSq() > 0) feet.position.addScaledVector(move.normalize(), speed * dt);
         const floor = heightAt(feet.position.x, feet.position.z);
-        velocity.y -= 20 * dt;
+        velocity.y -= p.gravity * dt;
         feet.position.y += velocity.y * dt;
-        p.onGround = feet.position.y <= floor;
-        if (p.onGround) {
+        pl.onGround = feet.position.y <= floor;
+        if (pl.onGround) {
           feet.position.y = floor;
-          velocity.y = held("Space") ? 6 : 0;
+          velocity.y = p.can_jump && held("Space") ? p.jump_speed : 0;
         }
       }
-      const back = new THREE.Vector3(Math.sin(p.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(p.yaw) * Math.cos(pitch)).multiplyScalar(7);
-      camera.position.copy(feet.position).add(back).add(new THREE.Vector3(0, 1.9, 0));
-      camera.lookAt(feet.position.x, feet.position.y + 1.9, feet.position.z);
+      const { eye, look: at } = cameraOffset(p, pl.yaw, pitch);
+      camera.position.set(feet.position.x + eye[0], feet.position.y + eye[1], feet.position.z + eye[2]);
+      camera.lookAt(feet.position.x + at[0], feet.position.y + at[1], feet.position.z + at[2]);
     },
-    state: () => ({}),
+    state: () => ({ camera_mode: p.camera_mode }),
   };
 }
