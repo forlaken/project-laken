@@ -115,6 +115,8 @@ Approve only if all of these hold:
 - It invents nothing: no characters, buildings, props, decoration, story, scoring or HUD flourishes beyond the
   plan, the world data and the requests; new objects only where a mechanic needs them.
 Judge only what was asked in this change: a mechanic with no module yet comes with its own request, not this one.
+A saved scenario also shows its state before this change: if it already fell short then, the same shortfall now is
+not a regression, so don't reject for it unless this change was asked to fix it (mention it in feedback).
 Reject only for a problem you can point to: a scenario whose screenshot or state is wrong, code that breaks
 something asked for, a dead control, or invented content. Name the failing scenario and what it shows; give a cause
 only when you can see it in the code, never a guess. Don't reject for missing guards against what the

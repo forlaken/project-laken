@@ -329,8 +329,12 @@ async def _write(
     """`base` with the modules in `scope` written or rewritten for `asks` and approved, or None and why not."""
     world = manifest.model_dump(mode="json", exclude={"game", "requests"})
     task = f"## The plan\n{plan}\n\n## The manifest\n{json.dumps(world)}\n\n"
-    if base and any(m.exposes is None for m in base):  # games built before modules' exposes were recorded
-        base = _exposing(base, (await _playtest(base, manifest, [])).get("exposes", {}), probe=True)
+    # the saved scenarios on the game as it is, run while the writer works, so review can tell regressions apart
+    pending = asyncio.create_task(_baseline(base, manifest, scenarios)) if base else None
+    before: dict = {}
+    if pending and any(m.exposes is None for m in base):  # games built before exports were recorded: wait for them
+        base, before = await pending
+        pending = None
     if base:
         rewrite = [m for m in base if m.name in scope]
         task += f"## The game's modules\n{index(GameModule(modules=base))}\n\n"
@@ -382,7 +386,9 @@ async def _write(
                 problem = "the play test failed: " + "; ".join(test["problems"])
                 feedback = "The play test found problems:\n- " + "\n- ".join(test["problems"])
             else:
-                review = await _review(draft, asks, plan, world["mechanics"], test["scenarios"], reviewer, base)
+                if pending:
+                    before, pending = (await pending)[1], None
+                review = await _review(draft, asks, plan, world["mechanics"], test["scenarios"], reviewer, base, before)
                 if review.approved:
                     return _Built(modules, kept, draft.controls, review.feedback), review.feedback
                 problem = "the reviewer didn't approve it: " + review.feedback
@@ -391,6 +397,19 @@ async def _write(
         feedback += " Return only the modules you change; the others from your earlier answers are kept."
         messages += [AIMessage(draft.model_dump_json()), HumanMessage(feedback)]
     return None, problem
+
+
+async def _baseline(
+    base: list[Module], manifest: WorldManifest, scenarios: list[Scenario]
+) -> tuple[list[Module], dict]:
+    """`base` with what each module puts on `game`, and each saved scenario's state, before the change."""
+    try:
+        test = await _playtest(base, manifest, scenarios)
+    except NodeError:
+        log.warning("baseline play test failed", exc_info=True)
+        return base, {}
+    states = {r["name"]: r["state"] for r in test.get("scenarios", [])}
+    return _exposing(base, test.get("exposes", {}), probe=True), states
 
 
 def _exposing(modules: list[Module], exposes: dict, probe: bool = False) -> list[Module]:
@@ -417,6 +436,7 @@ async def _review(
     results: list[dict],
     reviewer: Any,
     base: list[Module],
+    before: dict | None = None,
 ) -> Review:
     """The reviewer's verdict on the modules the draft wrote, from what was asked and each scenario's result."""
     code = "\n\n".join(f"### {m.name}\n{m.summary}\n```js\n{m.code}\n```" for m in draft.modules)
@@ -430,6 +450,9 @@ async def _review(
         content.append(
             {"type": "text", "text": f"Scenario '{r['name']}': expect {r['expect']}. State: {json.dumps(r['state'])}"}
         )
+        if r["name"] in (before or {}):
+            was = json.dumps(before[r["name"]])
+            content.append({"type": "text", "text": f"Its state before this change: {was}"})
         content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + r["screenshot"]}})
     messages = [SystemMessage(prompts.GAME_REVIEW), HumanMessage(content=content)]
     try:

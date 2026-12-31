@@ -29,7 +29,11 @@ def playtests(monkeypatch, *results):
         calls.append(payload)
         return queue.pop(0)
 
+    async def baseline(base, manifest, scenarios):  # the game before a change: no saved states
+        return [m.model_copy(update={"exposes": m.exposes or {}}) for m in base], {}
+
     monkeypatch.setattr(game_stage, "run_node", fake)
+    monkeypatch.setattr(game_stage, "_baseline", baseline)
     return calls
 
 
