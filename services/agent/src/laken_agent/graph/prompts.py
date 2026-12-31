@@ -21,7 +21,8 @@ it, besides any entity for the thing itself (the ski lift's stations as landmark
 RUNTIME_FACTS = """What the runtime guarantees, so code needn't guard against it or work around it: params holds every
 param the module declares, at its current value; entities and their objects exist before any setup runs;
 core's setup sets game.player (with its velocity) before the mechanics' setups run; input and ui always exist.
-What other modules put on game is in their summaries: use only that, and nothing else of theirs."""
+What other modules put on game is listed under each ("puts game.x = ...", recorded from the running game:
+a getter or plain value is read without calling it, a function is called): use only that, and nothing else of theirs."""
 
 GAME_CODE = (
     """You are a senior gameplay programmer. The game's world is already drawn from its data by fixed code, as
