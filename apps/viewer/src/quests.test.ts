@@ -79,3 +79,13 @@ test("the quest check reports quests that can't be finished and why", () => {
     "MIRA gives a quest but has no dialogue",
   ]);
 });
+
+test("the quest check can't hand a quest in to a character a reaction hid", () => {
+  const mira = { id: "mira", name: "Mira", type: "npc", behavior: { reactions: [{ requires: ["left"], hidden: true }] } };
+  const m = {
+    instances: [mira, { id: "hut", name: "Hut", type: "landmark" }],
+    quests: [{ id: "go", title: "Go", giver: "mira", prerequisites: [], steps: [{ kind: "reach", target: "hut" }], sets: [] }],
+    dialogues: [{ id: "d", entity_id: "mira", start: "a", nodes: [{ id: "a", text: "Hi", choices: [{ text: "Bye", sets: ["left"] }] }] }],
+  } as unknown as Manifest;
+  assert.match(checkQuests(m).join(), /can't be handed in/);
+});
