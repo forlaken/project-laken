@@ -169,6 +169,11 @@ class Mechanic(BaseModel):
     description: str = Field(
         default="", description="How it plays: what the player does, the controls, and the entities it uses"
     )
+    spec: str = Field(
+        default="",
+        description="Its design at the scale of a shipped game: layout and size, rules, controls, AI, HUD, "
+        "progression, failure and reset, rewards, and the entities it uses",
+    )
 
 
 GAME = "game"  # the module a request names when it's about the game as a whole: player, camera, controls, HUD

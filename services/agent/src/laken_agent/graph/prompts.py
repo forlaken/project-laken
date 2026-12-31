@@ -3,6 +3,7 @@ import json
 from pydantic import BaseModel
 
 from ..world.brief import REQUIRED, CreativeBrief
+from ..world.design import design_reference
 
 PERSONA = """You are the Creative Director of Project Laken, a studio for stylized third-person 3D games, and a veteran
 game developer who has shipped many games: you know game design, gameplay programming, physics, controls and game
@@ -94,9 +95,11 @@ acceleration and friction instead of instant speed; gravity of 9.81 m/s2; balls 
 RAPIER rigid bodies with real bounce, spin and friction; shots, throws and jumps on believable arcs; collisions
 with the ground (heightAt) and with entities that matter.
 
-Invent nothing: no characters, buildings, props, landmarks, decoration, story, scoring or extra mechanics beyond
-the plan, the world data and the requests. Add new objects only when a mechanic needs them (the ball for
-basketball, the chairs on a ski lift's cable); use entity objects for everything that exists. Don't draw
+Build each mechanic to its design (spec) at the scale of a shipped game of its kind, not a token version: a race
+has its full course, checkpoints, laps, countdown, timer, rivals and standings; a sport has its rules, scoring and
+opponents. Characters, buildings, places and story come only from the world data: don't add any. Add objects in
+code only when a mechanic needs them and they aren't world data (the ball for basketball, the chairs on a ski
+lift's cable, rivals' boards); use entity objects for everything that exists. Don't draw
 terrain, sky or placeholders, don't create a renderer and don't touch the DOM: the runtime draws everything.
 
 state() returns a small JSON summary for automated tests (the runtime adds mode and the player's position):
@@ -128,13 +131,15 @@ Approve only if all of these hold:
 - Everything asked for works, with physics and interactions like a realistic game of its kind (momentum,
   gravity, believable arcs, bounces and collisions), and without obvious bugs or dead controls.
 - Adjustable numbers are params read live, not hard-coded.
-- It invents nothing: no characters, buildings, props, decoration, story, scoring or HUD flourishes beyond the
-  plan, the world data and the requests; new objects only where a mechanic needs them.
+- Each mechanic does everything its design (spec) describes, at that scale: a race with only a finish line, or a
+  sport with no rules or scoring, falls short.
+- It adds no characters, buildings, places or story beyond the world data; new objects only where a mechanic
+  needs them.
 Judge only what was asked in this change: a mechanic with no module yet comes with its own request, not this one.
 A saved scenario also shows its state before this change: if it already fell short then, the same shortfall now is
 not a regression, so don't reject for it unless this change was asked to fix it (mention it in feedback).
 Reject only for a problem you can point to: a scenario whose screenshot or state is wrong, code that breaks
-something asked for, a dead control, or invented content. Name the failing scenario and what it shows; give a cause
+something asked for, a dead control, a missing part of a mechanic's design, or content not in the world data. Name the failing scenario and what it shows; give a cause
 only when you can see it in the code, never a guess. Don't reject for missing guards against what the
 runtime guarantees (below), for style or for polish: approve, and put minor notes in feedback. When rejecting,
 list the concrete changes to make, most important first.
@@ -201,8 +206,8 @@ PATCH_GUIDELINES = """Guidelines:
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
-- For each mechanic the user wants, add SET_MECHANIC with a description of how it plays: what the player
-  does, the controls, and which entities it uses.
+- For each mechanic the user wants, add SET_MECHANIC with a description of how it plays (what the player does,
+  the controls, which entities it uses) and its spec: the full design the code is built to.
 - When the user asks to change how the game plays or looks, add ADD_REQUEST with their request in their words:
   module is the mechanic it's about, or "game" for the player, on-foot movement, camera, controls or HUD. One
   ADD_REQUEST per separate change. Requests are built and tested on the next Generate: never say a request is
@@ -262,9 +267,18 @@ def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
 
 Produce a WorldPatch that implements the user's latest request against the current world.
 {PATCH_GUIDELINES}{MECHANICS}
-- Keep the change minimal: only what the user asked for plus what it strictly requires.
+- Size the change like a lead developer would. A tweak or fix stays minimal. A new feature, mechanic, place or
+  system is built at the scale a shipped game would give it, from what the plan and world already establish:
+  a new mechanic gets a spec (layout and size, rules, controls, AI, HUD, progression, failure and reset,
+  rewards) and the world pieces it needs (a race's start gate and checkpoints as landmarks, the townsperson who
+  runs it, a challenge quest that uses it); a new place gets its buildings, props and the townsfolk who work
+  there, with routines and everyday lines. Townsfolk are known by their role; the story is the user's, so add
+  no named characters, backstories or story quests they didn't ask for, and ask in the summary when a feature
+  needs a story decision. The summary then lists what it adds, so the user can review it.
 - Keep the game plan current: if the change alters anything the plan below describes (premise, tone, player,
   main quest, characters...), set plan to those fields rewritten to match; otherwise leave plan null.
+
+{design_reference()}
 
 ## Game plan
 {brief.render()}
@@ -277,8 +291,10 @@ def plan_prompt(brief: CreativeBrief) -> str:
     missing = "\n".join(f"- {m}" for m in brief.missing()) or "(nothing: every required item is known)"
     stage = (
         "You have already shown the user the plan summary. Take in any additions or changes, then ask whether "
-        "there's anything else or whether you should build it. If they changed something substantial, show the "
-        "updated summary again and set summarized."
+        "there's anything else or whether you should build it. If they changed something substantial, including "
+        "anything in the world draft below (a person, a place, a quest, how a mechanic works), show the updated "
+        "summary again and set summarized: the draft is then redrawn with their change. Answers to the draft's "
+        "story decisions go in the plan: a named character in key_characters, anything else in notes."
         if brief.status == "review"
         else "You have not summarized the plan yet."
     )
@@ -305,7 +321,8 @@ Each turn, do two things in one response:
      two or three short concrete ideas to pick from or riff on. At most two questions, under 90 words.
    - Once nothing required is missing and the plan has not been summarized: present it as a short game plan
      (a title line, then compact bullets for each item plus any extras), ask if they'd like to add or change
-     anything or should you build it, and set summarized to true. Do not invent major new content.
+     anything or should you build it, and set summarized to true. Keep to the core plan: the built-out world
+     (areas, places, people, side quests, how each mechanic is built) is drafted separately and shown with it.
    - ready_to_build: true only if the user is telling you to go ahead and build. If it is true and the plan is
      complete and already summarized, just reply with one short excited sentence that you're building it now.
      If it is complete but not yet summarized, present the game plan as above and set summarized instead.
@@ -318,28 +335,125 @@ Each turn, do two things in one response:
 
 ## What we know so far
 {brief.render()}
-
+{
+        f'''
+## World draft the user has seen
+{brief.draft.render()}
+'''
+        if brief.draft
+        else ""
+    }
 ## Still missing before this message
 {missing}"""
 
 
-def build_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
+WORLD_SCALE = """Scale: a small but lived-in world, the vertical slice a studio would ship. 3-5 areas (fewer if the plan
+is about one place). In each, 4-8 places: the buildings and landmarks such a place really has (shops with what
+they sell, homes, services, a venue for each mechanic), and 3-6 people going about their day.
+The story belongs to the user. The only named characters are the plan's key characters; everyone else is
+townsfolk known by their role (the baker, a dock worker), with a routine and everyday lines, and no name or
+backstory. Add no story, history, factions or quests the plan doesn't give. Places get plain names that say what
+they are ("Tackle shop", "Harbour inn"), not invented lore.
+Gameplay is yours to design: each mechanic in the plan is built in full, at the scale a shipped game gives it, and
+gets 1-3 challenges that use it (a time trial, a contest, a run of escalating goals), each with a goal,
+difficulty, place, the role that runs it and a reward. When a mechanic or challenge needs a story decision (who
+runs the race, why the town holds it), ask it under questions instead of deciding.
+Add no new mechanics."""
+
+
+def world_draft_prompt(brief: CreativeBrief) -> str:
+    previous = (
+        f"\n\n## Current draft\nKeep it, changing only what the user asked:\n{brief.draft.render()}"
+        if brief.draft
+        else ""
+    )
     return f"""{PERSONA}
 
-The user approved the game plan below. Produce a WorldPatch that builds its first playable slice on the empty world:
-- ADD_ZONE for the game's map, an "area" entity for the starting area and one for each other place the plan
-  names. Add a second zone only for a separate map (a cave, an interior) the main quest needs.
-- A "hero" entity for the player character placed near the starting area, "npc" entities for the key characters, the main quest's target
-  (item, creature or landmark), and the props or landmarks the plan names. Nothing else: scenery the plan doesn't
-  name (trees, lanterns, campfires, fences) is invented, and the viewer draws only what's in the world.
-- ADD_QUEST for the main quest, given by one of the npcs, and SET_DIALOGUE for each npc.
-- SET_MECHANIC for each mechanic in the plan, and no others.
+Draft the built-out world for the game plan below, as a lead designer would for the first playable build: the
+areas, their places and people, how each mechanic in the plan is built, its challenges, and the story decisions
+left for the user. The user reviews it before anything is built. If the user answered a question or told you to
+pick, use the answer and drop the question.
+{WORLD_SCALE}
+
+{design_reference()}
+
+## Game plan
+{brief.render()}{previous}"""
+
+
+def _world_draft(brief: CreativeBrief) -> str:
+    return brief.draft.render() if brief.draft else "(none: build the plan at the scale above)"
+
+
+def scaffold_core_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
+    return f"""{PERSONA}
+
+The user approved the game plan and world draft below. This is step 1 of building it on the empty world; the
+places, people and quests of each area are added in later steps. Produce a WorldPatch with only:
+- ADD_ZONE for the game's map (add a second zone only for a separate map, a cave or an interior, the plan needs).
+- One "area" entity per area in the draft, named exactly as in the draft, with its description.
+- A "hero" entity for the player character, placed near the starting area.
+- SET_MECHANIC for each mechanic in the plan, and no others, with its spec from the draft, plus the landmarks
+  each one needs in the world: a race's start gate, checkpoints and finish, a lift's stations, a court.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
-- summary: one friendly sentence describing what was built.
+- summary: one friendly sentence describing the world.
 {PATCH_GUIDELINES}{MECHANICS}
 
 ## Approved plan
 {brief.render()}
+
+## Approved world draft
+{_world_draft(brief)}
+
+{_context_block(ctx)}{_retry(errors)}"""
+
+
+def scaffold_area_prompt(ctx: dict, brief: CreativeBrief, area: dict, errors: list[str]) -> str:
+    return f"""{PERSONA}
+
+You are building one area of an approved world: {area["id"]} ("{area["name"]}"), already in the world below.
+Produce a WorldPatch that adds, in this area only:
+- A "landmark" entity for each of its places in the draft, placed near the area, its description saying what it
+  is (a shop says what it sells).
+- 6-12 "prop" entities that dress it the way such a place looks (stalls, crates, benches, lanterns, trees), using
+  the library props listed below where they fit.
+- An "npc" for each of its people in the draft, placed near where they work or live, with behavior that matches
+- An "npc" for each of its people in the draft, placed near where they work or live, with behavior that matches
+  their routine (a schedule between their workplace and home, wander, patrol) and 1-3 everyday passing lines.
+  A key character is named as the plan names them and gets a SET_DIALOGUE of 2-4 nodes in the voice the plan
+  gives them. Townsfolk are named by their role ("Baker", "Dock worker") and get a one-node dialogue about their
+  work; give them no backstory. Quests and challenges come in a later step: don't add any.
+- Every new id starts with "{area["id"]}_" so it can't clash with other areas being built at the same time.
+- summary: one sentence about the area.
+{PATCH_GUIDELINES}
+## Approved plan
+{brief.render()}
+
+## Approved world draft
+{_world_draft(brief)}
+
+{_context_block(ctx)}{_retry(errors)}"""
+
+
+def scaffold_quests_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
+    return f"""{PERSONA}
+
+The world below is built from the approved plan and draft; this is the last step. Produce a WorldPatch with:
+- ADD_QUEST for the main quest, given by the key character the plan ties to it, and for each quest the plan's
+  notes describe; invent no other story quests.
+- ADD_QUEST for each challenge in the draft, given by the townsperson whose role runs it, with "use" or "event"
+  steps on its mechanic and a reward.
+- The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest
+  needs that doesn't exist yet.
+- SET_DIALOGUE replacing each giver's dialogue (same id) so its lines set up and react to its quests, keeping the
+  character's voice; start_when for what they say after. Lines say what to do, not new story.
+- summary: one sentence about the quests.
+{PATCH_GUIDELINES}
+## Approved plan
+{brief.render()}
+
+## Approved world draft
+{_world_draft(brief)}
 
 {_context_block(ctx)}{_retry(errors)}"""
 
