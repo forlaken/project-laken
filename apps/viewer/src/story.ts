@@ -93,7 +93,7 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
         if (game.input.pressed("KeyE") || game.input.pressed("Escape")) close();
         else if (pick >= 0) {
           const c = choices[pick];
-          happen({ flags: c.sets ?? [] });
+          happen({ flags: c.sets ?? [], talk: talking.who.id }); // a quest the answer unlocks starts now
           show(c.next ? talking.node && dialogueOf(m, talking.who)?.nodes.find((n) => n.id === c.next) : undefined);
         }
         return;
