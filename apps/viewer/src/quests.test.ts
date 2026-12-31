@@ -91,7 +91,22 @@ test("the quest check can't hand a quest in to a character a reaction hid, but s
   } as unknown as Manifest;
   assert.deepEqual(checkQuests(m), []); // the player can leave without saying bye
   const away = { id: "away", title: "Away", giver: "me", prerequisites: [], steps: reach("hut"), sets: ["left"], return_to_giver: false };
-  assert.match(checkQuests({ ...m, quests: [go, away] } as unknown as Manifest).join(), /Go can't be finished: it can't be handed in/);
+  assert.deepEqual(checkQuests({ ...m, quests: [away, go] } as unknown as Manifest), []); // hand Go in before going to the hut
+  const late = { ...go, requires: ["left"] }; // only offered once Mira has left
+  assert.match(checkQuests({ ...m, quests: [away, late] } as unknown as Manifest).join(), /Go can't be finished/);
+});
+
+test("the quest check takes a reply that unlocks a quest before another quest sends its giver away", () => {
+  const mira = { id: "mira", name: "Mira", type: "npc", behavior: { reactions: [{ requires: ["left"], hidden: true }] } };
+  const m = {
+    instances: [{ id: "me", name: "Me", type: "hero" }, mira, { id: "hut", name: "Hut", type: "landmark" }, { id: "well", name: "Well", type: "landmark" }],
+    quests: [
+      { id: "away", title: "Away", giver: "me", prerequisites: [], steps: [{ kind: "reach", target: "hut" }], sets: ["left"], return_to_giver: false },
+      { id: "help", title: "Help", giver: "mira", prerequisites: [], requires: ["asked"], steps: [{ kind: "reach", target: "well" }], sets: [] },
+    ],
+    dialogues: [{ id: "d", entity_id: "mira", start_node: "a", nodes: [{ id: "a", text: "Hi", choices: [{ text: "Can I help?", sets: ["asked"] }] }] }],
+  } as unknown as Manifest;
+  assert.deepEqual(checkQuests(m), []);
 });
 
 test("an item a later quest needs comes back after an earlier quest collected it", () => {
