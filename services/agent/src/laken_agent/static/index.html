@@ -328,7 +328,10 @@ function renderSide(builds, worldVersion) {
   $("versions").replaceChildren(...(shown.length ? shown.map(b => {
     const r = el("div", "ver");
     const x = el("div", "x");
-    x.append(el("b", "", "Build " + b.version + (same(b.version) ? " · world v" + b.world_version : "")), el("div", "note", (b.changes.map(c => c.replace(/ [(][0-9a-f]{8}[)]$/, "")).join("; ") || "First build") + " · " + when(b.created_at)));
+    const first = shown.filter(o => o.version === b.version).pop();  // the build that made this game version
+    const what = b === first ? b.changes.map(c => c.replace(/ [(][0-9a-f]{8}[)]$/, "")).join("; ") || "First build"
+      : "Same game as build " + b.version + ", with world changes up to version " + b.world_version;
+    x.append(el("b", "", "Build " + b.version + (same(b.version) ? " · world v" + b.world_version : "")), el("div", "note", what + " · " + when(b.created_at)));
     r.append(x);
     if (b === current) r.append(el("span", "pill built", "current"));
     else {
