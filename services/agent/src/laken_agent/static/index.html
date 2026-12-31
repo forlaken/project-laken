@@ -302,13 +302,16 @@ function renderHead() {
 }
 
 // Right side: what the next Generate will do, the builds you can roll back to, and the plan.
-function renderSide(builds) {
+function renderSide(builds, worldVersion) {
   const rows = [];
   for (const p of parts) {
     const reqs = p.requests.filter(q => q.status === "waiting");
     reqs.forEach(q => rows.push([p, q.kind || (gameInfo.version ? "rebuild" : "first build"), q.text]));
     if (!reqs.length && p.status === "waiting") rows.push([p, "world change", "Changed since the last build"]);
   }
+  const built = builds.reduce((a, b) => (!a || a.created_at < b.created_at ? b : a), null);
+  if (!rows.length && built && worldVersion > built.world_version)  // e.g. a removed part, which has no row of its own
+    rows.push([{name: "World", topic: "game"}, "world change", "Changed since the last build"]);
   $("waiting").replaceChildren(...(rows.length ? rows.map(([p, kind, text]) => {
     const r = el("div", "item waiting");
     const n = el("span", "link", p.name); n.onclick = () => openChat(p.topic);
@@ -360,7 +363,7 @@ async function refresh() {
   // the Whole game chat is the first main chat, also when this browser hasn't opened it before
   const main = chats.find(c => !isPart(c.thread_id));
   if (!state.thread && main) { state.thread = main.thread_id; save(); if (!state.chat) loadChat(); }
-  renderTree(); renderHead(); renderSide(builds);
+  renderTree(); renderHead(); renderSide(builds, world.version);
   refreshJob();
 }
 
