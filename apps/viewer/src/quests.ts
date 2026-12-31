@@ -202,10 +202,14 @@ export function checkQuests(m: Manifest): string[] {
   for (let changed = true; changed; ) {
     changed = false;
     const choiceFlags = (m.dialogues ?? []).flatMap((d) => d.nodes.flatMap((n) => choicesOf(n, p).flatMap((c) => c.sets ?? [])));
-    for (const h of [{ flags: choiceFlags }, ...happenings()]) {
+    // replies are optional, so they're picked only once nothing else gets further (one may send a character away)
+    for (const h of happenings()) {
       const next = advance(m, p, h).progress;
       if (JSON.stringify(next) !== JSON.stringify(p)) [p, changed] = [next, true];
     }
+    if (changed) continue;
+    const next = advance(m, p, { flags: choiceFlags }).progress;
+    if (JSON.stringify(next) !== JSON.stringify(p)) [p, changed] = [next, true];
   }
   const find = (id?: string | null) => m.instances.find((i) => i.id === id);
   const why = (q: Quest) => {
