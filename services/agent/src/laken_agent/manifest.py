@@ -149,8 +149,9 @@ class Param(BaseModel):
 
     @model_validator(mode="after")
     def _in_range(self) -> "Param":
-        lo, hi = sorted((self.min, self.max))
-        return self.model_copy(update={"min": lo, "max": hi, "value": min(hi, max(lo, self.value))})
+        self.min, self.max = sorted((self.min, self.max))
+        self.value = min(self.max, max(self.min, self.value))
+        return self
 
 
 class Module(BaseModel):
@@ -307,7 +308,9 @@ def restore_manifest(world: WorldState, project_id: str, version: int, assets: d
     return manifest.model_copy(
         update={
             "zones": [
-                z.model_copy(update={"features": zones[z.id].features, "look": zones[z.id].look})
+                z.model_copy(
+                    update={"features": zones[z.id].features, "look": zones[z.id].look, "spawn": zones[z.id].spawn}
+                )
                 if z.id in zones
                 else z
                 for z in manifest.zones

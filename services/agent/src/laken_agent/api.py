@@ -159,7 +159,7 @@ def create_app(
         r = rt(request)
         await r.reindex_rules(project_id)
         # the game built from that version comes back with it, or no game when none was built by then
-        _, world = await r.repo.get_state(project_id)
+        world = await r.repo.get_version(project_id, version)
         older = await r.jobs.manifest_at(project_id, body.version)
         if world.zones and (older is not None or await r.jobs.last_manifest(project_id) is not None):
             assets = await match_assets(world, r.memory.search_props)
