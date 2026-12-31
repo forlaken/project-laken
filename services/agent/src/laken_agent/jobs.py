@@ -22,6 +22,7 @@ from .game import build_game
 from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets
 from .quests import check_quests
 from .translation import translate
+from .usage import counting
 from .world.repo import ProjectNotFound, WorldRepo
 
 log = logging.getLogger(__name__)
@@ -128,21 +129,32 @@ async def run_job(
     """Compile the world at `job.world_version`, translate it into viewer settings and have `rules_llm` write its
     game (reviewed by `llm`), check its quests, and record the result on the job. Never raises."""
     try:
-        world = await repo.get_version(job.project_id, job.world_version)
-        manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
-        previous = await jobs.last_manifest(job.project_id)
-        if rules_llm is not None:
-            manifest = await translate(manifest, world, previous, rules_llm)
-        manifest = await asyncio.to_thread(check_quests, manifest)
-        if rules_llm is not None and llm is not None:
-            brief = await repo.get_brief(job.project_id)
-            plan = brief.render() if brief else ""
-            manifest = await build_game(manifest, previous, plan, rules_llm, llm, fast_llm or llm)
+        with counting() as tokens:  # every Gemini call of the job: translating the world and writing the game
+            manifest = await _generate(job, repo, jobs, search, llm, rules_llm, fast_llm)
+        if manifest.game and manifest.game.last_build:
+            last = {**manifest.game.last_build, "tokens": tokens}
+            manifest = manifest.model_copy(update={"game": manifest.game.model_copy(update={"last_build": last})})
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
         await jobs.set_status(job.id, "failed", error=str(e))
     else:
         await jobs.set_status(job.id, "done", manifest=manifest.model_dump(mode="json"))
+
+
+async def _generate(
+    job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any, rules_llm: Any, fast_llm: Any
+) -> WorldManifest:
+    world = await repo.get_version(job.project_id, job.world_version)
+    manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
+    previous = await jobs.last_manifest(job.project_id)
+    if rules_llm is not None:
+        manifest = await translate(manifest, world, previous, rules_llm)
+    manifest = await asyncio.to_thread(check_quests, manifest)
+    if rules_llm is not None and llm is not None:
+        brief = await repo.get_brief(job.project_id)
+        plan = brief.render() if brief else ""
+        manifest = await build_game(manifest, previous, plan, rules_llm, llm, fast_llm or llm)
+    return manifest
 
 
 async def run_worker(

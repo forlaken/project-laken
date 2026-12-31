@@ -32,7 +32,6 @@ from .graph import prompts
 from .graph.structured import structured
 from .manifest import GameModule, Module, Param, Scenario, WorldManifest
 from .node import NodeError, run_node
-from .usage import counting
 from .world.schema import GAME, Mechanic, Request
 
 MAX_ATTEMPTS = 2
@@ -179,16 +178,15 @@ async def build_game(
     game = WorldManifest.model_validate(previous).game if previous else None
     game = game if game and game.modules and game.contract == CONTRACT else GameModule(contract=CONTRACT)
     work = _Work()
-    with counting() as tokens:
-        try:
-            if not game.modules:
-                game = await _rebuild(game, manifest, plan, writer, reviewer, work, first=True)
-            else:
-                game = await _change(game, manifest, plan, writer, reviewer, classifier, work)
-        except NodeError as e:  # e.g. no Chrome on the worker: publish the world, and try again next Generate
-            log.warning("play test couldn't run: %s", e)
-            game = game.model_copy(update={"problem": f"the play test couldn't run: {e}", "last_build": {}})
-    stats = {**game.last_build, "seconds": round(time.monotonic() - started, 1), "tokens": tokens}
+    try:
+        if not game.modules:
+            game = await _rebuild(game, manifest, plan, writer, reviewer, work, first=True)
+        else:
+            game = await _change(game, manifest, plan, writer, reviewer, classifier, work)
+    except NodeError as e:  # e.g. no Chrome on the worker: publish the world, and try again next Generate
+        log.warning("play test couldn't run: %s", e)
+        game = game.model_copy(update={"problem": f"the play test couldn't run: {e}", "last_build": {}})
+    stats = {**game.last_build, "seconds": round(time.monotonic() - started, 1)}
     stats |= {"written_chars": work.written, "attempts": work.attempts}
     return manifest.model_copy(update={"game": game.model_copy(update={"last_build": stats})})
 
