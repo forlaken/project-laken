@@ -455,7 +455,8 @@ The world below is built from the approved plan and draft; this is the last step
   the mechanic reports; "use" only counts trying the mechanic, since it completes when the player starts it.
 - Each quest's reward: reward_money in the game's currency and/or reward_goods (existing goods, or SET_GOOD new
   ones), with reward saying it in words.
-- UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done.
+- UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done. The behavior
+  you send replaces theirs, so repeat its current activity, place, route, schedule and lines with the reactions.
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest
   needs that doesn't exist yet.
 - SET_DIALOGUE replacing each giver's dialogue (same id) so its lines set up and react to its quests, keeping the
