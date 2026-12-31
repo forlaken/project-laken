@@ -85,9 +85,8 @@ const status: GameStatus = { started: false, frames: 0, errors: [], state: null,
 function shape(v: unknown, depth = 0): string {
   if (typeof v === "function") return `function(${v.length} args)`;
   if (v === null || typeof v !== "object") return typeof v;
-  if ((v as { isObject3D?: boolean }).isObject3D || (v as { isVector3?: boolean }).isVector3) {
-    return `THREE.${(v as object).constructor?.name || "object"}`;
-  }
+  if ((v as { isObject3D?: boolean }).isObject3D) return "THREE.Object3D";
+  if ((v as { isVector3?: boolean }).isVector3) return "THREE.Vector3";
   if (Array.isArray(v)) return "array";
   if (depth > 0) return "object";
   const members = Object.entries(Object.getOwnPropertyDescriptors(v)).map(([k, d]) =>
@@ -314,7 +313,10 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
       try {
         games.push([m.name, (await setup(view(m.name), params)) ?? {}]);
         const own = Object.keys(shared).filter((k) => !before.has(k));
-        status.exposes[m.name] = Object.fromEntries(own.map((k) => [k, shape(shared[k])]));
+        const described = (d?: PropertyDescriptor) => (d?.get ? "getter (read as a value)" : shape(d?.value));
+        status.exposes[m.name] = Object.fromEntries(
+          own.map((k) => [k, described(Object.getOwnPropertyDescriptor(shared, k))]),
+        );
       } catch (e) {
         throw new Error(`${m.name}: ${(e as Error)?.stack || e}`);
       }
