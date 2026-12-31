@@ -295,3 +295,24 @@ def test_removing_a_keeper_or_good_updates_shops_and_owned_goods_count_as_flags(
     with pytest.raises(PatchError) as e:
         apply_patch(world, patch({"op": "REMOVE_GOOD", "good_id": "rod"}))
     assert any("owns_rod" in err for err in e.value.errors), "nothing sells the rod any more"
+
+
+def test_updating_only_reactions_keeps_the_routine():
+    routine = {
+        "activity": "wander",
+        "at": "item_lantern",
+        "lines": ["Hello"],
+        "schedule": [{"from_hour": 8, "at": "item_lantern"}],
+    }
+    world = apply_patch(base(), patch({"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": routine}))
+    reaction = {"requires": ["helped"], "line": "Thanks!"}
+    quest = {"id": "help", "title": "Help", "giver": "npc_smith", "steps": [{"kind": "talk", "target": "npc_smith"}]}
+    world = apply_patch(
+        world,
+        patch(
+            {"op": "ADD_QUEST", "quest": {**quest, "sets": ["helped"]}},
+            {"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": {"reactions": [reaction]}},
+        ),
+    )
+    b = world.entities["npc_smith"].behavior
+    assert b.activity == "wander" and b.lines == ["Hello"] and len(b.schedule) == 1 and len(b.reactions) == 1
