@@ -12,6 +12,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { shapeFor } from "./look.ts";
+import { Prompts } from "./prompts.ts";
 import type { Instance, Manifest } from "./manifest";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
@@ -38,7 +39,7 @@ export interface Input {
   mouse(): { dx: number; dy: number }; // moved this frame while the pointer is locked
 }
 
-/** The only HUD: plain text and boxes. */
+/** The only HUD: plain text and boxes. Each module gets its own: its prompt line and panel ids are its own. */
 export interface Ui {
   prompt(text: string | null): void;
   panel(id: string, html: string | null): void;
@@ -79,6 +80,7 @@ export interface GameStatus {
 const status: GameStatus = { started: false, frames: 0, errors: [], state: null };
 const games: [string, Game][] = [];
 let sharedState: Shared | undefined;
+let shownPrompt: string | null = null;
 
 function fail(error: unknown) {
   const text = String((error as Error)?.stack || error);
@@ -204,7 +206,7 @@ function makeInput(canvas: HTMLCanvasElement): Input & { endFrame(): void } {
   };
 }
 
-function makeUi(hud: HTMLElement): Ui {
+function makeHud(hud: HTMLElement) {
   const box = (css: string) => {
     const d = hud.appendChild(document.createElement("div"));
     d.style.cssText = "position:fixed;font-size:13px;background:#000a;padding:6px 10px;border-radius:6px;" + css;
@@ -216,13 +218,12 @@ function makeUi(hud: HTMLElement): Ui {
   const prompt = box("bottom:48px;left:50%;transform:translateX(-50%)");
   const toast = box("top:12px;left:50%;transform:translateX(-50%)");
   const open: Record<string, HTMLElement> = {};
+  const prompts = new Prompts();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
-  return {
-    prompt(text) {
-      prompt.hidden = !text;
-      prompt.textContent = text ?? "";
-    },
-    panel(id, html) {
+  const ui = (module: string): Ui => ({
+    prompt: (text) => prompts.set(module, text),
+    panel(name, html) {
+      const id = `${module}:${name}`;
       if (html == null) {
         open[id]?.remove();
         delete open[id];
@@ -240,7 +241,15 @@ function makeUi(hud: HTMLElement): Ui {
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => (toast.hidden = true), 2500);
     },
+  });
+  /** Shows the prompt line of whoever is in control (see prompts.ts); returns it. */
+  const draw = (mode: string) => {
+    const text = prompts.shown(mode === "walking" ? "core" : mode);
+    prompt.hidden = !text;
+    prompt.textContent = text ?? "";
+    return text;
   };
+  return { ui, draw };
 }
 
 /** Loads order: core, the mechanics, dialogue (as game.py writes them). */
@@ -268,9 +277,15 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
     const input = makeInput(canvas);
+    const ui = makeHud(hud);
     const shared: Shared = {
       THREE, RAPIER, scene, camera, manifest, zone: world.zone, heightAt: world.height, entities: world.entities,
-      spawn: world.spawn, input, ui: makeUi(hud), mode: "walking",
+      spawn: world.spawn, input, ui: ui.ui("core"), mode: "walking",
+    };
+    // one game object for all, except that each module's ui is its own
+    const view = (name: string) => {
+      const own = ui.ui(name);
+      return new Proxy(shared, { get: (t, k) => (k === "ui" ? own : Reflect.get(t, k)) });
     };
     const specs = spec?.modules?.length ? ordered(spec.modules) : [{ name: "core", code: "" }];
     for (const m of specs) {
@@ -279,7 +294,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
         : walking;
       const params = Object.fromEntries((m.params ?? []).map((p) => [p.name, p.value]));
       try {
-        games.push([m.name, (await setup(shared, params)) ?? {}]);
+        games.push([m.name, (await setup(view(m.name), params)) ?? {}]);
       } catch (e) {
         throw new Error(`${m.name}: ${(e as Error)?.stack || e}`);
       }
@@ -300,6 +315,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
         }
       }
       input.endFrame();
+      shownPrompt = ui.draw(shared.mode);
       wireframe(scene);
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
@@ -315,7 +331,12 @@ function snapshot(): GameStatus {
     const p = sharedState?.player?.object.position;
     const modules = Object.fromEntries(games.map(([name, g]) => [name, g.state?.() ?? null]));
     status.state = sharedState
-      ? { mode: sharedState.mode, player: p && [p.x, p.y, p.z].map((v) => Math.round(v * 100) / 100), modules }
+      ? {
+          mode: sharedState.mode,
+          player: p && [p.x, p.y, p.z].map((v) => Math.round(v * 100) / 100),
+          prompt: shownPrompt,
+          modules,
+        }
       : null;
   } catch (e) {
     fail(e);
