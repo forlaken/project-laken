@@ -99,7 +99,7 @@ def _resolved(d: ModuleDraft, current: Module | ModuleDraft | None) -> tuple[Mod
                 )
             code = code.replace(e.find, e.replace, 1)
     summary = d.summary or (current.summary if current else "")
-    params = d.params or (current.params if current else [])
+    params = d.params or (current.params if current and not d.code else [])  # whole code declares its own
     return ModuleDraft(name=d.name, summary=summary, code=code, params=params), ""
 
 
