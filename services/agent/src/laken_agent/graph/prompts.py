@@ -448,8 +448,8 @@ The world below is built from the approved plan and draft; this is the last step
   player must achieve (win, beat a time, land a catch) is an "event" step named for that result, e.g.
   "regatta_won", which the mechanic reports; "use" only counts trying the mechanic, since it completes when the
   player starts it.
-- UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done. The behavior
-  you send replaces theirs, so repeat its current activity, place, route, schedule and lines with the reactions.
+- UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done: send only
+  behavior.reactions, and their routine, schedule and lines stay as they are.
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest
   needs that doesn't exist yet.
 - SET_DIALOGUE replacing each giver's dialogue (same id) so its lines set up and react to its quests, keeping the
