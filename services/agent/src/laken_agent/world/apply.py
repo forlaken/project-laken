@@ -1,5 +1,7 @@
 """Pure functions that apply a WorldPatch to a WorldState and check world invariants."""
 
+import uuid
+
 from pydantic import BaseModel, ValidationError
 
 from .schema import (
@@ -107,12 +109,9 @@ def _apply_op(state: WorldState, op) -> None:
         case AddRequest():
             if op.module not in state.mechanics and op.module not in (GAME, "walking"):
                 raise PatchError([f'request about unknown module {op.module!r}: use a mechanic id or "game"'])
-            request = Request(module=op.module, text=op.text)
-            state.requests.append(
-                op.classified.model_copy(update=request.model_dump(include={"module", "text"}))
-                if op.classified
-                else request
-            )
+            request = op.classified or Request(module=op.module, text=op.text)
+            fields = {"module": op.module, "text": op.text, "id": request.id or uuid.uuid4().hex[:8]}
+            state.requests.append(request.model_copy(update=fields))
         case _:
             raise PatchError([f"unsupported op {op!r}"])
 

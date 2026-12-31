@@ -145,7 +145,9 @@ def test_requests_are_added_for_a_mechanic_or_the_whole_game():
     state = apply_patch(WorldState(), patch({"op": "SET_MECHANIC", "mechanic": hoops}))
     state = apply_patch(state, patch({"op": "ADD_REQUEST", "module": "hoops", "text": "higher arcs"}))
     state = apply_patch(state, patch({"op": "ADD_REQUEST", "module": "game", "text": "camera closer"}))
-    assert [r.key for r in state.requests] == ["hoops: higher arcs", "game: camera closer"]
+    assert [(r.module, r.text) for r in state.requests] == [("hoops", "higher arcs"), ("game", "camera closer")]
+    again = apply_patch(state, patch({"op": "ADD_REQUEST", "module": "game", "text": "camera closer"}))
+    assert len({r.key for r in again.requests}) == 3  # the same words twice are two requests
     with pytest.raises(PatchError, match="unknown module"):
         apply_patch(state, patch({"op": "ADD_REQUEST", "module": "fishing", "text": "bigger fish"}))
 

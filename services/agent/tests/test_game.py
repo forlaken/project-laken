@@ -153,3 +153,23 @@ async def test_requests_are_sorted_against_the_game():
     assert (await classify(first, built, [], llm)).kind == "edit"
     fishing = Request(module="fishing", text="bigger fish")
     assert (await classify(fishing, built, [], ScriptedLLM())).kind == "add"
+
+
+async def test_a_tune_whose_param_an_edit_replaced_becomes_an_edit(monkeypatch):
+    first = await first_game(monkeypatch)
+    tune = {"module": "lift", "text": "faster", "kind": "tune", "modules": ["lift"]}
+    tune["settings"] = [{"module": "lift", "param": "chair_speed", "value": 6}]  # not a param of the lift any more
+    playtests(monkeypatch, PASS)
+    writer = drafts([module("lift")])
+    game = (await build_game(manifest([tune]), first.model_dump(mode="json"), "p", writer, reviews((True, "")))).game
+    assert writer.calls and game.last_build["kind"] == "edit"
+
+
+async def test_a_part_added_by_request_is_kept_without_a_mechanic(monkeypatch):
+    first = await first_game(monkeypatch)
+    board = {"module": "game", "text": "add a scoreboard", "kind": "add", "modules": ["scoreboard"]}
+    playtests(monkeypatch, PASS)
+    m = manifest([board])
+    game = await build_game(m, first.model_dump(mode="json"), "p", drafts([module("scoreboard")]), reviews((True, "")))
+    again = await build_game(m, game.model_dump(mode="json"), "p", None, None)
+    assert "scoreboard" in {x.name for x in again.game.modules} and again.game.last_build["kind"] == "none"

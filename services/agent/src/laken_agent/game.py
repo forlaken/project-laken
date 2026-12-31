@@ -176,12 +176,15 @@ async def _change(
     done = set(game.built) | set(game.failed)
     requests = [r for r in manifest.requests if _valid(r, manifest) and r.key not in done]
     requests = [r if r.kind else await _classify(r, game, manifest, classifier) for r in requests]
+    params = {(m.name, p.name) for m in game.modules for p in m.params}
+    requests = [_stale(r, params) for r in requests]
     if any(r.kind == "rebuild" for r in requests):
         return await _rebuild(game, manifest, plan, writer, reviewer, work, first=False)
     mechanics = {m.id for m in manifest.mechanics}
     added = [m for m in manifest.mechanics if module_of(m.id) not in names and mechanic_key(m) not in game.failed]
     present = [mechanic_key(m) for m in manifest.mechanics if module_of(m.id) in names and mechanic_key(m) not in done]
-    removed = sorted(n for n in names if n not in (CORE, DIALOGUE) and n not in mechanics)
+    added_parts = {n for r in manifest.requests if r.kind == "add" and r.key in game.built for n in r.modules}
+    removed = sorted(n for n in names if n not in (CORE, DIALOGUE) and n not in mechanics | added_parts)
     tunes = [r for r in requests if r.kind == "tune"]
     code = [r for r in requests if r.kind in ("edit", "add")]
     if not (requests or added or removed):
@@ -241,6 +244,13 @@ def _ship(game: GameModule, built: _Built, keys: list[str], changes: list[str], 
             "last_build": {"kind": kind},
         }
     )
+
+
+def _stale(r: Request, params: set[tuple[str, str]]) -> Request:
+    """A tune whose params an edit since replaced becomes an edit of those modules."""
+    if r.kind != "tune" or all((s.module, s.param) in params for s in r.settings):
+        return r
+    return r.model_copy(update={"kind": "edit", "modules": sorted({s.module for s in r.settings}), "settings": []})
 
 
 def _tuned(module: Module, tunes: list[Request]) -> Module:

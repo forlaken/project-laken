@@ -328,7 +328,8 @@ function renderVersions(current, history, games) {
 }
 
 async function generate() {
-  const rebuild = gameInfo.requests.filter(r => r.status === "pending" && r.kind === "rebuild");
+  // requests saved while the first build ran are sorted at Generate and may turn out to be rebuilds
+  const rebuild = gameInfo.requests.filter(r => r.status === "pending" && (r.kind === "rebuild" || (gameInfo.version && !r.kind)));
   if (rebuild.length && !confirm("This Generate rebuilds the whole game from scratch (5-15 minutes) for: " + rebuild.map(r => r.text).join("; ") + ". Continue?")) return;
   $("generate").disabled = true;
   try { await api(project("/generate"), {}); } catch (e) { add("system", "Error: " + e.message); }

@@ -113,6 +113,7 @@ class Request(BaseModel):
     """A change the user asked for to how the game plays or looks. The next Generate builds it, by its kind:
     tune (only settings change), edit (existing modules are rewritten), add (a new module), rebuild (everything)."""
 
+    id: str = ""  # tells apart requests with the same words; empty on requests saved before ids
     module: str = Field(description='The mechanic id it is about, or "game" for the player, camera, controls or HUD')
     text: str = Field(description="The request in the user's words")
     kind: RequestKind | None = None  # set when the request is saved, see changes.py
@@ -122,7 +123,7 @@ class Request(BaseModel):
 
     @property
     def key(self) -> str:
-        return f"{self.module}: {self.text}"
+        return f"{self.module}: {self.text}" + (f" ({self.id})" if self.id else "")
 
 
 class WorldState(BaseModel):

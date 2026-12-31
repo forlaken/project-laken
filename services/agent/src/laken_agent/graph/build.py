@@ -1,6 +1,7 @@
 """The Creative Director as a LangGraph state machine."""
 
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal, TypedDict
@@ -286,7 +287,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         try:
             game = await deps.current_game(pid) if deps.current_game else None
             for op in ops:
-                request = Request(module=op.module, text=op.text)
+                request = Request(id=uuid.uuid4().hex[:8], module=op.module, text=op.text)
                 op.classified = await classify(request, game, list(built.mechanics.values()), deps.fast_llm or deps.llm)
         except Exception:
             log.warning("sorting requests failed; Generate sorts them", exc_info=True)
