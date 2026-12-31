@@ -169,6 +169,15 @@ def validate_world(state: WorldState) -> list[str]:
             errors.append(f"entity '{e.id}' is placed near unknown entity '{near}'")
         if e.dialogue_graph_id and e.dialogue_graph_id not in state.dialogues:
             errors.append(f"entity '{e.id}' references unknown dialogue '{e.dialogue_graph_id}'")
+        if b := e.behavior:
+            if e.type not in ("npc", "creature"):
+                errors.append(f"entity '{e.id}' is a {e.type}; only npcs and creatures have behavior")
+            for r in [b, *b.schedule, *b.reactions]:
+                for place in [r.at, *r.route]:
+                    if place is not None and (place not in ents or ents[place].zone_id != e.zone_id):
+                        errors.append(f"entity '{e.id}' behavior goes to '{place}', not an entity in its zone")
+                if r.activity == "patrol" and len(r.route) < 2:
+                    errors.append(f"entity '{e.id}' patrols a route of fewer than 2 places")
 
     for q in state.quests.values():
         if q.giver not in ents:
@@ -197,6 +206,11 @@ def validate_world(state: WorldState) -> list[str]:
         f for d in state.dialogues.values() for n in d.nodes for c in n.choices for f in c.sets
     }
     needed = [(f"quest '{q.id}'", q.requires) for q in state.quests.values()]
+    needed += [
+        (f"entity '{e.id}' behavior", [f for r in e.behavior.reactions for f in r.requires])
+        for e in ents.values()
+        if e.behavior
+    ]
     needed += [
         (f"dialogue '{d.id}'", [f for n in d.nodes for c in n.choices for f in c.requires])
         for d in state.dialogues.values()

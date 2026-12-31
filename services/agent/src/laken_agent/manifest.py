@@ -16,6 +16,7 @@ from pydantic import AfterValidator, BaseModel, Field, model_validator
 from .memory.semantic import Prop
 from .world.apply import validate_world
 from .world.schema import (
+    Behavior,
     DialogueGraph,
     Entity,
     EntityType,
@@ -53,6 +54,7 @@ class Instance(BaseModel):
     placeholder: Literal["capsule", "box", "none"]  # areas are invisible markers
     asset_query: str  # what a future 3D-generation stage should create
     dialogue_graph_id: str | None
+    behavior: Behavior | None = None  # run by the viewer's NPC system (apps/viewer/src/npcs.ts)
 
 
 def _hex(colour: str) -> str:
@@ -376,6 +378,7 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
             placeholder="capsule" if e.type in CHARACTER_TYPES else "none" if e.type == "area" else "box",
             asset_query=_query(e),
             dialogue_graph_id=e.dialogue_graph_id,
+            behavior=e.behavior,
         )
         for e in sorted(world.entities.values(), key=lambda e: e.id)
     ]

@@ -15,6 +15,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export interface Story {
   readonly flags: string[];
+  readonly talking: string | null; // who the player is talking to
   emit(event: string): void;
   update(): void;
   state(): unknown;
@@ -84,6 +85,9 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
   return {
     get flags() {
       return [...p.flags];
+    },
+    get talking() {
+      return talking?.who.id ?? null;
     },
     emit: (event) => happen({ event }),
     update() {

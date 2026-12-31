@@ -51,6 +51,44 @@ class Entity(BaseModel):
     asset_query: str | None = Field(default=None, description="Prop-library search text or 3D generation prompt")
     placement: Placement = Placement()
     dialogue_graph_id: Id | None = None
+    behavior: "Behavior | None" = Field(default=None, description="npc or creature only: how it moves and reacts")
+
+
+Activity = Literal["idle", "wander", "patrol", "follow"]
+
+
+class Routine(BaseModel):
+    """What a character does: stay, wander around a place, walk a route, or follow the player."""
+
+    activity: Activity = Field(
+        default="idle",
+        description="idle: stand at `at`; wander: roam within radius of `at`; patrol: walk `route` "
+        "in a loop; follow: follow the player",
+    )
+    at: Id | None = Field(default=None, description="Entity to stay at or wander around; None: where it was placed")
+    route: list[Id] = Field(default=[], description="patrol: entities to walk between, in order")
+
+
+class ScheduleEntry(Routine):
+    from_hour: float = Field(ge=0, lt=24, description="Game-clock hour this starts (a game day is a few minutes)")
+
+
+class Reaction(Routine):
+    """Overrides the schedule once all `requires` flags are set; the last matching reaction wins."""
+
+    requires: list[Id] = Field(min_length=1)
+    line: str = Field(default="", description="What it says when the player passes, instead of its lines")
+    hidden: bool = Field(default=False, description="Gone from the world, e.g. it left town")
+
+
+class Behavior(Routine):
+    """How a character acts, run by the game's fixed NPC system: no game code is written for it."""
+
+    speed: float = Field(default=1.4, gt=0, le=8, description="Walking speed in m/s")
+    radius: float = Field(default=6, gt=0, le=60, description="wander: how far from `at`, in metres")
+    schedule: list[ScheduleEntry] = Field(default=[], description="Daily routine; overrides the base routine")
+    reactions: list[Reaction] = []
+    lines: list[str] = Field(default=[], description="Short things it says when the player passes (a few words)")
 
 
 StepKind = Literal["talk", "reach", "collect", "use", "event"]
@@ -225,6 +263,7 @@ class UpdateEntity(BaseModel):
     asset_query: str | None = None
     placement: Placement | None = None
     dialogue_graph_id: Id | None = None
+    behavior: Behavior | None = None
 
 
 class RemoveEntity(BaseModel):
@@ -329,3 +368,6 @@ class WorldPatch(BaseModel):
     @property
     def destructive_ops(self) -> list[PatchOp]:
         return [op for op in self.ops if op.op in DESTRUCTIVE_OPS]
+
+
+Entity.model_rebuild()

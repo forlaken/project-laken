@@ -7,6 +7,19 @@ from .world.schema import GAME, WorldState
 from .world.topics import op_topics, request_topic
 
 
+def _routine(b, name) -> str:
+    """A character's behavior in a few words: 'patrol Lift, Lodge; from 18:00 idle at Lodge; 1 reaction'."""
+
+    def one(r) -> str:
+        where = ", ".join(map(name, r.route)) if r.activity == "patrol" else name(r.at) if r.at else ""
+        return f"{r.activity} {'at ' if r.activity in ('idle', 'wander') and where else ''}{where}".strip()
+
+    out = [one(b)] + [f"from {s.from_hour:02.0f}:00 {one(s)}" for s in b.schedule]
+    if b.reactions:
+        out.append(f"{len(b.reactions)} reaction{'s' if len(b.reactions) > 1 else ''} to flags")
+    return "; ".join(out)
+
+
 def _part(topic: str, group: str, kind: str, name: str, description: str, parent: str | None = None, facts=()):
     return {
         "topic": topic,
@@ -44,7 +57,8 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
     for e in ents.values():
         parent = f"entity-{e.placement.near}" if e.placement.near in ents else None
         kind = {"hero": "Player character", "npc": "Character"}.get(e.type, e.type.capitalize())
-        found.append(_part(f"entity-{e.id}", "world", kind, e.name, e.description, parent))
+        facts = [("Routine", _routine(e.behavior, name))] if e.behavior else []
+        found.append(_part(f"entity-{e.id}", "world", kind, e.name, e.description, parent, facts))
     for q in world.quests.values():
         found.append(
             _part(

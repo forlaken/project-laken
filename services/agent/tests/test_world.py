@@ -218,3 +218,32 @@ def test_quest_steps_and_flags_are_checked():
     assert any("flag 'ghost_flag'" in e for e in errors)
     world.quests["skis"].steps = []
     assert any("has no steps" in e for e in validate_world(world))
+
+
+def test_npc_behavior_is_checked():
+    from laken_agent.world.apply import validate_world
+    from laken_agent.world.schema import WorldState
+
+    jo = {"id": "jo", "zone_id": "zz", "type": "npc", "name": "Jo"}
+    jo["behavior"] = {
+        "activity": "patrol",
+        "route": ["lift", "lodge"],
+        "schedule": [{"from_hour": 18, "at": "lodge"}],
+        "reactions": [{"requires": ["storm"], "hidden": True}],
+    }
+    world = WorldState.model_validate(
+        {
+            "zones": {"zz": {"id": "zz", "name": "Z", "biome": "snow"}},
+            "entities": {
+                "jo": jo,
+                "lift": {"id": "lift", "zone_id": "zz", "type": "landmark", "name": "Lift"},
+                "lodge": {"id": "lodge", "zone_id": "zz", "type": "landmark", "name": "Lodge"},
+            },
+        }
+    )
+    errors = validate_world(world)
+    assert errors == ["entity 'jo' behavior requires flag 'storm', but no quest or dialogue choice sets it (soft-lock)"]
+    world.entities["jo"].behavior.route = ["lift", "cave"]
+    assert any("goes to 'cave'" in e for e in validate_world(world))
+    world.entities["lift"].behavior = world.entities["jo"].behavior
+    assert any("only npcs and creatures" in e for e in validate_world(world))
