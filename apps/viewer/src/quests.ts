@@ -1,63 +1,166 @@
 /**
- * Quest progress: pure rules shared by the viewer and its tests.
+ * Quest and dialogue rules: pure functions shared by the fixed story system (story.ts), the quest check
+ * (quests.mjs) and the tests. Quests are world data; no game code is generated for them.
  *
- * Every quest follows the same loop: talking to its giver starts it (once its prerequisites are done),
- * reaching or talking to its target marks it reached, and talking to the giver again finishes it. Quests the
- * hero gives are the player's own goals: they start by themselves and finish as soon as the target is reached.
+ * A quest starts when the player talks to its giver, once its prerequisites are done and its required flags
+ * are set (quests the hero gives start by themselves). Its steps are done in order: talk to or reach an
+ * entity, collect items by walking over them, start a mechanic, or an event a mechanic reports. Then the
+ * player returns to the giver (unless return_to_giver is false or the hero gave it), which completes it, sets
+ * its flags and gives its reward. Dialogue choices can set flags, and flags pick what an NPC says.
  */
-import type { Dialogue, Instance, Manifest, Quest } from "./manifest";
+import type { Dialogue, DialogueChoice, DialogueNode, Instance, Manifest, Quest, QuestStep } from "./manifest";
 
-export type QuestState = "active" | "reached" | "done";
-/** Each started quest's state, by quest id; quests not in it haven't started. */
-export type Progress = Record<string, QuestState>;
-
-/** Quests whose prerequisites are done but haven't started. */
-function available(quests: Quest[], p: Progress): Quest[] {
-  return quests.filter((q) => !p[q.id] && q.prerequisites.every((pre) => p[pre] === "done"));
+export interface QuestProgress {
+  step: number; // index of the current step; steps.length once they're all done
+  state: "active" | "returning" | "done";
+  got: string[]; // items collected for the current step
+}
+export interface Progress {
+  quests: Record<string, QuestProgress>; // started quests only
+  flags: string[];
+}
+/** Something the player did: talked to or came near an entity, started a mechanic, or a module's event. */
+export interface Happening {
+  talk?: string;
+  near?: string;
+  use?: string;
+  event?: string;
+  flags?: string[]; // set by a dialogue choice
 }
 
-/**
- * Progress after the player meets entity `id`: `talked` when they talked to it, otherwise they only came
- * close. Returns the new progress and a line for each quest that changed.
- */
-export function meet(m: Manifest, before: Progress, id: string, talked: boolean): { progress: Progress; notes: string[] } {
-  const quests = m.quests ?? [];
-  const hero = m.instances.find((i) => i.type === "hero")?.id;
-  const gives = (q: Quest) => q.giver === hero || (talked && q.giver === id);
-  const p = { ...before };
-  const notes: string[] = [];
-  for (let changed = true; changed; ) {
-    changed = false;
-    const set = (q: Quest, state: QuestState, note: string) => {
-      p[q.id] = state;
-      notes.push(`${note}: ${q.title}`);
-      changed = true;
-    };
-    for (const q of quests) {
-      if (p[q.id] === "active" && (q.target_entity === id || q.target_entity === hero)) set(q, "reached", "Objective done");
-      if (p[q.id] === "reached" && gives(q)) set(q, "done", "Quest complete");
+export const fresh = (): Progress => ({ quests: {}, flags: [] });
+
+export function stepsOf(q: Quest): QuestStep[] {
+  if (q.steps?.length) return q.steps;
+  return q.target_entity ? [{ kind: "reach", target: q.target_entity }] : [];
+}
+
+const heroOf = (m: Manifest) => m.instances.find((i) => i.type === "hero")?.id;
+const has = (p: Progress, flags: string[] = []) => flags.every((f) => p.flags.includes(f));
+
+/** Quests whose prerequisites and flags are met but haven't started. */
+export function available(m: Manifest, p: Progress): Quest[] {
+  return (m.quests ?? []).filter(
+    (q) => !p.quests[q.id] && q.prerequisites.every((pre) => p.quests[pre]?.state === "done") && has(p, q.requires),
+  );
+}
+
+function stepDone(s: QuestStep, qp: QuestProgress, h: Happening): boolean {
+  switch (s.kind) {
+    case "talk":
+      return h.talk === s.target;
+    case "reach":
+      return h.near === s.target || h.talk === s.target;
+    case "collect": {
+      const item = h.near ?? h.talk;
+      if (item && s.items?.includes(item) && !qp.got.includes(item)) qp.got.push(item);
+      return (s.items ?? []).every((i) => qp.got.includes(i));
     }
-    for (const q of available(quests, p)) if (gives(q)) set(q, "active", "Quest started");
+    case "use":
+      return h.use === s.target;
+    case "event":
+      return h.event === s.target;
+  }
+}
+
+/** Progress after `h`, and a line for each change ("Quest started: ..."). */
+export function advance(m: Manifest, before: Progress, h: Happening): { progress: Progress; notes: string[] } {
+  const p: Progress = { quests: structuredClone(before.quests), flags: [...before.flags] };
+  const notes: string[] = [];
+  const hero = heroOf(m);
+  for (const f of h.flags ?? []) if (!p.flags.includes(f)) p.flags.push(f);
+  for (let changed = true, first = true; changed; first = false) {
+    changed = false;
+    for (const q of available(m, p)) {
+      if (q.giver !== hero && h.talk !== q.giver) continue;
+      p.quests[q.id] = { step: 0, state: "active", got: [] };
+      notes.push(`Quest started: ${q.title}`);
+      changed = true;
+    }
+    for (const q of m.quests ?? []) {
+      const qp = p.quests[q.id];
+      if (!qp || qp.state === "done") continue;
+      const steps = stepsOf(q);
+      if (qp.state === "active" && first && qp.step < steps.length && stepDone(steps[qp.step], qp, h)) {
+        qp.step++;
+        qp.got = [];
+        changed = true;
+        if (qp.step < steps.length) notes.push(`Objective done: ${q.title}`);
+      }
+      if (qp.state === "active" && qp.step >= steps.length) {
+        qp.state = q.return_to_giver === false || q.giver === hero ? "done" : "returning";
+        changed = true;
+        if (qp.state === "returning") notes.push(`Objective done: ${q.title}`);
+      } else if (qp.state === "returning" && h.talk === q.giver) {
+        qp.state = "done";
+        changed = true;
+      }
+      if (qp.state === "done") {
+        for (const f of q.sets ?? []) if (!p.flags.includes(f)) p.flags.push(f);
+        notes.push(`Quest complete: ${q.title}` + (q.reward ? ` (${q.reward})` : ""));
+      }
+    }
   }
   return { progress: p, notes };
 }
 
-/** What to do next for a started quest, naming entities as the player sees them. */
+const nameOf = (m: Manifest, id?: string | null) => m.instances.find((i) => i.id === id)?.name ?? id ?? "";
+
+/** What to do next for a started quest, as the player reads it. */
 export function objective(m: Manifest, q: Quest, p: Progress): string {
-  const name = (id: string) => m.instances.find((i) => i.id === id)?.name ?? id;
-  if (p[q.id] === "active") return `Find ${name(q.target_entity)}`;
-  if (p[q.id] === "reached") return `Return to ${name(q.giver)}`;
-  return "Done";
+  const qp = p.quests[q.id];
+  if (!qp || qp.state === "done") return "Done";
+  if (qp.state === "returning") return `Return to ${nameOf(m, q.giver)}`;
+  const s = stepsOf(q)[qp.step];
+  if (s.text) return s.kind === "collect" ? `${s.text} (${qp.got.length}/${s.items?.length ?? 0})` : s.text;
+  if (s.kind === "talk") return `Talk to ${nameOf(m, s.target)}`;
+  if (s.kind === "reach") return `Go to ${nameOf(m, s.target)}`;
+  if (s.kind === "collect") return `Collect ${(s.items ?? []).map((i) => nameOf(m, i)).join(", ")} (${qp.got.length}/${s.items?.length ?? 0})`;
+  if (s.kind === "use") return `Try ${m.mechanics?.find((x) => x.id === s.target)?.name ?? s.target}`;
+  return s.target ?? "";
 }
 
-/** Entities the player should head to: active quests' targets and the givers of reached quests. */
+/** Entities the player should head to: current steps' targets and items, and givers to return to. */
 export function goals(m: Manifest, p: Progress): Set<string> {
-  return new Set((m.quests ?? []).flatMap((q) => (p[q.id] === "active" ? [q.target_entity] : p[q.id] === "reached" ? [q.giver] : [])));
+  const out = new Set<string>();
+  for (const q of m.quests ?? []) {
+    const qp = p.quests[q.id];
+    if (qp?.state === "returning") out.add(q.giver);
+    if (qp?.state !== "active") continue;
+    const s = stepsOf(q)[qp.step];
+    if (s?.kind === "talk" || s?.kind === "reach") out.add(s.target!);
+    if (s?.kind === "collect") (s.items ?? []).filter((i) => !qp.got.includes(i)).forEach((i) => out.add(i));
+  }
+  return out;
 }
 
 /** Givers with a quest to offer right now. */
 export function offers(m: Manifest, p: Progress): Set<string> {
-  return new Set(available(m.quests ?? [], p).map((q) => q.giver));
+  return new Set(available(m, p).map((q) => q.giver));
+}
+
+/** Items picked up by finished collect steps (hidden from the world). */
+export function collected(m: Manifest, p: Progress): Set<string> {
+  const out = new Set<string>();
+  for (const q of m.quests ?? []) {
+    const qp = p.quests[q.id];
+    if (!qp) continue;
+    stepsOf(q).forEach((s, i) => {
+      if (s.kind !== "collect") return;
+      if (i < qp.step || qp.state !== "active") (s.items ?? []).forEach((x) => out.add(x));
+      else if (i === qp.step) qp.got.forEach((x) => out.add(x));
+    });
+  }
+  // an item a quest still has to collect stays out until that quest picks it up
+  for (const q of m.quests ?? []) {
+    const qp = p.quests[q.id];
+    if (qp?.state === "done" || qp?.state === "returning") continue;
+    stepsOf(q).forEach((s, i) => {
+      if (s.kind !== "collect" || i < (qp?.step ?? 0)) return;
+      for (const x of s.items ?? []) if (!(qp && i === qp.step && qp.got.includes(x))) out.delete(x);
+    });
+  }
+  return out;
 }
 
 /** The dialogue graph `entity` speaks: the one it names, else one written for it. */
@@ -65,28 +168,48 @@ export function dialogueOf(m: Manifest, entity: Instance): Dialogue | undefined 
   return m.dialogues?.find((d) => d.id === entity.dialogue_graph_id) ?? m.dialogues?.find((d) => d.entity_id === entity.id);
 }
 
+/** Where a conversation starts: the first start_when whose flags are all set, else start_node. */
+export function startNode(d: Dialogue, p: Progress): DialogueNode | undefined {
+  const id = d.start_when?.find((w) => has(p, w.requires))?.node ?? d.start_node;
+  return d.nodes.find((n) => n.id === id);
+}
+
+/** The choices the player can pick now. */
+export function choicesOf(n: DialogueNode, p: Progress): DialogueChoice[] {
+  return n.choices.filter((c) => has(p, c.requires));
+}
+
 /**
- * Plays every quest headlessly, as the generation job's quest check (see quests.mjs): talks to every entity
- * in turn until nothing changes. Returns one problem per quest left unfinished, per quest that ends the moment
- * it starts (its giver is its target), and per quest giver with no dialogue; empty when every quest plays well.
+ * Plays every quest headlessly, as the generation job's quest check (see quests.mjs): talks to and visits every
+ * entity, starts every mechanic, fires every event a step waits for and picks every choice, until nothing
+ * changes. Returns one problem per quest left unfinished and per quest giver with no dialogue.
  */
 export function checkQuests(m: Manifest): string[] {
-  let p = meet(m, {}, "", false).progress;
+  let p = advance(m, fresh(), {}).progress;
+  const events = (m.quests ?? []).flatMap((q) => stepsOf(q).filter((s) => s.kind === "event").map((s) => s.target!));
+  const happenings: Happening[] = [
+    ...m.instances.flatMap((i) => [{ near: i.id }, { talk: i.id }]),
+    ...(m.mechanics ?? []).map((x) => ({ use: x.id })),
+    ...events.map((e) => ({ event: e })),
+  ];
   for (let changed = true; changed; ) {
     changed = false;
-    for (const i of m.instances) {
-      const met = meet(m, p, i.id, true);
-      if (met.notes.length) [p, changed] = [met.progress, true];
+    const choiceFlags = (m.dialogues ?? []).flatMap((d) => d.nodes.flatMap((n) => choicesOf(n, p).flatMap((c) => c.sets ?? [])));
+    for (const h of [{ flags: choiceFlags }, ...happenings]) {
+      const next = advance(m, p, h).progress;
+      if (JSON.stringify(next) !== JSON.stringify(p)) [p, changed] = [next, true];
     }
   }
-  const find = (id: string) => m.instances.find((i) => i.id === id);
-  const why = (q: Quest) =>
-    !find(q.giver) ? `its giver ${q.giver} isn't in the world`
-    : !find(q.target_entity) ? `its target ${q.target_entity} isn't in the world`
-    : "a quest it needs first can't be finished";
-  const unfinished = (m.quests ?? []).filter((q) => p[q.id] !== "done").map((q) => `${q.title} can't be finished: ${why(q)}`);
-  const instant = (m.quests ?? []).filter((q) => q.giver === q.target_entity).map((q) => `${q.title} ends as soon as it starts: its giver is also its target`);
+  const find = (id?: string | null) => m.instances.find((i) => i.id === id);
+  const why = (q: Quest) => {
+    if (!find(q.giver)) return `its giver ${q.giver} isn't in the world`;
+    const qp = p.quests[q.id];
+    if (!qp) return (q.requires ?? []).some((f) => !p.flags.includes(f)) ? "a flag it requires is never set" : "a quest it needs first can't be finished";
+    const s = stepsOf(q)[qp.step];
+    return s ? `step ${qp.step + 1} (${s.kind} ${s.target ?? (s.items ?? []).join(", ")}) can't be done` : "it can't be handed in";
+  };
+  const unfinished = (m.quests ?? []).filter((q) => p.quests[q.id]?.state !== "done").map((q) => `${q.title} can't be finished: ${why(q)}`);
   const givers = [...new Set((m.quests ?? []).map((q) => find(q.giver)))];
   const silent = givers.filter((g) => g && g.type !== "hero" && !dialogueOf(m, g)).map((g) => `${g!.name} gives a quest but has no dialogue`);
-  return [...unfinished, ...instant, ...silent];
+  return [...unfinished, ...silent];
 }

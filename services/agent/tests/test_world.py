@@ -173,3 +173,48 @@ def test_update_placement_near_drops_fixed_position_but_rotation_keeps_it():
     move = {"op": "UPDATE_ENTITY", "entity_id": "item_lantern", "name": None, "placement": {"near": "npc_smith"}}
     lantern = apply_patch(state, patch(move)).entities["item_lantern"]
     assert lantern.placement.position is None and lantern.placement.near == "npc_smith" and lantern.name
+
+
+def test_quest_steps_and_flags_are_checked():
+    from laken_agent.world.apply import validate_world
+    from laken_agent.world.schema import WorldState
+
+    world = WorldState.model_validate(
+        {
+            "zones": {"zz": {"id": "zz", "name": "Z", "biome": "snow"}},
+            "entities": {
+                "jo": {"id": "jo", "zone_id": "zz", "type": "npc", "name": "Jo"},
+                "ski": {"id": "ski", "zone_id": "zz", "type": "item", "name": "Ski"},
+            },
+            "mechanics": {"lift": {"id": "lift", "name": "riding the lift"}},
+            "quests": {
+                "skis": {
+                    "id": "skis",
+                    "title": "Lost skis",
+                    "giver": "jo",
+                    "steps": [{"kind": "collect", "items": ["ski"]}, {"kind": "use", "target": "lift"}],
+                    "requires": ["met_jo"],
+                    "sets": ["jo_trusts_you"],
+                }
+            },
+            "dialogues": {
+                "hi": {
+                    "id": "hi",
+                    "entity_id": "jo",
+                    "start_node": "aa",
+                    "nodes": [
+                        {"id": "aa", "speaker": "Jo", "text": "Hi", "choices": [{"text": "Hey", "sets": ["met_jo"]}]}
+                    ],
+                    "start_when": [{"requires": ["jo_trusts_you"], "node": "aa"}],
+                }
+            },
+        }
+    )
+    assert validate_world(world) == []
+    world.quests["skis"].steps[1].target = "gondola"
+    world.quests["skis"].requires = ["ghost_flag"]
+    errors = validate_world(world)
+    assert any("mechanic 'gondola'" in e for e in errors)
+    assert any("flag 'ghost_flag'" in e for e in errors)
+    world.quests["skis"].steps = []
+    assert any("has no steps" in e for e in validate_world(world))

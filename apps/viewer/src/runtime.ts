@@ -6,7 +6,7 @@
  * Fixed code draws exactly what the world data holds, as wireframes: the zone's terrain (terrain.ts, the same
  * ground as the map and tests) and every entity as a placeholder sized by type, with its name. The game
  * module, written by Gemini (services/agent/src/laken_agent/game.py), or walking.ts until one exists, adds the
- * behaviour: player, camera, controls, physics, mechanics, dialogue and quests. It never draws the world itself,
+ * behaviour: player, camera, controls, physics and mechanics; talking and quests are the fixed story system (story.ts). It never draws the world itself,
  * and whatever it adds is turned into wireframe too, so a real model can later replace each entity's placeholder.
  */
 import RAPIER from "@dimforge/rapier3d-compat";
@@ -16,6 +16,8 @@ import { Prompts } from "./prompts.ts";
 import type { Instance, Manifest } from "./manifest";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
+import type { Progress } from "./quests";
+import { type Story, startStory } from "./story";
 
 /** An entity from the world data and the wireframe placeholder standing for it (hidden for the hero). */
 export interface Entity {
@@ -61,6 +63,7 @@ export interface Shared {
   ui: Ui;
   mode: string; // what controls the player: "walking", or the id of the mechanic in use
   player?: { object: THREE.Object3D; velocity: THREE.Vector3; onGround: boolean; yaw: number }; // set by core
+  story?: Story; // fixed: emit(event) completes quest steps waiting for that event; flags lists the world's flags
   [shared: string]: unknown; // whatever a module shares under its name
 }
 
@@ -81,6 +84,7 @@ export interface GameStatus {
 
 const status: GameStatus = { started: false, frames: 0, errors: [], state: null, exposes: {} };
 
+let story: Story | null = null;
 /** How other modules can use `v`: a function and its arity, a THREE object, or an object's members. */
 function shape(v: unknown, depth = 0): string {
   if (typeof v === "function") return `function(${v.length} args)`;
@@ -268,13 +272,12 @@ function makeHud(hud: HTMLElement) {
   return { ui, draw };
 }
 
-/** Loads order: core, the mechanics, dialogue (as game.py writes them). */
+/** Load order: core, then the mechanics. A "dialogue" module from older games is skipped: story.ts does that now. */
 function ordered(modules: ModuleSpec[]): ModuleSpec[] {
-  const rank = (m: ModuleSpec) => (m.name === "core" ? 0 : m.name === "dialogue" ? 2 : 1);
-  return [...modules].sort((a, b) => rank(a) - rank(b));
+  return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
-async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
+async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null) {
   try {
     await RAPIER.init();
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -298,6 +301,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
       THREE, RAPIER, scene, camera, manifest, zone: world.zone, heightAt: world.height, entities: world.entities,
       spawn: world.spawn, input, ui: ui.ui("core"), mode: "walking",
     };
+    story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress) => parent.postMessage({ type: "laken:save", progress }, "*"));
     // one game object for all, except that each module's ui is its own
     const view = (name: string) => {
       const own = ui.ui(name);
@@ -336,6 +340,12 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null) {
           entry[1] = { state: entry[1].state }; // one report, not one per frame
         }
       }
+      try {
+        story?.update();
+      } catch (e) {
+        fail(`story: ${(e as Error)?.stack || e}`);
+        story = null;
+      }
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
       wireframe(scene);
@@ -358,6 +368,7 @@ function snapshot(): GameStatus {
           player: p && [p.x, p.y, p.z].map((v) => Math.round(v * 100) / 100),
           prompt: shownPrompt,
           modules,
+          story: story?.state() ?? null,
         }
       : null;
   } catch (e) {
@@ -371,6 +382,6 @@ Object.assign(window, { laken: { run, status: snapshot } });
 // other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
-    run(e.data.manifest, e.data.game ?? null);
+    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null);
 });
 parent.postMessage({ type: "laken:ready" }, "*");

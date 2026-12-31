@@ -2,7 +2,7 @@
 
 The viewer's fixed code draws exactly the world data as wireframes (apps/viewer/src/runtime.ts). The writer
 (Gemini 4 Neon) writes the behaviour as modules: "core" (player, on-foot movement, camera), one per mechanic,
-and "dialogue" (talking and quests). Each module declares params, its adjustable numbers, which the code reads
+while talking and quests are fixed code (apps/viewer/src/story.ts) run from the world data. Each module declares params, its adjustable numbers, which the code reads
 live. Every change must pass, in order:
 
 1. the play test: `node apps/viewer/playtest.mjs` runs scenarios in headless Chrome and reports errors, a failed
@@ -27,7 +27,7 @@ from langchain_core.exceptions import ModelRefusalError, OutputParserException
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
 
-from .changes import CORE, DIALOGUE, classify, index, module_of
+from .changes import CORE, classify, index, module_of
 from .graph import prompts
 from .graph.structured import structured
 from .manifest import GameModule, Module, Param, Scenario, WorldManifest
@@ -164,7 +164,7 @@ async def _rebuild(
     pending = [k for k in wanted if k not in game.built]
     asks = [FIRST_BUILD] + [_ask(m) for m in manifest.mechanics]
     asks += [_request_ask(r) for r in manifest.requests if _valid(r, manifest)]
-    required = {CORE, DIALOGUE} | {module_of(m.id) for m in manifest.mechanics}
+    required = {CORE} | {module_of(m.id) for m in manifest.mechanics}
     built, verdict = await _write([], required, required, asks, manifest, plan, writer, reviewer, [], work)
     if built is None:
         # without a game yet everything is tried again next Generate; a failed pivot isn't
@@ -215,7 +215,8 @@ async def _change(
         if r.kind == "add" and r.key in game.built and _valid(r, manifest)
         for n in r.modules
     }
-    removed = sorted(n for n in names if n not in (CORE, DIALOGUE) and n not in mechanics | added_parts)
+    # an older game's dialogue module goes too: the runtime's story system replaced it
+    removed = sorted(n for n in names if n != CORE and n not in mechanics | added_parts)
     tunes = [r for r in requests if r.kind == "tune"]
     code = [r for r in requests if r.kind in ("edit", "add")]
     if not (requests or added or removed):
@@ -301,8 +302,8 @@ async def _classify(r: Request, game: GameModule, manifest: WorldManifest, class
 
 
 def _order(modules: list[Module]) -> list[Module]:
-    """The order the runtime loads them in: core, the mechanics, dialogue."""
-    return sorted(modules, key=lambda m: (m.name != CORE, m.name == DIALOGUE))
+    """The order the runtime loads them in: core, then the mechanics."""
+    return sorted(modules, key=lambda m: m.name != CORE)
 
 
 def _kept(new: list[Scenario], old: list[Scenario]) -> list[Scenario]:

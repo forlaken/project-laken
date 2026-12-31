@@ -24,7 +24,7 @@ from .graph.structured import structured
 from .manifest import GameModule
 from .world.schema import GAME, Mechanic, Request, RequestKind, Setting
 
-CORE, DIALOGUE = "core", "dialogue"
+CORE = "core"
 log = logging.getLogger(__name__)
 
 

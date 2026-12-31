@@ -53,7 +53,15 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
                 "Quest",
                 q.title,
                 q.description,
-                facts=[("Given by", name(q.giver)), ("Goal", name(q.target_entity))],
+                facts=[("Given by", name(q.giver))]
+                + [
+                    (
+                        f"Step {i + 1}",
+                        s.text or f"{s.kind} {name(s.target) if s.target else ', '.join(map(name, s.items))}",
+                    )
+                    for i, s in enumerate(q.plan())
+                ]
+                + ([("Reward", q.reward)] if q.reward else []),
             )
         )
     for d in world.dialogues.values():

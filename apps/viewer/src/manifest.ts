@@ -77,20 +77,40 @@ export interface ChangeRequest {
   kind?: "tune" | "edit" | "add" | "rebuild" | null;
 }
 
+/** One objective, see QuestStep in services/agent/src/laken_agent/world/schema.py. */
+export interface QuestStep {
+  kind: "talk" | "reach" | "collect" | "use" | "event";
+  target?: string | null; // entity id (talk, reach), mechanic id (use) or event name
+  items?: string[]; // collect
+  text?: string;
+}
+
 export interface Quest {
   id: string;
   title: string;
   description: string;
   giver: string; // entity id
-  target_entity: string;
+  target_entity?: string | null; // quests saved before steps: reach it, then return to the giver
+  steps?: QuestStep[];
   prerequisites: string[]; // quest ids
+  requires?: string[]; // flags
+  sets?: string[]; // flags set on completion
+  reward?: string;
+  return_to_giver?: boolean; // default true
+}
+
+export interface DialogueChoice {
+  text: string;
+  next: string | null; // null ends the conversation
+  requires?: string[]; // shown only once these flags are set
+  sets?: string[];
 }
 
 export interface DialogueNode {
   id: string;
   speaker: string;
   text: string;
-  choices: { text: string; next: string | null }[]; // next null ends the conversation
+  choices: DialogueChoice[];
 }
 
 export interface Dialogue {
@@ -98,6 +118,7 @@ export interface Dialogue {
   entity_id: string;
   start_node: string;
   nodes: DialogueNode[];
+  start_when?: { requires: string[]; node: string }[];
 }
 
 export interface Manifest {
