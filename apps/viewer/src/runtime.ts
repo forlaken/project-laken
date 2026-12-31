@@ -17,6 +17,7 @@ import type { Instance, Manifest } from "./manifest";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
+import { startNpcs } from "./npcs";
 import { type Story, startStory } from "./story";
 
 /** An entity from the world data and the wireframe placeholder standing for it (hidden for the hero). */
@@ -85,6 +86,7 @@ export interface GameStatus {
 const status: GameStatus = { started: false, frames: 0, errors: [], state: null, exposes: {} };
 
 let story: Story | null = null;
+let npcs: ReturnType<typeof startNpcs> | null = null;
 /** How other modules can use `v`: a function and its arity, a THREE object, or an object's members. */
 function shape(v: unknown, depth = 0): string {
   if (typeof v === "function") return `function(${v.length} args)`;
@@ -157,7 +159,7 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement)
     scene.add(lake);
   });
   const entities: Record<string, Entity> = {};
-  const tags: [THREE.Vector3, HTMLElement, boolean][] = [];
+  const tags: Tag[] = [];
   for (const instance of manifest.instances.filter((i) => i.zone_id === zone.id)) {
     const [x, , z] = instance.position;
     const object = new THREE.Group();
@@ -182,20 +184,24 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement)
     const tag = labels.appendChild(document.createElement("div"));
     tag.className = instance.type === "area" ? "tag area" : "tag";
     tag.textContent = instance.name;
-    tags.push([object.position.clone().setY(object.position.y + (instance.type === "area" ? 8 : size.height + 0.4)), tag, instance.type === "area"]);
+    tags.push([object, instance.type === "area" ? 8 : size.height + 0.4, tag, instance.type === "area"]);
   }
   const [sx, , sz] = hero?.position ?? zone.spawn;
   const spawn = new THREE.Vector3(sx, height(sx, sz), sz);
   return { zone, height, entities, spawn, tags };
 }
 
-/** Places each name tag over its entity on screen; tags behind the camera or far away are hidden. */
-function placeTags(tags: [THREE.Vector3, HTMLElement, boolean][], camera: THREE.Camera) {
+/** A name tag: the entity it follows (characters move), its height above it, the tag, and whether it's an area's. */
+type Tag = [THREE.Object3D, number, HTMLElement, boolean];
+
+/** Places each name tag over its entity on screen; tags behind the camera, far away or of hidden entities are hidden. */
+function placeTags(tags: Tag[], camera: THREE.Camera) {
   const p = new THREE.Vector3();
-  for (const [at, tag, always] of tags) {
+  for (const [object, above, tag, always] of tags) {
+    const at = object.position.clone().setY(object.position.y + above);
     p.copy(at).project(camera);
     const near = always || at.distanceTo(camera.position) < 60;
-    tag.style.display = p.z < 1 && near ? "" : "none";
+    tag.style.display = p.z < 1 && near && (always || object.visible) ? "" : "none";
     tag.style.transform = `translate(-50%, -100%) translate(${((p.x + 1) / 2) * innerWidth}px, ${((1 - p.y) / 2) * innerHeight}px)`;
   }
 }
@@ -302,6 +308,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       spawn: world.spawn, input, ui: ui.ui("core"), mode: "walking",
     };
     story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress) => parent.postMessage({ type: "laken:save", progress }, "*"));
+    npcs = startNpcs(shared, ui.ui("npcs"), () => story?.flags ?? [], () => story?.talking ?? null);
     // one game object for all, except that each module's ui is its own
     const view = (name: string) => {
       const own = ui.ui(name);
@@ -341,6 +348,12 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
         }
       }
       try {
+        npcs?.update(dt);
+      } catch (e) {
+        fail(`npcs: ${(e as Error)?.stack || e}`);
+        npcs = null;
+      }
+      try {
         story?.update();
       } catch (e) {
         fail(`story: ${(e as Error)?.stack || e}`);
@@ -369,6 +382,7 @@ function snapshot(): GameStatus {
           prompt: shownPrompt,
           modules,
           story: story?.state() ?? null,
+          npcs: npcs?.state() ?? null,
         }
       : null;
   } catch (e) {

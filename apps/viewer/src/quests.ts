@@ -179,36 +179,70 @@ export function choicesOf(n: DialogueNode, p: Progress): DialogueChoice[] {
   return n.choices.filter((c) => has(p, c.requires));
 }
 
+/** Whether a reaction to `flags` has taken `i` out of the world, as npcs.ts `doing` decides it. */
+export function gone(i: Instance, flags: string[]): boolean {
+  const now = (i.behavior?.reactions ?? []).filter((r) => r.requires.every((f) => flags.includes(f))).at(-1);
+  return !!now?.hidden;
+}
+
+const rank = (qp?: QuestProgress) => (!qp ? -1 : qp.state === "done" ? 1e6 : qp.state === "returning" ? 1e5 : qp.step * 100 + qp.got.length);
+
 /**
- * Plays every quest headlessly, as the generation job's quest check (see quests.mjs): talks to and visits every
- * entity, starts every mechanic, fires every event a step waits for and picks every choice, until nothing
- * changes. Returns one problem per quest left unfinished and per quest giver with no dialogue.
+ * Plays every quest headlessly, as the generation job's quest check (see quests.mjs). Talking, visiting, using
+ * mechanics and firing events that set no flag are always taken, since they can't shut a path. Anything that sets a
+ * flag (finishing a quest, picking a reply) can send a character away, so the check tries those in every order, up to
+ * `limit` distinct states. Returns one problem per quest no order finishes and per quest giver with no dialogue.
  */
-export function checkQuests(m: Manifest): string[] {
-  let p = advance(m, fresh(), {}).progress;
+export function checkQuests(m: Manifest, limit = 2000): string[] {
   const events = (m.quests ?? []).flatMap((q) => stepsOf(q).filter((s) => s.kind === "event").map((s) => s.target!));
-  const happenings: Happening[] = [
-    ...m.instances.flatMap((i) => [{ near: i.id }, { talk: i.id }]),
+  // the same flags and quest progress reached in another order is the same state
+  const key = (p: Progress) =>
+    JSON.stringify([[...p.flags].sort(), Object.keys(p.quests).sort().map((id) => [id, p.quests[id].step, p.quests[id].state, [...p.quests[id].got].sort()])]);
+  // characters a reaction has hidden can't be met
+  const happenings = (p: Progress): Happening[] => [
+    ...m.instances.filter((i) => !gone(i, p.flags)).flatMap((i) => [{ near: i.id }, { talk: i.id }]),
     ...(m.mechanics ?? []).map((x) => ({ use: x.id })),
     ...events.map((e) => ({ event: e })),
+    ...(m.dialogues ?? [])
+      .filter((d) => m.instances.some((i) => !gone(i, p.flags) && dialogueOf(m, i) === d))
+      .flatMap((d) => d.nodes.flatMap((n) => choicesOf(n, p)))
+      .map((c) => ({ flags: c.sets ?? [] })),
   ];
-  for (let changed = true; changed; ) {
-    changed = false;
-    const choiceFlags = (m.dialogues ?? []).flatMap((d) => d.nodes.flatMap((n) => choicesOf(n, p).flatMap((c) => c.sets ?? [])));
-    for (const h of [{ flags: choiceFlags }, ...happenings]) {
-      const next = advance(m, p, h).progress;
-      if (JSON.stringify(next) !== JSON.stringify(p)) [p, changed] = [next, true];
+  const sets = (p: Progress, next: Progress) => next.flags.some((f) => !p.flags.includes(f));
+  const settle = (start: Progress) => {
+    let p = start;
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const h of happenings(p)) {
+        const next = advance(m, p, h).progress;
+        if (!sets(p, next) && key(next) !== key(p)) [p, changed] = [next, true];
+      }
     }
+    return p;
+  };
+  const best: Record<string, Progress> = {};
+  let widest = fresh();
+  const seen = new Set<string>();
+  const todo = [settle(advance(m, fresh(), {}).progress)];
+  while (todo.length && seen.size < limit) {
+    const p = todo.pop()!;
+    if (seen.has(key(p))) continue;
+    seen.add(key(p));
+    if (p.flags.length >= widest.flags.length) widest = p;
+    for (const q of m.quests ?? []) if (rank(p.quests[q.id]) > rank(best[q.id]?.quests[q.id])) best[q.id] = p;
+    const branches = happenings(p).map((h) => advance(m, p, h).progress).filter((next) => sets(p, next));
+    todo.push(...branches.reverse().map(settle));
   }
   const find = (id?: string | null) => m.instances.find((i) => i.id === id);
   const why = (q: Quest) => {
     if (!find(q.giver)) return `its giver ${q.giver} isn't in the world`;
+    const p = best[q.id] ?? widest;
     const qp = p.quests[q.id];
     if (!qp) return (q.requires ?? []).some((f) => !p.flags.includes(f)) ? "a flag it requires is never set" : "a quest it needs first can't be finished";
     const s = stepsOf(q)[qp.step];
     return s ? `step ${qp.step + 1} (${s.kind} ${s.target ?? (s.items ?? []).join(", ")}) can't be done` : "it can't be handed in";
   };
-  const unfinished = (m.quests ?? []).filter((q) => p.quests[q.id]?.state !== "done").map((q) => `${q.title} can't be finished: ${why(q)}`);
+  const unfinished = (m.quests ?? []).filter((q) => best[q.id]?.quests[q.id]?.state !== "done").map((q) => `${q.title} can't be finished: ${why(q)}`);
   const givers = [...new Set((m.quests ?? []).map((q) => find(q.giver)))];
   const silent = givers.filter((g) => g && g.type !== "hero" && !dialogueOf(m, g)).map((g) => `${g!.name} gives a quest but has no dialogue`);
   return [...unfinished, ...silent];

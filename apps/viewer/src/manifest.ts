@@ -61,6 +61,21 @@ export interface Instance {
   placeholder: "capsule" | "box" | "none";
   asset_query: string;
   dialogue_graph_id: string | null;
+  behavior?: Behavior | null; // npc or creature: run by npcs.ts
+}
+
+/** See Behavior in services/agent/src/laken_agent/world/schema.py. */
+export interface Routine {
+  activity?: "idle" | "wander" | "patrol" | "follow";
+  at?: string | null;
+  route?: string[];
+}
+export interface Behavior extends Routine {
+  speed?: number;
+  radius?: number;
+  schedule?: (Routine & { from_hour: number })[];
+  reactions?: (Routine & { requires: string[]; line?: string; hidden?: boolean })[];
+  lines?: string[];
 }
 
 /** Something the player does or operates (shooting hoops, riding a ski lift); the generated game plays it. */

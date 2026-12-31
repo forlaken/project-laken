@@ -68,6 +68,9 @@ every frame calls each update(dt) in that order (dt in seconds, at most 0.05) an
   game.mode is "dialogue". When a mechanic reaches a moment a quest step waits for (a quest step of kind "event"
   in the world data, e.g. "finished_run"), call game.story.emit("finished_run"). game.story.flags lists the
   world flags set so far, if a mechanic should change after a quest.
+- npcs, fixed code you never write: characters with a behavior in the world data walk their routines on
+  their own, so read entities[id].object.position each frame instead of assuming they stay put, and don't move
+  them.
 - Anything else a module shares goes on game under its name (game.lift = {...}); say so in its summary.
 
 """
@@ -182,6 +185,15 @@ PATCH_GUIDELINES = """Guidelines:
   giver's lines set up its quest; end each branch with a choice whose next is null. A choice can set flags
   (the player's decision, which quests can require) and require flags; start_when picks a different start
   node once flags are set, so characters react to finished quests.
+- Characters' behavior is data the game's fixed NPC system runs (set behavior on ADD_ENTITY or UPDATE_ENTITY,
+  npcs and creatures only): activity idle (stay at `at`, an entity, or where placed), wander (roam within radius
+  metres of `at`), patrol (walk `route`, 2+ entities in its zone, in a loop) or follow (follow the player, e.g.
+  an escort quest's companion), with speed in m/s. schedule entries switch activity from a game-clock hour (a
+  game day lasts 10 minutes and starts at 9): "Jo runs the lift from 8, walks to the lodge at 18". reactions
+  override it once all their flags are set (go somewhere, say a different line, or hidden to leave the world),
+  so characters respond to finished quests and choices. lines are short things it says as the player passes.
+  Use behavior, not a mechanic or request, for any of these; a mechanic is only for behavior beyond them
+  (combat, chasing the player in a minigame).
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
