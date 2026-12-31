@@ -358,6 +358,7 @@ async def _write(
         current = {m.name: m for m in base} | changed
         resolved = [_resolved(m, current.get(m.name)) for m in draft.modules if m.name in scope]
         errors += [why for _, why in resolved if why]
+        changed |= {m.name: m for m, why in resolved if not why}  # kept even if another module's edit failed
         if errors:
             problem = "; ".join(errors)
             feedback = "Fix this:\n- " + "\n- ".join(errors)
