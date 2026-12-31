@@ -38,6 +38,8 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
         )
     ]
     for m in world.mechanics.values():
+        if m.id == "walking":  # on foot is part of the Game
+            continue
         found.append(_part(f"mechanic-{m.id}", "mechanic", "Mechanic", m.name, m.description))
     for e in ents.values():
         parent = f"entity-{e.placement.near}" if e.placement.near in ents else None

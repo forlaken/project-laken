@@ -3,72 +3,88 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Laken · Creative Director</title>
+<title>Project Laken · Creative Director</title>
 <style>
-  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e6e8ee; --muted:#8b93a7; --accent:#7aa2f7; --ok:#9ece6a; --warn:#e0af68; }
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262b36; --text:#e6e8ee; --muted:#8b93a7; --accent:#7aa2f7; --ok:#9ece6a; --warn:#e0af68; --bad:#f7768e; }
   * { box-sizing:border-box; }
   body { margin:0; font:15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
   header { display:flex; align-items:center; gap:12px; padding:10px 18px; border-bottom:1px solid var(--line); }
-  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header h1 { font-size:16px; margin:0; font-weight:600; cursor:pointer; }
   header .id { color:var(--muted); font-size:12px; }
-  main { flex:1; display:grid; grid-template-columns:260px 1fr 340px; min-height:0; }
+  button { background:var(--accent); color:#0f1115; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; font:inherit; font-weight:600; }
+  button.secondary { background:transparent; color:var(--text); border:1px solid var(--line); }
+  button.danger { background:transparent; color:var(--bad); border:1px solid #4a2a33; }
+  button.small { padding:2px 10px; font-size:12px; }
+  button:disabled { opacity:.5; cursor:default; }
+  a { color:var(--accent); }
+  [hidden] { display:none !important; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:18px 0 8px; display:flex; align-items:center; gap:6px; }
+  .pill { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; background:var(--line); color:var(--text); text-transform:none; letter-spacing:0; font-weight:500; }
+  .pill.built, .pill.ready { background:#24331f; color:var(--ok); } .pill.waiting, .pill.planning { background:#3a3020; color:var(--warn); }
+  .pill.failed { background:#3d2029; color:var(--bad); } .pill.generating { background:#22304d; color:var(--accent); }
+  .dot { width:8px; height:8px; border-radius:50%; flex:none; background:#4c5366; }
+  .dot.built { background:var(--ok); } .dot.waiting { background:var(--warn); } .dot.failed { background:var(--bad); }
+  .dot.generating { background:var(--accent); animation:pulse 1s infinite alternate; }
+  @keyframes pulse { to { opacity:.3; } }
+  /* games home */
+  #home { flex:1; overflow-y:auto; padding:32px max(24px, calc(50vw - 480px)); }
+  #home .top { display:flex; align-items:center; margin-bottom:18px; } #home .top h2 { font-size:20px; color:var(--text); text-transform:none; letter-spacing:0; margin:0; flex:1; }
+  #cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:14px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; cursor:pointer; display:flex; flex-direction:column; gap:6px; }
+  .card:hover { border-color:var(--accent); } .card .name { font-weight:600; font-size:16px; } .card .meta { color:var(--muted); font-size:12px; }
+  .empty { color:var(--muted); font-style:italic; }
+  /* workspace */
+  main { flex:1; display:grid; grid-template-columns:270px 1fr 320px; min-height:0; }
+  #nav { border-right:1px solid var(--line); padding:12px 10px; overflow-y:auto; }
+  #back { color:var(--muted); font-size:13px; cursor:pointer; padding:2px 6px; } #back:hover { color:var(--text); }
+  #gamename { font-weight:600; font-size:16px; padding:6px 6px 0; }
+  .row { display:flex; align-items:center; gap:7px; cursor:pointer; border-radius:6px; padding:4px 6px; font-size:13.5px; }
+  .row:hover { background:var(--line); } .row.active { background:#2a3550; }
+  .row .n { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .row .c { font-size:11px; color:var(--warn); }
+  .add { margin-left:auto; background:transparent; color:var(--muted); padding:0 6px; font-size:16px; line-height:1; }
+  .add:hover { color:var(--text); }
   #chat { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
+  #head { padding:14px 20px; border-bottom:1px solid var(--line); max-height:45%; overflow-y:auto; font-size:13.5px; }
+  #head .kind { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
+  #head .title { display:flex; align-items:center; gap:10px; } #head .title b { font-size:18px; flex:1; }
+  #head .desc { color:var(--muted); margin:2px 0 8px; }
+  .facts { display:flex; flex-wrap:wrap; gap:6px 16px; margin:6px 0; } .facts span { color:var(--muted); }
+  .sec { margin-top:8px; } .sec > div:first-child { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
+  .item { display:flex; gap:8px; align-items:baseline; padding:2px 0; } .item .x { flex:1; }
+  .item .k { font-size:11px; color:var(--muted); text-transform:uppercase; white-space:nowrap; }
+  .item.built .k { color:var(--ok); } .item.waiting .k { color:var(--warn); } .item.failed .k { color:var(--bad); }
+  .why { color:var(--bad); font-size:12px; margin-left:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .link { color:var(--accent); cursor:pointer; white-space:nowrap; font-size:12px; } .link:hover { text-decoration:underline; }
   #log { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
   .msg { max-width:75%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
   .user { align-self:flex-end; background:#2a3550; border-bottom-right-radius:4px; }
   .director { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:4px; }
-  .system { align-self:center; color:var(--muted); font-size:13px; }
+  .system { align-self:center; color:var(--muted); font-size:13px; text-align:center; }
   .ops { font-family:ui-monospace, Consolas, monospace; font-size:12px; color:var(--muted); margin-top:6px; }
-  .actions { display:flex; gap:8px; margin-top:8px; }
+  .actions { display:flex; gap:8px; margin-top:8px; align-items:center; }
+  .typing { color:var(--muted); font-style:italic; }
   form { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
   textarea { flex:1; resize:none; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; font:inherit; height:60px; }
-  button { background:var(--accent); color:#0f1115; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
-  button.secondary { background:transparent; color:var(--text); border:1px solid var(--line); }
-  button:disabled { opacity:.5; cursor:default; }
-  aside { overflow-y:auto; padding:16px 18px; }
-  aside h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:18px 0 8px; }
-  aside h2:first-child { margin-top:0; }
-  .phase { display:inline-block; padding:2px 8px; border-radius:99px; font-size:12px; background:var(--line); }
-  .field { padding:6px 0; border-bottom:1px solid var(--line); }
-  .field .k { font-size:12px; color:var(--muted); }
-  .field .v.empty { color:#4c5366; font-style:italic; }
-  .field.req .k::after { content:" *"; color:var(--warn); }
-  .field.done .k::before { content:"✓ "; color:var(--ok); }
-  .ent { font-size:13px; padding:3px 0; }
-  .ent .t { color:var(--muted); font-size:11px; text-transform:uppercase; margin-right:6px; }
-  #nav { border-right:1px solid var(--line); padding:16px 10px; }
-  .node, .chat { display:flex; align-items:center; gap:4px; cursor:pointer; border-radius:6px; padding:3px 6px; font-size:13px; }
-  .node .n, .chat { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .node .n { flex:1; font-weight:600; }
-  .node .t { color:var(--muted); font-size:10px; text-transform:uppercase; }
-  .chat { display:block; color:var(--muted); }
-  .node:hover, .chat:hover { background:var(--line); }
-  .node.open .n { color:var(--accent); }
-  .chat.active { background:#2a3550; color:var(--text); }
-  .plus { visibility:hidden; background:transparent; color:var(--muted); padding:0 6px; font-size:15px; }
-  .node:hover .plus, .node.open .plus { visibility:visible; }
-  .plus:hover { color:var(--text); }
-  #newgame { visibility:visible; }
-  #topic { padding:10px 20px; border-bottom:1px solid var(--line); font-weight:600; }
-  #topic .t { color:var(--muted); font-weight:400; font-size:12px; margin-left:8px; }
-  #requests { padding:0 20px; font-size:13px; }
-  #requests:not(:empty) { padding:8px 20px; border-bottom:1px solid var(--line); }
-  .req { padding:2px 0; } .req .k { color:var(--muted); font-size:11px; text-transform:uppercase; margin:0 6px; }
-  .req.built .k { color:var(--ok); } .req.failed .k { color:var(--warn); }
-  .ver { display:flex; gap:6px; align-items:baseline; font-size:13px; padding:3px 0; border-bottom:1px solid var(--line); }
-  .ver .s { flex:1; } .ver .g { color:var(--muted); font-size:11px; }
-  .ver button { padding:1px 8px; font-size:11px; }
-  .typing { color:var(--muted); font-style:italic; }
+  #side { overflow-y:auto; padding:14px 18px; font-size:13.5px; }
+  #side h2:first-child { margin-top:0; }
+  .ver { display:flex; gap:8px; align-items:baseline; padding:5px 0; border-bottom:1px solid var(--line); }
+  .ver .x { flex:1; } .ver .k { color:var(--muted); font-size:12px; white-space:nowrap; }
+  .field { padding:4px 0; border-bottom:1px solid var(--line); } .field .k { font-size:12px; color:var(--muted); }
+  details summary { cursor:pointer; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin:18px 0 6px; }
+  .note { color:var(--muted); font-size:12px; }
+  #joberror { color:var(--bad); font-size:12px; white-space:pre-wrap; }
+  /* dialogs */
+  #modal { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; z-index:9; }
+  #modal .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px; width:min(520px, 92vw); display:flex; flex-direction:column; gap:10px; }
+  #modal h3 { margin:0; } #modal textarea { height:110px; flex:none; }
   #signin { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
   #signin p { color:var(--muted); margin:0; }
-  a { color:var(--accent); }
-  [hidden] { display:none !important; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Laken · Creative Director</h1>
-  <span class="id" id="pid"></span>
+  <h1 id="logo">Project Laken</h1>
   <span class="id" id="who" style="margin-left:auto"></span>
   <button class="secondary" id="logout" hidden>Sign out</button>
 </header>
@@ -76,54 +92,63 @@
   <p>Sign in to plan and build your games.</p>
   <button id="gbutton">Sign in with Google</button>
 </section>
-<main hidden>
+<section id="home" hidden>
+  <div class="top"><h2>Your games</h2><button id="newgame">+ New game</button></div>
+  <div id="cards"></div>
+</section>
+<main id="workspace" hidden>
   <aside id="nav">
-    <h2>Games <button class="plus" id="newgame" title="New game">+</button></h2>
-    <div id="games"></div>
-    <h2>Chats</h2>
+    <div id="back">← All games</div>
+    <div id="gamename"></div>
     <div id="tree"></div>
   </aside>
   <section id="chat">
-    <div id="topic">World</div>
-    <div id="requests"></div>
+    <div id="head"></div>
     <div id="log"></div>
     <form id="form">
-      <textarea id="input" placeholder="Describe your game… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <textarea id="input" placeholder="Ask for a change to this or any other part… (Enter to send, Shift+Enter for a new line)"></textarea>
       <button id="send">Send</button>
     </form>
   </section>
-  <aside>
-    <h2>Plan <span class="phase" id="phase">interviewing</span></h2>
-    <div id="brief"></div>
-    <h2>World <span class="phase" id="version">v0</span></h2>
-    <div id="world"><div class="field"><span class="v empty">Nothing built yet</span></div></div>
-    <h2>Game <span class="phase" id="job">not generated</span></h2>
+  <aside id="side">
+    <h2>Build <span class="pill" id="job">not generated</span></h2>
     <div class="actions">
-      <button id="generate" disabled>Generate game</button>
-      <a id="play" target="_blank" hidden>Play</a>
-      <a id="manifest" target="_blank" hidden>View manifest</a>
+      <button id="generate" disabled>Generate</button>
+      <a id="play" target="_blank" hidden><button class="secondary" tabindex="-1">Play</button></a>
     </div>
-    <div class="ops" id="joberror"></div>
-    <h2>Versions</h2>
+    <div id="joberror"></div>
+    <h2>Waiting for Generate</h2>
+    <div id="waiting"></div>
+    <h2>Builds</h2>
+    <div class="note">Rolling back to a build saves a new version; nothing is deleted.</div>
     <div id="versions"></div>
+    <details><summary>Plan</summary><div id="brief"></div></details>
   </aside>
 </main>
+<div id="modal" hidden><div class="box" id="mbox"></div></div>
 <script>
 const FIELDS = [
-  ["title","Title"],["premise","Premise",1],["genre_tone","Genre & tone",1],["art_style","Art style",1],
-  ["setting","Setting",1],["starting_area","Starting area",1],["player_character","Player",1],
-  ["main_quest","Main quest",1],["key_characters","Key characters",1],["mechanics","Mechanics"],["lore","Lore"],
+  ["title","Title"],["premise","Premise"],["genre_tone","Genre & tone"],["art_style","Art style"],
+  ["setting","Setting"],["starting_area","Starting area"],["player_character","Player"],
+  ["main_quest","Main quest"],["key_characters","Key characters"],["mechanics","Mechanics"],["lore","Lore"],
   ["inspirations","Inspirations"],["mood","Mood"],["scope","Scope"],["notes","Notes"],
 ];
 const GREETING = "Hi! Before we build anything, let's plan your game together. What's the idea? Tell me about the world you picture and what the player does there.";
+const GROUPS = [["game", "Game"], ["mechanic", "Mechanics"], ["world", "World"], ["story", "Story"]];
+const ADD_HINT = {
+  mechanic: ["Add a mechanic", "What does the player do, which key or control starts it, where can they do it, and how should it feel?"],
+  world: ["Add to the world", "What is it (an area, building, character or prop), where does it go, and what is it like?"],
+  story: ["Add to the story", "Describe the quest or dialogue: who gives it or says it, what the player must do, and the reward."],
+};
+const STATUS = {built: "Built", waiting: "Changes waiting", failed: "Last change failed", none: "Not built yet", generating: "Generating"};
 const $ = (id) => document.getElementById(id);
 let me = null, state = {};
-let pending = null;
-let actionBar = null;
-let canGenerate = false, jobTimer = null;
-let chats = []; // this project's saved chats, oldest first
-let names = {}; // topic -> its name in the chat tree
-let gameInfo = {requests: []}; // the current game and each change request's kind and status
+let pending = null, actionBar = null;
+let jobTimer = null, jobActive = false, hasWorld = false;
+let chats = [];      // this game's saved chats, oldest first
+let parts = [];      // the game's parts (see modules.py), each with its chat topic
+let gameInfo = {requests: []};
+let brief = {};
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -133,198 +158,233 @@ async function api(path, body) {
 }
 function project(path) { return "/projects/" + state.pid + path; }
 function save() { localStorage.setItem("laken:" + me.id, JSON.stringify(state)); }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 function add(role, text, extra) {
-  const el = document.createElement("div");
-  el.className = "msg " + role;
-  el.textContent = text;
-  if (extra) el.appendChild(extra);
-  $("log").appendChild(el);
+  const m = el("div", "msg " + role, text);
+  if (extra) m.appendChild(extra);
+  $("log").appendChild(m);
   $("log").scrollTop = $("log").scrollHeight;
-  return el;
+  return m;
 }
-// The chat open now: a topic chat or a main World chat (see world/topics.py for thread ids).
+function when(t) { return new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
+// The open chat: a part's chat (its thread id names the part, see world/topics.py) or the Whole game chat.
 function currentThread() { return state.chat || state.thread; }
-// The topic a chat thread is about: "entity-<id>", "mechanic-<id>", or "world" for main chats.
-function topicOf(id) {
-  const base = (id || "").split("~")[0];
-  return /^(entity|mechanic)-/.test(base) || base === "game" ? base : "world";
+function baseOf(id) { return (id || "").split("~")[0]; }
+function isPart(id) { return /^(entity|mechanic|quest|dialogue)-/.test(baseOf(id)) || baseOf(id) === "game"; }
+function partOf(id) { return parts.find(p => p.topic === baseOf(id)); }
+// What a chat is called wherever it's linked from: its part's name, or the Whole game chat.
+function chatName(id) {
+  if (id === "ui") return "the sidebar";
+  if (!isPart(id)) return "Whole game";
+  const p = partOf(id);
+  return p ? p.name : baseOf(id).split("-").slice(1).join("-") + " (removed)";
 }
-function newId() { return crypto.randomUUID().replace(/-/g, "").slice(0, 12); }
-// Opens a topic's latest chat, or its first chat when it has none yet.
-function openTopic(topic) {
-  const last = chats.filter(c => topicOf(c.thread_id) === topic).pop();
-  openChat(last ? last.thread_id : topic === "world" ? null : topic);
+function chatLink(id) {
+  const a = el("span", "link", chatName(id));
+  if (id !== "ui") a.onclick = () => openChat(isPart(id) ? id : null, isPart(id) ? undefined : id);
+  return a;
 }
-// Starts another chat on the same topic.
-function newChat(topic) { openChat(topic === "world" ? newId() : topic + "~" + newId().slice(0, 6)); }
-function span(cls, text) { const s = document.createElement("span"); s.className = cls; s.textContent = text; return s; }
-// A topic in the chat tree: click opens its latest chat, "+" starts a new one; its chats are listed below it.
-function node(box, topic, type, name, depth) {
-  names[topic] = name;
-  const open = topicOf(currentThread()) === topic;
-  const d = document.createElement("div");
-  d.className = "node" + (open ? " open" : "");
-  d.style.paddingLeft = 6 + depth * 14 + "px";
-  d.onclick = () => openTopic(topic);
-  const plus = document.createElement("button");
-  plus.className = "plus"; plus.textContent = "+"; plus.title = "New chat about " + name;
-  plus.onclick = (e) => { e.stopPropagation(); newChat(topic); };
-  d.append(span("t", type), span("n", name), plus);
-  box.appendChild(d);
-  const mine = chats.filter(c => topicOf(c.thread_id) === topic);
-  if (topic === "world" && state.thread && !mine.some(c => c.thread_id === state.thread))
-    mine.unshift({thread_id: state.thread, title: "Planning chat"}); // started before chats were saved
-  if (open && currentThread() && !mine.some(c => c.thread_id === currentThread()))
-    mine.push({thread_id: currentThread(), title: "New chat"});
-  for (const c of mine) {
-    const i = document.createElement("div");
-    i.className = "chat" + (c.thread_id === currentThread() ? " active" : "");
-    i.style.paddingLeft = 22 + depth * 14 + "px";
-    i.textContent = i.title = c.title;
-    i.onclick = () => openChat(c.thread_id);
-    box.appendChild(i);
-  }
+function statusOf(p) { return jobActive && p.status === "waiting" ? "generating" : p.status; }
+
+// Games home: every game as a card with its status; open one or start a new one.
+async function showHome() {
+  clearTimeout(jobTimer);
+  $("workspace").hidden = true; $("home").hidden = false;
+  state.home = true; save();
+  const games = await api("/projects");
+  const label = {planning: "Planning", generating: "Generating", ready: "Ready", failed: "Last build failed", "not generated": "Not generated yet"};
+  const cls = {planning: "planning", generating: "generating", ready: "ready", failed: "failed"};
+  $("cards").replaceChildren(...(games.length ? games.map(p => {
+    const c = el("div", "card");
+    const pill = el("span", "pill " + (cls[p.status] || ""), label[p.status] || p.status);
+    c.append(el("div", "name", p.title || p.name), pill, el("div", "meta", "Created " + when(p.created_at) + (p.changed_at !== p.created_at ? " · last build " + when(p.changed_at) : "")));
+    c.onclick = () => { state = {pid: p.id, name: p.title || p.name}; save(); start(); };
+    return c;
+  }) : [el("div", "empty", "No games yet. Start one and the director will plan it with you.")]));
 }
-function row(box, type, name) {
-  const d = document.createElement("div");
-  d.className = "ent";
-  d.append(span("t", type), span("", name));
-  box.appendChild(d);
+async function newGame() {
+  const name = prompt("Name your new game", "Untitled game");
+  if (!name || !name.trim()) return;
+  state = {pid: (await api("/projects", {name: name.trim()})).project_id, name: name.trim()};
+  save(); start();
 }
 
-// Lists the user's games in the sidebar, named by their plan's title once it has one; click one to switch.
-// Games that share a name also show when they were created, so copies can be told apart.
-async function renderGames() {
-  const games = await api("/projects");
-  const label = p => p.title || p.name;
-  const count = {};
-  games.forEach(p => count[label(p)] = (count[label(p)] || 0) + 1);
-  const when = p => new Date(p.created_at).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
-  $("games").replaceChildren(...games.map(p => {
-    const d = document.createElement("div");
-    d.className = "chat" + (p.id === state.pid ? " active" : "");
-    d.textContent = d.title = label(p) + (count[label(p)] > 1 ? " · " + when(p) : "");
-    d.onclick = () => { if (p.id !== state.pid) { state = {pid: p.id}; save(); start(); } };
+// Sidebar: the Whole game chat, then each group's parts (world parts nested under what they're placed near),
+// then chats about parts since removed.
+function renderTree() {
+  const tree = $("tree");
+  tree.replaceChildren();
+  const row = (label, open, active, depth, dot, count) => {
+    const r = el("div", "row" + (active ? " active" : ""));
+    r.style.paddingLeft = 6 + depth * 14 + "px";
+    if (dot) { const d = el("span", "dot " + dot); d.title = STATUS[dot]; r.append(d); }
+    r.append(el("span", "n", label));
+    if (count) r.append(el("span", "c", count + " waiting"));
+    r.onclick = open;
+    tree.appendChild(r);
+    return r;
+  };
+  const cur = currentThread();
+  row("Whole game", () => openChat(null), !state.chat, 0, null, 0);
+  for (const [group, title] of GROUPS) {
+    const h = el("h2", "", title);
+    if (ADD_HINT[group] && hasWorld) {
+      const b = el("button", "add", "+"); b.title = ADD_HINT[group][0];
+      b.onclick = () => addPart(group);
+      h.append(b);
+    }
+    tree.appendChild(h);
+    const mine = parts.filter(p => p.group === group);
+    if (!mine.length) { tree.appendChild(el("div", "note", group === "game" ? "Set up after the plan is approved." : "None yet")).style.padding = "0 6px"; continue; }
+    const ids = new Set(mine.map(p => p.topic));
+    const branch = (p, depth) => {
+      const waiting = p.requests.filter(q => q.status === "waiting").length;
+      row(p.name, () => openChat(p.topic), baseOf(cur) === p.topic && isPart(cur), depth, statusOf(p), waiting);
+      mine.filter(c => c.parent === p.topic).forEach(c => branch(c, depth + 1));
+    };
+    mine.filter(p => !ids.has(p.parent)).forEach(p => branch(p, 0));
+  }
+  const removed = [...new Set(chats.map(c => baseOf(c.thread_id)).filter(t => isPart(t) && !partOf(t)))];
+  if (removed.length) {
+    tree.appendChild(el("h2", "", "Removed"));
+    removed.forEach(t => row(chatName(t), () => openChat(t), baseOf(cur) === t, 0, null, 0));
+  }
+}
+
+function facts(list) {
+  const f = el("div", "facts");
+  list.forEach(([k, v]) => { const s = el("div"); s.append(el("span", "", k + ": "), document.createTextNode(v)); f.append(s); });
+  return f;
+}
+function section(title, items) {
+  const s = el("div", "sec");
+  s.append(el("div", "", title), ...items);
+  return s;
+}
+// The open chat's header card: what the part is and its status, settings, requests, and changes from other chats.
+function renderHead() {
+  const head = $("head");
+  head.replaceChildren();
+  const id = currentThread();
+  const others = chats.filter(c => c.thread_id !== id && (isPart(id) ? baseOf(c.thread_id) === baseOf(id) && c.thread_id !== baseOf(id) : !isPart(c.thread_id) && c.thread_id !== state.thread));
+  if (!isPart(id) || !partOf(id)) {
+    const removed = isPart(id);
+    head.append(el("div", "kind", removed ? "Removed part" : "Whole game"));
+    const t = el("div", "title"); t.append(el("b", "", removed ? chatName(id) : brief.title || state.name || "Untitled game"), el("span", "pill " + (brief.status === "built" ? "built" : "planning"), removed ? "removed" : brief.status === "built" ? "plan approved" : "planning"));
+    head.append(t, el("div", "desc", removed ? "This part was removed; its chat is kept. Roll back to a build that had it to bring it back." : brief.premise || "Plan the game here: the director interviews you, summarizes a plan, and builds only once you approve it. Ask for changes to any part here too."));
+    if (!removed) head.append(facts([["Genre", brief.genre_tone], ["Art style", brief.art_style], ["Setting", brief.setting]].filter(f => f[1])));
+  } else {
+    const p = partOf(id);
+    head.append(el("div", "kind", p.kind));
+    const t = el("div", "title");
+    t.append(el("b", "", p.name), el("span", "pill " + statusOf(p), STATUS[statusOf(p)]));
+    if (p.group !== "game") { const rm = el("button", "danger small", "Remove"); rm.onclick = () => removePart(p); t.append(rm); }
+    head.append(t, el("div", "desc", p.description || ""));
+    if (p.facts.length) head.append(facts(p.facts));
+    if (p.settings.length) head.append(section("Settings", [facts(p.settings.map(([n, v, u]) => [n.replace(/_/g, " "), v + (u ? " " + u : "")]))]));
+    if (p.requests.length) head.append(section("Requests", p.requests.map(q => {
+      const r = el("div", "item " + q.status);
+      r.append(el("span", "k", (q.kind || "first build") + " · " + q.status), el("span", "x", "“" + q.text + "”"));
+      if (q.from) { const f = el("span", "note", "asked in "); f.append(chatLink(q.from)); r.append(f); }
+      r.title = q.note || "";
+      const box = el("div"); box.append(r);
+      if (q.reason) { const w = el("div", "why", q.reason); w.title = q.reason; box.append(w); }
+      return box;
+    })));
+    if (p.activity.length) head.append(section("Changed from other chats", p.activity.slice().reverse().map(a => {
+      const r = el("div", "item");
+      r.append(el("span", "k", "v" + a.version), el("span", "x", a.summary));
+      const f = el("span", "note", "from "); f.append(chatLink(a.from)); r.append(f);
+      return r;
+    })));
+  }
+  if (others.length) head.append(section("Earlier chats", others.map(c => { const r = el("div", "item"); const a = el("span", "link", c.title); a.onclick = () => openChat(c.thread_id); r.append(a, el("span", "note", when(c.created_at))); return r; })));
+}
+
+// Right side: what the next Generate will do, the builds you can roll back to, and the plan.
+function renderSide(builds) {
+  const rows = [];
+  for (const p of parts) {
+    const reqs = p.requests.filter(q => q.status === "waiting");
+    reqs.forEach(q => rows.push([p, q.kind || (gameInfo.version ? "rebuild" : "first build"), q.text]));
+    if (!reqs.length && p.status === "waiting") rows.push([p, "world change", "Changed since the last build"]);
+  }
+  $("waiting").replaceChildren(...(rows.length ? rows.map(([p, kind, text]) => {
+    const r = el("div", "item waiting");
+    const n = el("span", "link", p.name); n.onclick = () => openChat(p.topic);
+    const x = el("span", "x"); x.append(n, document.createTextNode(" · " + text));
+    r.append(el("span", "k", kind), x);
+    return r;
+  }) : [el("div", "empty", gameInfo.version ? "Nothing; the game is up to date." : hasWorld ? "The first Generate builds the whole game." : "Approve the plan first.")]));
+  $("generate").dataset.waiting = rows.length;
+  const latest = {};
+  builds.forEach(b => { if (!latest[b.version] || latest[b.version].created_at < b.created_at) latest[b.version] = b; });
+  const shown = Object.values(latest).sort((x, y) => y.version - x.version);
+  $("versions").replaceChildren(...(shown.length ? shown.map(b => {
+    const r = el("div", "ver");
+    const x = el("div", "x");
+    x.append(el("b", "", "Build " + b.version), el("div", "note", (b.changes.map(c => c.replace(/ [(][0-9a-f]{8}[)]$/, "")).join("; ") || "First build") + " · " + when(b.created_at)));
+    r.append(x);
+    if (b.version === gameInfo.version) r.append(el("span", "pill built", "current"));
+    else {
+      const btn = el("button", "secondary small", "Roll back");
+      btn.onclick = async () => {
+        if (!confirm("Roll the game back to build " + b.version + ", with the world it was built from? This saves a new version; nothing is deleted.")) return;
+        await api(project("/rollback"), {version: b.world_version});
+        refresh();
+      };
+      r.append(btn);
+    }
+    return r;
+  }) : [el("div", "empty", "No builds yet.")]));
+  $("brief").replaceChildren(...FIELDS.filter(([k]) => brief[k] && brief[k].length).map(([k, label]) => {
+    const d = el("div", "field");
+    d.append(el("div", "k", label), el("div", "", Array.isArray(brief[k]) ? brief[k].join("; ") : brief[k]));
     return d;
   }));
 }
-async function refresh() {
-  renderGames().catch(() => {});
-  if (!state.pid) return;
-  const [brief, world, saved, game, history, games] = await Promise.all([
-    api(project("/brief")), api(project("/world")), api(project("/chats")), api(project("/game")),
-    api(project("/history")), api(project("/games")),
-  ]);
-  chats = saved;
-  gameInfo = game;
-  renderRequests();
-  renderVersions(world.version, history, games);
-  $("phase").textContent = brief.status;
-  $("brief").innerHTML = "";
-  for (const [k, label, req] of FIELDS) {
-    let v = brief[k];
-    if (Array.isArray(v)) v = v.join("; ");
-    const d = document.createElement("div");
-    d.className = "field" + (req ? " req" : "") + (req && v ? " done" : "");
-    const kd = document.createElement("div"); kd.className = "k"; kd.textContent = label;
-    const vd = document.createElement("div"); vd.className = "v" + (v ? "" : " empty"); vd.textContent = v || "—";
-    d.append(kd, vd);
-    $("brief").appendChild(d);
-  }
-  $("version").textContent = "v" + world.version;
-  const w = world.world, zones = Object.values(w.zones || {}), ents = Object.values(w.entities || {});
-  // Chat tree: World, each area with what's placed near it nested below, then each mechanic and the controls.
-  const tree = $("tree");
-  tree.innerHTML = "";
-  names = {};
-  node(tree, "world", "", "World", 0);
-  const near = {}, seen = new Set();
-  ents.forEach(e => (near[e.placement.near] = near[e.placement.near] || []).push(e));
-  const branch = (e, depth) => {
-    if (seen.has(e.id)) return;
-    seen.add(e.id);
-    node(tree, "entity-" + e.id, e.type, e.name, depth);
-    (near[e.id] || []).forEach(c => branch(c, depth + 1));
-  };
-  ents.filter(e => e.type === "area").forEach(a => branch(a, 1));
-  ents.filter(e => !w.entities[e.placement.near]).forEach(e => branch(e, 1));
-  ents.forEach(e => branch(e, 1));
-  if (zones.length) {
-    node(tree, "game", "game", "Player, camera, controls, HUD", 1);
-    Object.values(w.mechanics || {}).forEach(m => node(tree, "mechanic-" + m.id, "mechanic", m.name, 1));
-  }
-  // chats about something since removed from the world stay reachable
-  [...new Set(chats.map(c => topicOf(c.thread_id)))].filter(t => !(t in names)).forEach(t => node(tree, t, "removed", t.split("-").slice(1).join("-"), 1));
-  const chat = chats.find(c => c.thread_id === currentThread());
-  $("topic").textContent = names[topicOf(currentThread())] || topicOf(currentThread());
-  $("topic").appendChild(span("t", chat ? chat.title : "new chat"));
 
-  const box = $("world");
-  box.innerHTML = "";
-  canGenerate = zones.length > 0;
+async function refresh() {
+  if (!state.pid) return;
+  const pid = state.pid;
+  const [b, world, saved, game, list, builds] = await Promise.all([
+    api(project("/brief")), api(project("/world")), api(project("/chats")), api(project("/game")),
+    api(project("/parts")), api(project("/games")),
+  ]);
+  if (pid !== state.pid) return;
+  brief = b; chats = saved; gameInfo = game; parts = list;
+  hasWorld = Object.keys(world.world.zones || {}).length > 0;
+  $("gamename").textContent = brief.title || state.name || "Untitled game";
+  // the Whole game chat is the first main chat, also when this browser hasn't opened it before
+  const main = chats.find(c => !isPart(c.thread_id));
+  if (!state.thread && main) { state.thread = main.thread_id; save(); if (!state.chat) loadChat(); }
+  renderTree(); renderHead(); renderSide(builds);
   refreshJob();
-  if (!zones.length && !ents.length) { box.innerHTML = '<div class="field"><span class="v empty">Nothing built yet</span></div>'; return; }
-  zones.forEach(z => row(box, "zone", z.name + " (" + z.biome + ")"));
-  Object.values(w.quests || {}).forEach(q => row(box, "quest", q.title));
-  Object.values(w.rules || {}).forEach(r => row(box, r.category.replace("_", " "), r.text));
 }
 
-// Shows the latest "Generate game" job and polls while it is queued or running.
+// The latest Generate: polls while it runs, then refreshes everything once it finishes.
 async function refreshJob() {
   clearTimeout(jobTimer);
   const pid = state.pid;
   const job = await api(project("/jobs/latest"));
-  if (pid !== state.pid) return;
-  const active = !!job && (job.status === "queued" || job.status === "running");
+  if (pid !== state.pid || state.home) return;
+  const was = jobActive;
+  jobActive = !!job && (job.status === "queued" || job.status === "running");
+  const label = !job ? "not generated" : jobActive ? "generating" : job.status === "done" ? "build " + (gameInfo.version || 1) : "failed";
+  $("job").textContent = label;
+  $("job").className = "pill " + (jobActive ? "generating" : job && job.status === "failed" ? "failed" : job ? "built" : "");
   const last = gameInfo.last_build || {};
-  $("job").textContent = job ? job.status + " · v" + job.world_version + (gameInfo.version ? " · game v" + gameInfo.version : "") : "not generated";
-  if (job && job.status === "done" && last.kind) $("job").title = "Last Generate: " + last.kind + " in " + last.seconds + " s";
-  $("generate").disabled = active || !canGenerate;
-  $("manifest").hidden = $("play").hidden = !job || job.status !== "done";
-  if (job && job.status === "done") {
-    $("manifest").href = project("/jobs/" + job.id + "/manifest");
-    $("play").href = "/play/?" + new URLSearchParams({project: state.pid, job: job.id});
-  }
-  $("joberror").textContent = (job && job.error) || "";
-  if (active) jobTimer = setTimeout(refreshJob, 1000);
-  else if (job && job.finished_at && job.finished_at !== state.seenJob) { state.seenJob = job.finished_at; refresh(); }
-}
-
-const KINDS = {tune: "tune", edit: "edit", add: "add", rebuild: "rebuild"};
-// The open chat's change requests: what the next Generate does for each (its kind) and whether it's built.
-function renderRequests() {
-  const topic = topicOf(currentThread());
-  const mine = topic === "game" ? ["game", "walking"] : topic.startsWith("mechanic-") ? [topic.slice(9)] : [];
-  $("requests").replaceChildren(...gameInfo.requests.filter(r => mine.includes(r.module)).map(r => {
-    const d = document.createElement("div");
-    d.className = "req " + r.status;
-    d.title = r.note || "";
-    d.append(span("", "“" + r.text + "”"), span("k", (r.kind || "first build") + " · " + r.status));
-    if (r.reason) d.append(span("k", r.reason));
-    return d;
-  }));
-}
-// World versions, newest first, each with the game built from it; rolling back brings that game back too.
-function renderVersions(current, history, games) {
-  const rows = history.slice().reverse().map(v => {
-    const d = document.createElement("div");
-    d.className = "ver";
-    const built = games.filter(g => g.world_version === v.version).pop();
-    d.append(span("", "v" + v.version), span("s", v.summary));
-    if (built) d.append(span("g", "game v" + built.version));
-    if (v.version !== current) {
-      const b = document.createElement("button");
-      b.className = "secondary"; b.textContent = "Roll back";
-      b.onclick = async () => {
-        if (!confirm("Roll the world and its game back to v" + v.version + "? This saves a new version; nothing is deleted.")) return;
-        await api(project("/rollback"), {version: v.version});
-        refresh();
-      };
-      d.append(b);
-    }
-    return d;
-  });
-  $("versions").replaceChildren(...rows);
+  $("job").title = last.kind ? "Last Generate: " + last.kind + " in " + last.seconds + " s" : "";
+  const waiting = +($("generate").dataset.waiting || 0);
+  $("generate").disabled = jobActive || !hasWorld || (!!gameInfo.version && !waiting);
+  $("generate").textContent = jobActive ? "Generating…" : waiting ? "Generate " + waiting + " change" + (waiting > 1 ? "s" : "") : "Generate";
+  const done = !!job && job.status === "done";
+  $("play").hidden = !done;
+  if (done) $("play").href = "/play/?" + new URLSearchParams({project: state.pid, job: job.id});
+  $("joberror").textContent = (job && job.error) || gameInfo.problem || "";
+  if (was !== jobActive) { renderTree(); renderHead(); }
+  if (jobActive) jobTimer = setTimeout(refreshJob, 1500);
+  else if (job && job.finished_at && job.finished_at !== state.seenJob) { state.seenJob = job.finished_at; save(); refresh(); }
 }
 
 async function generate() {
@@ -336,33 +396,84 @@ async function generate() {
   refreshJob();
 }
 
+function modal(build) {
+  const box = $("mbox");
+  box.replaceChildren();
+  const close = () => { $("modal").hidden = true; };
+  build(box, close);
+  $("modal").hidden = false;
+  return close;
+}
+// Adding a part: the director plans it in the Whole game chat, asking for anything missing, then it appears here.
+function addPart(group) {
+  const [title, hint] = ADD_HINT[group];
+  modal((box, close) => {
+    const text = el("textarea"); text.placeholder = hint;
+    const ok = el("button", "", "Add"), cancel = el("button", "secondary", "Cancel");
+    cancel.onclick = close;
+    ok.onclick = async () => {
+      const v = text.value.trim();
+      if (!v) return;
+      close();
+      const before = new Set(parts.map(p => p.topic));
+      const noun = {mechanic: "mechanic", world: "thing to the world", story: "quest or dialogue"}[group];
+      state.chat = null; save();
+      await loadChat();
+      await submit("Add a new " + noun + ": " + v);
+      const added = parts.find(p => p.group === group && !before.has(p.topic));
+      if (added && !pending) openChat(added.topic);
+    };
+    const bar = el("div", "actions"); bar.append(ok, cancel);
+    box.append(el("h3", "", title), el("div", "note", hint + " The director will ask about anything missing, and nothing is built until you Generate."), text, bar);
+    setTimeout(() => text.focus());
+  });
+}
+// Removing a part saves a new world version, so a rollback brings it back; its chat stays readable.
+function removePart(p) {
+  const under = [];
+  const walk = (t) => parts.filter(c => c.parent === t).forEach(c => { under.push(c.name); walk(c.topic); });
+  walk(p.topic);
+  modal((box, close) => {
+    const ok = el("button", "danger", "Remove"), cancel = el("button", "secondary", "Cancel");
+    cancel.onclick = close;
+    ok.onclick = async () => {
+      try {
+        await api(project("/parts/remove"), {topic: p.topic});
+        close();
+        await refresh();
+      } catch (e) { box.append(el("div", "why", "Couldn't remove it: " + e.message.replace(/^[0-9]+: /, ""))); }
+    };
+    const bar = el("div", "actions"); bar.append(ok, cancel);
+    box.append(el("h3", "", "Remove " + p.name + "?"),
+      el("div", "", under.length ? "This also removes what's placed near it: " + under.join(", ") + "." : "Only this " + p.kind.toLowerCase() + " is removed."),
+      el("div", "note", "This saves a new version, so you can roll back to bring it back. Its chat stays under Removed, and the game changes on the next Generate."), bar);
+  });
+}
+
 function show(result) {
   if (!state.chat) { state.thread = result.thread_id; save(); }
   for (const r of result.replies) add("director", r);
   if (result.outcome && result.outcome.ops) {
-    const ops = document.createElement("div"); ops.className = "ops"; ops.textContent = result.outcome.ops;
-    add("system", "Saved version " + result.outcome.version, ops);
+    const ops = el("div", "ops", result.outcome.ops);
+    add("system", "Saved version " + result.outcome.version + ". Changed parts list it in their chats; Generate builds it.", ops);
   }
   pending = result.interrupt;
   renderPending();
 }
-
 function renderPending() {
   if (pending && pending.type === "confirm") {
     const removed = pending.destructive_ops.map(op => Object.entries(op).find(([k]) => k !== "op")[1]).join(", ");
-    const bar = document.createElement("div"); bar.className = "actions";
-    const yes = document.createElement("button"); yes.textContent = "Apply";
-    const no = document.createElement("button"); no.textContent = "Cancel"; no.className = "secondary";
+    const bar = el("div", "actions");
+    const yes = el("button", "", "Apply"), no = el("button", "secondary", "Cancel");
     bar.append(yes, no);
     actionBar = bar;
-    const el = add("director", pending.summary + "\nThis removes: " + removed + ".", bar);
+    add("director", pending.summary + "  This removes: " + removed + ".", bar);
     yes.onclick = () => submit(true, "Apply");
     no.onclick = () => submit(false, "Cancel");
   } else if (pending && pending.type === "clarify") {
     add("director", pending.question);
   }
 }
-
 async function submit(value, label) {
   if (actionBar) { actionBar.remove(); actionBar = null; }
   $("send").disabled = true;
@@ -378,7 +489,37 @@ async function submit(value, label) {
   } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
   $("send").disabled = false;
   $("input").focus();
-  refresh();
+  await refresh();
+}
+
+// Shows the open chat's messages from the server, and the question or confirmation it waits on.
+async function loadChat() {
+  const id = currentThread();
+  $("log").replaceChildren(); // drop the last chat's buttons at once, so they can't act on this one
+  actionBar = null;
+  pending = null;
+  const past = id ? await api(project("/chat/" + id)) : {messages: [], interrupt: null};
+  if (currentThread() !== id) return;
+  if (!past.messages.length)
+    add("director", isPart(id) ? "This is " + chatName(id) + "'s chat. What would you like to change? You can ask for changes to other parts here too, and they'll show up in those parts' chats." : GREETING);
+  past.messages.forEach(m => add(m.role, m.text));
+  pending = past.interrupt;
+  renderPending();
+}
+// Opens a part's chat (its topic), an earlier chat by thread id, or the Whole game chat (null).
+function openChat(chat) {
+  state.chat = chat === state.thread ? null : chat; save();
+  loadChat().catch((e) => add("system", "Error: " + e.message));
+  renderTree(); renderHead();
+}
+function start() {
+  state.home = false; save();
+  $("home").hidden = true; $("workspace").hidden = false;
+  parts = []; chats = []; brief = {}; gameInfo = {requests: []};
+  $("gamename").textContent = "";
+  pending = null;
+  loadChat().catch((e) => add("system", "Error: " + e.message));
+  refresh().catch((e) => e.message.startsWith("404") ? showHome() : add("system", "Error: " + e.message));
 }
 
 async function boot() {
@@ -398,24 +539,19 @@ async function boot() {
   state = JSON.parse(localStorage.getItem("laken:" + me.id) || "null")
     || (me.id === "local" && JSON.parse(localStorage.getItem("laken") || "null")) || {};
   $("signin").hidden = true;
-  document.querySelector("main").hidden = false;
   $("logout").hidden = !me.auth;
   $("who").textContent = me.auth ? (me.email || me.name || "") : "";
-  // The viewer's map links here with ?project=<id>&chat=<thread id> to open a topic chat.
+  // The viewer's map links here with ?project=<id>&chat=<thread id> to open a part's chat.
   const link = new URLSearchParams(location.search);
   if (link.has("project")) {
     if (link.get("project") !== state.pid) state = {pid: link.get("project")};
-    // a map link names a topic; open its latest chat like clicking it in the tree would
-    const topic = link.get("chat");
-    const saved = await api(project("/chats")).catch(() => []);
-    const last = saved.filter(c => topicOf(c.thread_id) === topic).pop();
-    state.chat = last ? last.thread_id : topic;
+    state.chat = baseOf(link.get("chat")) || null;
     save();
     history.replaceState(null, "", location.pathname);
+    return start();
   }
-  if (state.pid) return start();
-  const mine = await api("/projects");
-  if (mine.length) { state = {pid: mine[0].id}; save(); start(); } else newGame();
+  if (state.pid && !state.home) return start();
+  showHome();
 }
 
 async function signIn() {
@@ -431,40 +567,12 @@ async function signIn() {
   };
 }
 
-async function newGame(name = "Untitled game") {
-  state = {pid: (await api("/projects", {name})).project_id};
-  save(); start();
-}
-// Shows the open chat's messages from the server, and the question or confirmation it waits on.
-async function loadChat() {
-  const id = currentThread();
-  $("log").innerHTML = ""; // drop the last chat's buttons at once, so they can't act on this one
-  actionBar = null;
-  pending = null;
-  const past = id ? await api(project("/chat/" + id)) : {messages: [], interrupt: null};
-  if (currentThread() !== id) return;
-  if (!past.messages.length)
-    add("director", topicOf(id) !== "world" ? "This chat is just for this part of your world. What would you like to change or tune?" : GREETING);
-  past.messages.forEach(m => add(m.role, m.text));
-  pending = past.interrupt;
-  renderPending();
-}
-function openChat(chat) {
-  state.chat = chat; save();
-  loadChat().catch((e) => add("system", "Error: " + e.message));
-  refresh();
-}
-function start() {
-  $("pid").textContent = state.pid;
-  pending = null;
-  loadChat().catch((e) => add("system", "Error: " + e.message));
-  refresh().catch((e) => e.message.startsWith("404") ? newGame() : add("system", "Error: " + e.message));
-}
-
 $("form").onsubmit = (e) => { e.preventDefault(); const v = $("input").value.trim(); if (v && !$("send").disabled) { $("input").value = ""; submit(v); } };
 $("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
-$("newgame").onclick = () => { const name = prompt("Name your new game", "Untitled game"); if (name?.trim()) newGame(name.trim()); };
+$("newgame").onclick = newGame;
+$("back").onclick = $("logo").onclick = () => { if (me) showHome(); };
 $("generate").onclick = generate;
+$("modal").onclick = (e) => { if (e.target === $("modal")) $("modal").hidden = true; };
 $("logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
 boot().catch((e) => { document.body.append("Error: " + e.message); });
 </script>
