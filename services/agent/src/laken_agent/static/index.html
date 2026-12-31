@@ -424,6 +424,7 @@ function addPart(group) {
       const noun = {mechanic: "mechanic", world: "thing to the world", story: "quest or dialogue"}[group];
       state.chat = null; save();
       await loadChat();
+      if (pending) { add("system", "Answer the director's question above first, then add the " + noun + " again."); return; }
       await submit("Add a new " + noun + ": " + v);
       const added = parts.find(p => p.group === group && !before.has(p.topic));
       if (added && !pending) openChat(added.topic);
