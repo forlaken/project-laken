@@ -358,13 +358,13 @@ async def _write(
         current = {m.name: m for m in base} | changed
         resolved = [_resolved(m, current.get(m.name)) for m in draft.modules if m.name in scope]
         errors += [why for _, why in resolved if why]
-        changed |= {m.name: m for m, why in resolved if not why}  # kept even if another module's edit failed
+        good = {m.name: m for m, why in resolved if not why}  # kept even if another module's edit failed
+        changed |= good
+        new_scenarios = [s for s in draft.scenarios if s.module in good] + new_scenarios
         if errors:
             problem = "; ".join(errors)
             feedback = "Fix this:\n- " + "\n- ".join(errors)
         else:
-            changed |= {m.name: m for m, _ in resolved}
-            new_scenarios = [s for s in draft.scenarios if s.module in changed] + new_scenarios
             draft = draft.model_copy(update={"modules": list(changed.values())})
             modules = _order(
                 [m for m in base if m.name not in changed]
