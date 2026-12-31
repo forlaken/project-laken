@@ -80,14 +80,18 @@ test("the quest check reports quests that can't be finished and why", () => {
   ]);
 });
 
-test("the quest check can't hand a quest in to a character a reaction hid", () => {
+test("the quest check can't hand a quest in to a character a reaction hid, but skips optional replies", () => {
   const mira = { id: "mira", name: "Mira", type: "npc", behavior: { reactions: [{ requires: ["left"], hidden: true }] } };
+  const reach = (target: string) => [{ kind: "reach", target }];
+  const go = { id: "go", title: "Go", giver: "mira", prerequisites: [], steps: reach("hut2"), sets: [] };
   const m = {
-    instances: [mira, { id: "hut", name: "Hut", type: "landmark" }],
-    quests: [{ id: "go", title: "Go", giver: "mira", prerequisites: [], steps: [{ kind: "reach", target: "hut" }], sets: [] }],
+    instances: [{ id: "me", name: "Me", type: "hero" }, mira, { id: "hut", name: "Hut", type: "landmark" }, { id: "hut2", name: "Hut 2", type: "landmark" }],
+    quests: [go],
     dialogues: [{ id: "d", entity_id: "mira", start: "a", nodes: [{ id: "a", text: "Hi", choices: [{ text: "Bye", sets: ["left"] }] }] }],
   } as unknown as Manifest;
-  assert.match(checkQuests(m).join(), /can't be handed in/);
+  assert.deepEqual(checkQuests(m), []); // the player can leave without saying bye
+  const away = { id: "away", title: "Away", giver: "me", prerequisites: [], steps: reach("hut"), sets: ["left"], return_to_giver: false };
+  assert.match(checkQuests({ ...m, quests: [go, away] } as unknown as Manifest).join(), /Go can't be finished: it can't be handed in/);
 });
 
 test("an item a later quest needs comes back after an earlier quest collected it", () => {
