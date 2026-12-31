@@ -45,9 +45,15 @@ export function buy(m: Manifest, p: Progress, s: Shop, good: string): Trade {
 }
 
 /** A good the story asks the player to own that no shop sells: selling it could lock a quest for good. */
-const storyNeeds = (m: Manifest, good: string) =>
-  !(m.shops ?? []).some((s) => s.stock.some((i) => i.good === good)) &&
-  JSON.stringify([m.quests ?? [], m.dialogues ?? [], m.instances]).includes(`"owns_${good}"`);
+const storyNeeds = (m: Manifest, good: string) => {
+  if ((m.shops ?? []).some((s) => s.stock.some((i) => i.good === good))) return false;
+  const required = new Set<string>(); // every flag a quest, dialogue choice or NPC reaction requires
+  JSON.stringify([m.quests ?? [], m.dialogues ?? [], m.instances], (key, v) => {
+    if (key === "requires" && Array.isArray(v)) v.forEach((f) => required.add(f));
+    return v;
+  });
+  return required.has(`owns_${good}`);
+};
 
 /** Goods in the bag this shop would buy; key items and goods the story still needs are never sold. */
 export const sellable = (m: Manifest, p: Progress, s: Shop) =>

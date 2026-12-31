@@ -68,4 +68,6 @@ test("a reward a later quest needs and no shop sells can't be sold", () => {
   const p = give(give(fresh(), "medal"), "bait");
   assert.deepEqual(sellable(world, p, shop), ["bait"]);
   assert.deepEqual(sellable(world, give(p, "rod"), shop), ["bait", "rod"], "a good a shop sells can be bought back");
+  const awarded = { ...world, quests: [{ ...later, requires: [], sets: ["owns_medal"] }] } as unknown as Manifest;
+  assert.deepEqual(sellable(awarded, p, shop), ["medal", "bait"], "setting the flag isn't needing it");
 });
