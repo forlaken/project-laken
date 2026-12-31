@@ -315,3 +315,13 @@ def test_updating_only_reactions_keeps_the_routine():
     world = apply_patch(world, stored)
     b = world.entities["npc_smith"].behavior
     assert b.activity == "wander" and b.lines == ["Hello"] and len(b.schedule) == 1 and len(b.reactions) == 1
+
+
+def test_a_keeper_runs_one_shop():
+    second = {
+        "op": "SET_SHOP",
+        "shop": {"id": "bait", "name": "Bait", "keeper": "npc_smith", "stock": [{"good": "rod"}]},
+    }
+    with pytest.raises(PatchError) as e:
+        apply_patch(base(), patch(*GOODS, second))
+    assert "'npc_smith' already runs shop 'tackle'; give shop 'bait' its own keeper" in e.value.errors

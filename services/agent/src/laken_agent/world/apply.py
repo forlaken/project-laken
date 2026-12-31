@@ -209,9 +209,13 @@ def validate_world(state: WorldState) -> list[str]:
     for g in state.goods.values():
         if g.price < 0:
             errors.append(f"good '{g.id}' has a negative price")
+    keepers: dict[str, str] = {}
     for s in state.shops.values():
         if s.keeper not in ents or ents[s.keeper].type != "npc":
             errors.append(f"shop '{s.id}' keeper '{s.keeper}' must be an existing npc")
+        if s.keeper in keepers:
+            errors.append(f"'{s.keeper}' already runs shop '{keepers[s.keeper]}'; give shop '{s.id}' its own keeper")
+        keepers.setdefault(s.keeper, s.id)
         if not s.stock:
             errors.append(f"shop '{s.id}' sells nothing")
         for i in s.stock:

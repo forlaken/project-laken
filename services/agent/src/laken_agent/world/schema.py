@@ -429,7 +429,16 @@ PatchOp = Annotated[
 ]
 
 DESTRUCTIVE_OPS = frozenset(
-    {"REMOVE_ZONE", "REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE", "REMOVE_MECHANIC", "REMOVE_GOOD", "REMOVE_SHOP"}
+    {
+        "REMOVE_ZONE",
+        "REMOVE_ENTITY",
+        "REMOVE_QUEST",
+        "REMOVE_DIALOGUE",
+        "UNLOCK_RULE",
+        "REMOVE_MECHANIC",
+        "REMOVE_GOOD",
+        "REMOVE_SHOP",
+    }
 )
 
 
