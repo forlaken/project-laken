@@ -181,10 +181,10 @@ def test_quest_steps_and_flags_are_checked():
 
     world = WorldState.model_validate(
         {
-            "zones": {"z": {"id": "z", "name": "Z", "biome": "snow"}},
+            "zones": {"zz": {"id": "zz", "name": "Z", "biome": "snow"}},
             "entities": {
-                "jo": {"id": "jo", "zone_id": "z", "type": "npc", "name": "Jo"},
-                "ski": {"id": "ski", "zone_id": "z", "type": "item", "name": "Ski"},
+                "jo": {"id": "jo", "zone_id": "zz", "type": "npc", "name": "Jo"},
+                "ski": {"id": "ski", "zone_id": "zz", "type": "item", "name": "Ski"},
             },
             "mechanics": {"lift": {"id": "lift", "name": "riding the lift"}},
             "quests": {
