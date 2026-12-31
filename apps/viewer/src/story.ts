@@ -11,6 +11,7 @@ import type { Shared, Ui } from "./runtime";
 
 const TALK = 3; // metres
 const NEAR = 2.5;
+const AREA = 12; // reaching a named area counts within this
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export interface Story {
@@ -23,7 +24,10 @@ export interface Story {
 
 export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (p: Progress) => void): Story {
   const m = game.manifest;
-  let p: Progress = saved?.quests && saved.flags ? saved : fresh();
+  // settled against this build: a quest shortened since the save finishes instead of pointing past its steps
+  const settled = saved?.quests && saved.flags ? advance(m, saved, {}) : { progress: fresh(), notes: [] };
+  let p: Progress = settled.progress;
+  settled.notes.forEach((n) => ui.toast(n));
   let talking: { who: Instance; node: DialogueNode; before: string } | null = null;
   let lastMode = game.mode;
   const inside = new Set<string>();
@@ -111,9 +115,10 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
       for (const [id, e] of Object.entries(game.entities)) {
         const d = e.object.position.distanceTo(at);
         const t = e.instance.type;
-        if (t === "hero" || t === "area" || !e.object.visible) continue;
-        if (d < NEAR && !inside.has(id)) (inside.add(id), happen({ near: id }));
-        else if (d >= NEAR + 1) inside.delete(id);
+        if (t === "hero" || !e.object.visible) continue;
+        const near = t === "area" ? AREA : NEAR;
+        if (d < near && !inside.has(id)) (inside.add(id), happen({ near: id }));
+        else if (d >= near + 1) inside.delete(id);
         if ((t === "npc" || t === "creature") && d < best && (dialogueOf(m, e.instance) || offers(m, p).has(id) || goals(m, p).has(id))) [nearest, best] = [e.instance, d];
       }
       ui.prompt(nearest ? `E: talk to ${nearest.name}` : null);

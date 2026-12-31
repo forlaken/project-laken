@@ -151,6 +151,15 @@ export function collected(m: Manifest, p: Progress): Set<string> {
       else if (i === qp.step) qp.got.forEach((x) => out.add(x));
     });
   }
+  // an item a quest still has to collect stays out until that quest picks it up
+  for (const q of m.quests ?? []) {
+    const qp = p.quests[q.id];
+    if (qp?.state === "done" || qp?.state === "returning") continue;
+    stepsOf(q).forEach((s, i) => {
+      if (s.kind !== "collect" || i < (qp?.step ?? 0)) return;
+      for (const x of s.items ?? []) if (!(qp && i === qp.step && qp.got.includes(x))) out.delete(x);
+    });
+  }
   return out;
 }
 
@@ -175,18 +184,25 @@ export function choicesOf(n: DialogueNode, p: Progress): DialogueChoice[] {
  * entity, starts every mechanic, fires every event a step waits for and picks every choice, until nothing
  * changes. Returns one problem per quest left unfinished and per quest giver with no dialogue.
  */
+/** Whether a reaction to `flags` has taken `i` out of the world, as npcs.ts `doing` decides it. */
+export function gone(i: Instance, flags: string[]): boolean {
+  const now = (i.behavior?.reactions ?? []).filter((r) => r.requires.every((f) => flags.includes(f))).at(-1);
+  return !!now?.hidden;
+}
+
 export function checkQuests(m: Manifest): string[] {
   let p = advance(m, fresh(), {}).progress;
   const events = (m.quests ?? []).flatMap((q) => stepsOf(q).filter((s) => s.kind === "event").map((s) => s.target!));
-  const happenings: Happening[] = [
-    ...m.instances.flatMap((i) => [{ near: i.id }, { talk: i.id }]),
+  // characters a reaction has hidden can't be met
+  const happenings = (): Happening[] => [
+    ...m.instances.filter((i) => !gone(i, p.flags)).flatMap((i) => [{ near: i.id }, { talk: i.id }]),
     ...(m.mechanics ?? []).map((x) => ({ use: x.id })),
     ...events.map((e) => ({ event: e })),
   ];
   for (let changed = true; changed; ) {
     changed = false;
     const choiceFlags = (m.dialogues ?? []).flatMap((d) => d.nodes.flatMap((n) => choicesOf(n, p).flatMap((c) => c.sets ?? [])));
-    for (const h of [{ flags: choiceFlags }, ...happenings]) {
+    for (const h of [{ flags: choiceFlags }, ...happenings()]) {
       const next = advance(m, p, h).progress;
       if (JSON.stringify(next) !== JSON.stringify(p)) [p, changed] = [next, true];
     }

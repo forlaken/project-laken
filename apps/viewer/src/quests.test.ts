@@ -79,3 +79,32 @@ test("the quest check reports quests that can't be finished and why", () => {
     "MIRA gives a quest but has no dialogue",
   ]);
 });
+
+test("the quest check can't hand a quest in to a character a reaction hid", () => {
+  const mira = { id: "mira", name: "Mira", type: "npc", behavior: { reactions: [{ requires: ["left"], hidden: true }] } };
+  const m = {
+    instances: [mira, { id: "hut", name: "Hut", type: "landmark" }],
+    quests: [{ id: "go", title: "Go", giver: "mira", prerequisites: [], steps: [{ kind: "reach", target: "hut" }], sets: [] }],
+    dialogues: [{ id: "d", entity_id: "mira", start: "a", nodes: [{ id: "a", text: "Hi", choices: [{ text: "Bye", sets: ["left"] }] }] }],
+  } as unknown as Manifest;
+  assert.match(checkQuests(m).join(), /can't be handed in/);
+});
+
+test("an item a later quest needs comes back after an earlier quest collected it", () => {
+  const step = { kind: "collect" as const, items: ["ski"] };
+  const m = {
+    instances: [{ id: "mira", name: "Mira", type: "npc" }, { id: "ski", name: "Ski", type: "item" }],
+    quests: [
+      { id: "one", title: "One", giver: "mira", prerequisites: [], steps: [step], return_to_giver: false },
+      { id: "two", title: "Two", giver: "mira", prerequisites: ["one"], steps: [step], return_to_giver: false },
+    ],
+  } as unknown as Manifest;
+  let p = advance(m, fresh(), { talk: "mira" }).progress;
+  p = advance(m, p, { near: "ski" }).progress;
+  assert.equal(p.quests.one.state, "done");
+  assert.ok(!collected(m, p).has("ski"));
+  p = advance(m, p, { talk: "mira" }).progress;
+  p = advance(m, p, { near: "ski" }).progress;
+  assert.equal(p.quests.two.state, "done");
+  assert.ok(collected(m, p).has("ski"));
+});
