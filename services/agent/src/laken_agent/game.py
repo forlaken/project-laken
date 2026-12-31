@@ -360,7 +360,7 @@ async def _write(
         errors += [why for _, why in resolved if why]
         good = {m.name: m for m, why in resolved if not why}  # kept even if another module's edit failed
         changed |= good
-        new_scenarios = [s for s in draft.scenarios if s.module in good] + new_scenarios
+        new_scenarios = [s for s in draft.scenarios if s.module in changed] + new_scenarios
         if errors:
             problem = "; ".join(errors)
             feedback = "Fix this:\n- " + "\n- ".join(errors)
