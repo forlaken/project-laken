@@ -259,12 +259,11 @@ def test_updating_only_reactions_keeps_the_routine():
     world = apply_patch(base(), patch({"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": routine}))
     reaction = {"requires": ["helped"], "line": "Thanks!"}
     quest = {"id": "help", "title": "Help", "giver": "npc_smith", "steps": [{"kind": "talk", "target": "npc_smith"}]}
-    world = apply_patch(
-        world,
-        patch(
-            {"op": "ADD_QUEST", "quest": {**quest, "sets": ["helped"]}},
-            {"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": {"reactions": [reaction]}},
-        ),
+    update = patch(
+        {"op": "ADD_QUEST", "quest": {**quest, "sets": ["helped"]}},
+        {"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": {"reactions": [reaction]}},
     )
+    stored = WorldPatch.model_validate(update.model_dump(mode="json", exclude_unset=True))  # as the graph keeps drafts
+    world = apply_patch(world, stored)
     b = world.entities["npc_smith"].behavior
     assert b.activity == "wander" and b.lines == ["Hello"] and len(b.schedule) == 1 and len(b.reactions) == 1
