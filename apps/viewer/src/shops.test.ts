@@ -39,6 +39,8 @@ test("selling gives half the base price; key items and shops that don't buy refu
   p = sell(m, p, shop, "rod").progress;
   assert.equal(money(m, p), 21);
   assert.equal(count(p, "rod"), 0);
+  assert.ok(!p.flags.includes("owns_rod"), "selling the last one ends owning it");
+  assert.ok(give(give(give(p, "rod"), "rod"), "rod", -1).flags.includes("owns_rod"));
   assert.deepEqual(sellable(m, give(p, "rod"), { ...shop, buys: false }), []);
   assert.equal(pay(m, p, 22), null);
   assert.equal(money(m, pay(m, p, 21)!), 0);

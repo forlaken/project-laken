@@ -18,13 +18,14 @@ export const sellPrice = (m: Manifest, good: string) => Math.floor((goodOf(m, go
 export const count = (p: Progress, good: string) => p.bag?.[good] ?? 0;
 export const currency = (m: Manifest) => m.economy?.currency ?? "coins";
 
-/** `n` more of a good (fewer when negative, never below none). */
+/** `n` more of a good (fewer when negative, never below none); owns_<good> holds while any are left. */
 export function give(p: Progress, good: string, n = 1): Progress {
   const left = Math.max(0, count(p, good) + n);
   const bag = { ...p.bag };
   if (left > 0) bag[good] = left;
   else delete bag[good];
-  const flags = n > 0 && !p.flags.includes(`owns_${good}`) ? [...p.flags, `owns_${good}`] : p.flags;
+  const owns = `owns_${good}`;
+  const flags = left > 0 ? (p.flags.includes(owns) ? p.flags : [...p.flags, owns]) : p.flags.filter((f) => f !== owns);
   return { ...p, bag, flags };
 }
 
