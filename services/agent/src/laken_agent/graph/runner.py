@@ -14,6 +14,7 @@ class TurnResult(BaseModel):
     phase: str | None = None
     interrupt: dict | None = None
     outcome: dict | None = None
+    tokens: dict[str, dict[str, int]] = {}
 
 
 class ChatMessage(BaseModel):

@@ -45,7 +45,10 @@ def gemini_chat(settings: Settings, model: str, **options):
     if not key:
         raise RuntimeError("Set GEMINI_API_KEY (or LAKEN_GEMINI_API_KEY) to use Gemini")
     extra = {} if settings.chat_temperature is None else {"temperature": settings.chat_temperature}
-    return ChatGoogleGenerativeAI(model=model, google_api_key=key, max_retries=3, **extra, **options)
+    from .usage import UsageCounter
+
+    counter = [UsageCounter(model)]
+    return ChatGoogleGenerativeAI(model=model, google_api_key=key, max_retries=3, callbacks=counter, **extra, **options)
 
 
 def gemini_models(settings: Settings):

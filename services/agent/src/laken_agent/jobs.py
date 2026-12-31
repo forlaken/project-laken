@@ -13,7 +13,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -48,6 +48,9 @@ class GameVersion(BaseModel):
     version: int
     changes: list[str]
     created_at: datetime
+    tokens: dict[str, dict[str, int]] = Field(
+        default_factory=dict, description="Gemini tokens per model its Generate used"
+    )
 
 
 def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
@@ -60,6 +63,7 @@ def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
         version=game.get("version", 0),
         changes=game.get("changes", []),
         created_at=job.created_at,
+        tokens=(game.get("last_build") or {}).get("tokens") or {},
     )
 
 
