@@ -207,7 +207,7 @@ async def _rebuild(
     pending = [k for k in wanted if k not in game.built]
     asks = [FIRST_BUILD] + [_ask(m) for m in manifest.mechanics]
     asks += [_request_ask(r) for r in manifest.requests if _valid(r, manifest)]
-    required = {module_of(m.id) for m in manifest.mechanics}
+    required = {module_of(m.id) for m in manifest.mechanics} - {CORE}  # walking is the fixed core
     # core stays the fixed one unless a request needs what its settings can't do
     base = [fixed_core()]
     built, verdict = await _write(base, required | {CORE}, required, asks, manifest, plan, writer, reviewer, [], work)
