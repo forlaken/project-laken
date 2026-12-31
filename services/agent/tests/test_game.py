@@ -50,7 +50,7 @@ def reviews(*verdicts):
     return ScriptedLLM({Review: [Review(approved=a, feedback=f) for a, f in verdicts]})
 
 
-FULL = [module("core"), module("lift", params=[SPEED]), module("dialogue")]
+FULL = [module("core"), module("lift", params=[SPEED])]
 
 
 async def first_game(monkeypatch, m=None):
@@ -64,7 +64,7 @@ async def test_the_first_build_writes_every_module_after_play_test_and_review(mo
     fixed = [module("lift", code=CODE + "// chairs")]
     writer = drafts(FULL, [module("core")], fixed, scenarios=[ride])
     game = (await build_game(manifest(), None, "plan", writer, reviews((False, "no chairs"), (True, "")))).game
-    assert [m.name for m in game.modules] == ["core", "lift", "dialogue"] and game.version == 1
+    assert [m.name for m in game.modules] == ["core", "lift"] and game.version == 1
     assert game.modules[1].code.endswith("chairs")  # a retry returns only the modules it fixes
     assert game.built == [FIRST_BUILD, "mechanic: lift"] and game.scenarios == [ride]
     feedback = [m.content for m in writer.calls[-1][1][3::2]]
@@ -76,7 +76,7 @@ async def test_a_first_build_needs_every_module(monkeypatch):
     playtests(monkeypatch, PASS)
     writer = drafts([module("core")], FULL)
     game = (await build_game(manifest(), None, "plan", writer, reviews((True, "")))).game
-    assert "module dialogue is missing" in writer.calls[-1][1][3].content and len(game.modules) == 3
+    assert "module lift is missing" in writer.calls[-1][1][3].content and len(game.modules) == 2
 
 
 async def test_nothing_new_reuses_the_game(monkeypatch):
@@ -106,7 +106,7 @@ async def test_an_edit_rewrites_only_its_modules(monkeypatch):
     game = (await build_game(manifest([edit]), first.model_dump(mode="json"), "plan", writer, reviews((True, "")))).game
     task = writer.calls[0][1][1].content
     assert "Current code of lift" in task and "Current code of core" not in task and "chairs swing" in task
-    assert [m.name for m in game.modules] == ["core", "lift", "dialogue"]
+    assert [m.name for m in game.modules] == ["core", "lift"]
     assert next(m for m in game.modules if m.name == "lift").code.endswith("swing")
     assert game.version == 2 and game.last_build["kind"] == "edit"
 
@@ -126,7 +126,7 @@ async def test_a_new_mechanic_adds_a_module_and_a_removed_one_drops_it(monkeypat
     writer = drafts([module("board")])
     both = manifest(mechanics=("lift", "board"))
     game = (await build_game(both, first.model_dump(mode="json"), "plan", writer, reviews((True, "")))).game
-    assert [m.name for m in game.modules] == ["core", "lift", "board", "dialogue"]
+    assert [m.name for m in game.modules] == ["core", "lift", "board"]
     assert "Write or change only these modules: board" in writer.calls[0][1][1].content
     playtests(monkeypatch, PASS)
     only_board = manifest(mechanics=("board",))
@@ -191,3 +191,12 @@ async def test_an_edit_can_send_changed_lines_instead_of_the_module(monkeypatch)
     assert "const sway = 1; return {" in lift.code and lift.params == [SPEED] and lift.summary == "the lift"
     assert "find text isn't in the current code" in writer.calls[-1][1][3].content
     assert game.last_build["written_chars"] < len(CODE)
+
+
+async def test_an_older_games_dialogue_module_is_dropped_for_the_story_system(monkeypatch):
+    first = await first_game(monkeypatch)
+    old = first.model_dump(mode="json")
+    old["game"]["modules"].append(module("dialogue").model_dump(mode="json"))
+    playtests(monkeypatch, PASS)
+    game = (await build_game(manifest(), old, "plan", ScriptedLLM(), reviews((True, "")))).game
+    assert [m.name for m in game.modules] == ["core", "lift"]

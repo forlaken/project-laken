@@ -14,6 +14,7 @@ export function GameFrame({ manifest }: { manifest: Manifest }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
+  const [restarts, setRestarts] = useState(0);
   const game = manifest.game;
   const modules = game?.contract === CONTRACT && game.modules?.length ? game.modules : null;
   useEffect(() => {
@@ -22,21 +23,28 @@ export function GameFrame({ manifest }: { manifest: Manifest }) {
       .then((js) => setPage(runtimePage(js)))
       .catch((e) => setError(String(e)));
   }, []);
+  const saveKey = `laken:story:${manifest.project_id}`;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
-      if (e.source !== frame.current?.contentWindow || e.data?.type !== "laken:ready") return;
-      frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules } }, "*");
+      if (e.source !== frame.current?.contentWindow) return;
+      if (e.data?.type === "laken:save") localStorage.setItem(saveKey, JSON.stringify(e.data.progress));
+      if (e.data?.type !== "laken:ready") return;
+      const save = JSON.parse(localStorage.getItem(saveKey) ?? "null");
+      frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save }, "*");
       frame.current.focus();
     };
     addEventListener("message", onMessage);
     return () => removeEventListener("message", onMessage);
-  }, [manifest, modules]);
+  }, [manifest, modules, saveKey]);
   if (error) return <div className="msg">Couldn't load the game player ({error}).</div>;
   return (
     <>
-      {page && <iframe ref={frame} className="game" srcDoc={page} sandbox="allow-scripts allow-pointer-lock" title="Game" />}
+      {page && <iframe key={restarts} ref={frame} className="game" srcDoc={page} sandbox="allow-scripts allow-pointer-lock" title="Game" />}
       <div className="hud">
         {modules ? `Game v${game?.version ?? 1} · ${game?.controls}` : "No game written yet: Generate writes one."} · click the game to play
+        {manifest.quests?.length ? (
+          <button onClick={() => (localStorage.removeItem(saveKey), setRestarts((n) => n + 1))}>Restart quests</button>
+        ) : null}
         {game?.problem && <div className="note">The last Generate couldn't write the game: {game.problem}</div>}
         {Object.entries(game?.failed ?? {}).map(([request, why]) => (
           <div key={request} className="note">

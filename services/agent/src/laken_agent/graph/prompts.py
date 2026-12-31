@@ -42,7 +42,7 @@ module is one JavaScript ES module with no imports:
 
 export default function setup(game, params) { ...; return { update(dt) { ... }, state() { ... } }; }
 
-The runtime loads "core" first, then each mechanic's module, then "dialogue"; it calls each setup once, then
+The runtime loads "core" first, then each mechanic's module; it calls each setup once, then
 every frame calls each update(dt) in that order (dt in seconds, at most 0.05) and draws. Modules share only the
 `game` object:
 - THREE (three.js r188) and RAPIER (@dimforge/rapier3d-compat, initialised). No network, files, DOM or addons.
@@ -63,7 +63,12 @@ every frame calls each update(dt) in that order (dt in seconds, at most 0.05) an
 - player, set by core: {object (a THREE.Object3D whose position is the player's feet), velocity (THREE.Vector3),
   onGround, yaw (facing, radians)}. A mechanic moves player.object while it has control; core's camera always
   follows it.
-- Anything else a module shares goes on game under its name (game.dialogue = {...}); say so in its summary.
+- story, fixed code you never write: talking to characters (E near them, number keys to choose), dialogue, the
+  quest log, objective markers and quest progress all run from the world data. While a conversation is open,
+  game.mode is "dialogue". When a mechanic reaches a moment a quest step waits for (a quest step of kind "event"
+  in the world data, e.g. "finished_run"), call game.story.emit("finished_run"). game.story.flags lists the
+  world flags set so far, if a mechanic should change after a quest.
+- Anything else a module shares goes on game under its name (game.lift = {...}); say so in its summary.
 
 """
     + RUNTIME_FACTS
@@ -78,8 +83,6 @@ The modules:
 - core: the player (a simple capsule), on-foot movement (walk, run, jump; the "walking" mechanic) and the
   third-person camera. Game-wide requests (camera, controls, HUD layout) also go here.
 - one module per mechanic, named by its id, with everything that mechanic needs.
-- dialogue: talking to characters with their dialogue (E near them, number keys to choose) and quests with their
-  progress, as the world data defines.
 
 Mechanics need physics and interactions that feel like a realistic modern game of that kind: momentum,
 acceleration and friction instead of instant speed; gravity of 9.81 m/s2; balls and other loose objects as
@@ -92,7 +95,7 @@ basketball, the chairs on a ski lift's cable); use entity objects for everything
 terrain, sky or placeholders, don't create a renderer and don't touch the DOM: the runtime draws everything.
 
 state() returns a small JSON summary for automated tests (the runtime adds mode and the player's position):
-whatever a scenario checks, such as speed, lift progress, score, open dialogue or quest progress.
+whatever a scenario checks, such as speed, lift progress or score.
 
 Also write scenarios for each module you write or change: play tests from a fresh start, e.g. {"name": "shoot",
 "module": "hoops", "steps": [{"keys": ["KeyW"], "seconds": 2}, {"keys": ["Space"], "seconds": 1}], "expect":
@@ -110,7 +113,7 @@ only when it's new or most of it changes."""
 GAME_REVIEW = (
     """You review a game's behaviour code before it ships, like a strict senior gameplay programmer and play
 tester. Fixed code draws the world from its data as wireframes; the game's modules add the player, controls,
-camera, physics, mechanics, dialogue and quests. You get the plan, the mechanics, what was asked, the code of the
+camera, physics and mechanics (fixed code runs talking and quests). You get the plan, the mechanics, what was asked, the code of the
 modules that were written or changed (any others were approved before), and for each play-test scenario what it
 should show, the game's state() afterwards and a screenshot.
 
@@ -166,10 +169,19 @@ PATCH_GUIDELINES = """Guidelines:
 - Leave placement.position null unless the user gives coordinates: put each entity near its area, or near
   something in that area, with placement.near. Layout spreads the areas across the zone and arranges the rest.
 - The summary describes only what the ops do; never claim a change the ops don't make.
-- Quests need an npc giver and an existing target other than the giver; avoid prerequisite cycles. The runtime plays every quest the
-  same way: talk to the giver to start it, reach or talk to the target, then talk to the giver again to finish.
+- Quests are data the game's fixed quest system runs; no code is written for them. A quest has an npc giver
+  (talk to them to start it) and steps done in order, each with a short text the player reads: talk (target: an
+  entity), reach (target: an entity), collect (items: item entities, each placed in the world, picked up by
+  walking over them), use (target: a mechanic id, done when the player starts it) or event (target: an event name
+  a mechanic reports, only for a mechanic that has or will get a request to report it). Then the player returns
+  to the giver, unless return_to_giver is false. Use prerequisites (quest ids) for quest chains, requires for
+  flags that must be set first, sets for flags set on completion, and reward for what the player gets. Every
+  required flag must be set by some quest or dialogue choice, with no prerequisite cycles. Steps beyond these
+  kinds (win a race, beat a boss) need a mechanic: add it with SET_MECHANIC and use it as a use or event step.
 - Give every npc a short SET_DIALOGUE (2-4 nodes, entity_id the npc) and set its dialogue_graph_id. A quest
-  giver's lines set up its quest; end each branch with a choice whose next is null.
+  giver's lines set up its quest; end each branch with a choice whose next is null. A choice can set flags
+  (the player's decision, which quests can require) and require flags; start_when picks a different start
+  node once flags are set, so characters react to finished quests.
 - When the user states a lasting art style, lore, or gameplay decision, add a LOCK_RULE op.
 - Never contradict a locked rule unless the user explicitly changes that decision. Then rewrite the conflicting
   rule with LOCK_RULE using its existing id, instead of adding a second rule beside it.
