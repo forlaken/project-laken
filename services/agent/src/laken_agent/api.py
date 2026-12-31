@@ -16,7 +16,7 @@ from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import ChatHistory, TurnResult
 from .jobs import GameVersion, Job
-from .manifest import GameModule
+from .manifest import GameModule, match_assets, restore_manifest
 from .runtime import Runtime, build_pg_runtime
 from .world.brief import CreativeBrief
 from .world.repo import ChatInfo, ProjectInfo, ProjectNotFound, VersionNotFound, WorldVersion
@@ -158,11 +158,14 @@ def create_app(
             raise HTTPException(404, f"version {body.version} not found")
         r = rt(request)
         await r.reindex_rules(project_id)
-        # the game built from that version comes back with it
-        manifest = await r.jobs.manifest_at(project_id, body.version)
-        if manifest is not None:
-            await r.jobs.publish(project_id, version, manifest)
-        return {"version": version, "game": ((manifest or {}).get("game") or {}).get("version")}
+        # the game built from that version comes back with it, or no game when none was built by then
+        _, world = await r.repo.get_state(project_id)
+        older = await r.jobs.manifest_at(project_id, body.version)
+        if world.zones and (older is not None or await r.jobs.last_manifest(project_id) is not None):
+            assets = await match_assets(world, r.memory.search_props)
+            restored = restore_manifest(world, project_id, version, assets, older)
+            await r.jobs.publish(project_id, version, restored.model_dump(mode="json"))
+        return {"version": version, "game": ((older or {}).get("game") or {}).get("version")}
 
     @app.post("/projects/{project_id}/chat")
     async def chat(project_id: Project, body: ChatRequest, request: Request) -> TurnResult:

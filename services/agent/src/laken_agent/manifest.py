@@ -294,6 +294,36 @@ def place_entities(world: WorldState) -> dict[str, Point]:
     return placed
 
 
+def restore_manifest(world: WorldState, project_id: str, version: int, assets: dict[str, str], older: dict | None):
+    """The manifest for a rolled-back world without running Generate: `world` compiled, with the viewer settings
+    and game of `older` (the newest finished manifest at or before that version), if any. Units whose data
+    changed since `older` are translated again on the next Generate, as their sources won't match."""
+    manifest = compile_manifest(project_id, version, world, assets)
+    if older is None:
+        return manifest
+    prev = WorldManifest.model_validate(older)
+    zones = {z.id: z for z in prev.zones}
+    placed = {i.id: i for i in prev.instances}
+    return manifest.model_copy(
+        update={
+            "zones": [
+                z.model_copy(update={"features": zones[z.id].features, "look": zones[z.id].look})
+                if z.id in zones
+                else z
+                for z in manifest.zones
+            ],
+            "instances": [
+                i.model_copy(update={"position": placed[i.id].position, "rotation_y": placed[i.id].rotation_y})
+                if i.id in placed and i.zone_id == placed[i.id].zone_id
+                else i
+                for i in manifest.instances
+            ],
+            "sources": prev.sources,
+            "game": prev.game,
+        }
+    )
+
+
 async def match_assets(world: WorldState, search: PropSearch) -> dict[str, str]:
     """Map entity id to a prop-library id for non-characters whose best hit shares a word with the query.
 
