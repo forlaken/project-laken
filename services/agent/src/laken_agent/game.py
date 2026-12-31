@@ -365,6 +365,8 @@ async def _write(
         if errors:
             problem = "; ".join(errors)
             feedback = "Fix this:\n- " + "\n- ".join(errors)
+            if failed:
+                feedback += f" Send the scenarios for {', '.join(sorted(failed))} again with the fixed changes."
         else:
             draft = draft.model_copy(update={"modules": list(changed.values())})
             modules = _order(
