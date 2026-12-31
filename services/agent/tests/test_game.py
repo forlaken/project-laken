@@ -2,7 +2,7 @@ from fakes import ScriptedLLM
 
 from laken_agent import game as game_stage
 from laken_agent.changes import Classification, classify
-from laken_agent.game import FIRST_BUILD, GameDraft, ModuleDraft, Review, build_game
+from laken_agent.game import FIRST_BUILD, Edit, GameDraft, ModuleDraft, Review, build_game
 from laken_agent.manifest import GameModule, Module, Param, Scenario, compile_manifest
 from laken_agent.world.schema import Request, WorldState
 
@@ -173,3 +173,17 @@ async def test_a_part_added_by_request_is_kept_without_a_mechanic(monkeypatch):
     game = await build_game(m, first.model_dump(mode="json"), "p", drafts([module("scoreboard")]), reviews((True, "")))
     again = await build_game(m, game.model_dump(mode="json"), "p", None, None)
     assert "scoreboard" in {x.name for x in again.game.modules} and again.game.last_build["kind"] == "none"
+
+
+async def test_an_edit_can_send_changed_lines_instead_of_the_module(monkeypatch):
+    first = await first_game(monkeypatch)
+    playtests(monkeypatch, PASS)
+    req = {"module": "lift", "text": "let the chairs sway", "kind": "edit", "modules": ["lift"]}
+    bad = ModuleDraft(name="lift", edits=[Edit(find="nope", replace="x")])
+    good = ModuleDraft(name="lift", edits=[Edit(find="return {", replace="const sway = 1; return {")])
+    writer = drafts([bad], [good])
+    game = (await build_game(manifest([req]), first.model_dump(mode="json"), "p", writer, reviews((True, "")))).game
+    lift = next(m for m in game.modules if m.name == "lift")
+    assert "const sway = 1; return {" in lift.code and lift.params == [SPEED] and lift.summary == "the lift"
+    assert "find text isn't in the current code" in writer.calls[-1][1][3].content
+    assert game.last_build["written_chars"] < len(CODE)

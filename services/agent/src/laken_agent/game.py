@@ -43,11 +43,17 @@ FIRST_BUILD = "the game as planned"
 log = logging.getLogger(__name__)
 
 
+class Edit(BaseModel):
+    find: str = Field(description="An exact snippet of the module's current code that appears once")
+    replace: str = Field(description="What goes in its place")
+
+
 class ModuleDraft(BaseModel):
     name: str = Field(description='"core", "dialogue", or the mechanic\'s id')
-    summary: str = Field(description="What it does, and anything it puts on `game` for other modules")
-    code: str = Field(description="The complete ES module: export default function setup(game, params) {...}")
-    params: list[Param] = Field(default=[], description="Its adjustable numbers, read live as params.<name>")
+    summary: str = Field(default="", description="What it does, and what it puts on `game`; empty keeps it")
+    code: str = Field(default="", description="The whole ES module (setup(game, params)); empty when sending edits")
+    edits: list[Edit] = Field(default=[], description="Changes to an existing module's current code, instead of code")
+    params: list[Param] = Field(default=[], description="Its adjustable numbers, read live; empty keeps them")
 
 
 class GameDraft(BaseModel):
@@ -75,6 +81,26 @@ def _ask(m: Mechanic) -> str:
 
 def _request_ask(r: Request) -> str:
     return f"{r.text} (about {r.module}; modules {', '.join(r.modules) or module_of(r.module)})"
+
+
+def _resolved(d: ModuleDraft, current: Module | ModuleDraft | None) -> tuple[ModuleDraft, str]:
+    """`d` as a whole module: its edits applied to the current code, and summary and params kept if left empty."""
+    code = d.code
+    if not code:
+        if current is None or not d.edits:
+            return d, f"module {d.name} needs its whole code" + ("" if current is None else " or edits")
+        code = current.code
+        for i, e in enumerate(d.edits, 1):
+            if (n := code.count(e.find)) != 1:
+                where = "isn't in" if n == 0 else f"appears {n} times in"
+                return (
+                    d,
+                    f"edit {i} of {d.name}: its find text {where} the current code; quote it exactly, or send code",
+                )
+            code = code.replace(e.find, e.replace, 1)
+    summary = d.summary or (current.summary if current else "")
+    params = d.params or (current.params if current else [])
+    return ModuleDraft(name=d.name, summary=summary, code=code, params=params), ""
 
 
 @dataclass
@@ -325,19 +351,23 @@ async def _write(
             continue
         except ModelRefusalError:
             return None, "the model declined to write it"
-        work.written += sum(len(m.code) for m in draft.modules)
+        work.written += sum(len(m.code) + sum(len(e.find) + len(e.replace) for e in m.edits) for m in draft.modules)
         written = {m.name for m in draft.modules}
         errors = [f"module {n} wasn't asked for: write only {', '.join(sorted(scope))}" for n in written - scope]
         errors += [f"module {n} is missing" for n in sorted(new - written - set(changed))]
+        current = {m.name: m for m in base} | changed
+        resolved = [_resolved(m, current.get(m.name)) for m in draft.modules if m.name in scope]
+        errors += [why for _, why in resolved if why]
         if errors:
             problem = "; ".join(errors)
             feedback = "Fix this:\n- " + "\n- ".join(errors)
         else:
-            changed |= {m.name: m for m in draft.modules}
+            changed |= {m.name: m for m, _ in resolved}
             new_scenarios = [s for s in draft.scenarios if s.module in changed] + new_scenarios
             draft = draft.model_copy(update={"modules": list(changed.values())})
             modules = _order(
-                [m for m in base if m.name not in changed] + [Module(**m.model_dump()) for m in changed.values()]
+                [m for m in base if m.name not in changed]
+                + [Module(**m.model_dump(exclude={"edits"})) for m in changed.values()]
             )
             kept = _kept(new_scenarios, scenarios)
             test = await _playtest(modules, manifest, kept)
@@ -376,10 +406,10 @@ async def _review(
 ) -> Review:
     """The reviewer's verdict on the modules the draft wrote, from what was asked and each scenario's result."""
     code = "\n\n".join(f"### {m.name}\n{m.summary}\n```js\n{m.code}\n```" for m in draft.modules)
-    unchanged = ", ".join(m.name for m in base if m.name not in {d.name for d in draft.modules})
+    unchanged = index(GameModule(modules=[m for m in base if m.name not in {d.name for d in draft.modules}]))
     text = f"## The plan\n{plan}\n\n## What was asked\n- " + "\n- ".join(asks)
     text += f"\n\n## Mechanics\n{json.dumps(mechanics)}\n\n## Controls\n{draft.controls}\n\n"
-    text += f"## Unchanged modules (approved before)\n{unchanged}\n\n" if unchanged else ""
+    text += f"## Unchanged modules (approved before), with what they share\n{unchanged}\n\n" if unchanged else ""
     text += f"## Code of the modules written or changed\n{code}\n\n## Play test"
     content: list[str | dict] = [{"type": "text", "text": text}]
     for r in results:

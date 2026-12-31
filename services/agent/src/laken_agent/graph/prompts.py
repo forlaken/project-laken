@@ -18,7 +18,13 @@ mechanic can be built. Whenever the plan or a request has the player use somethi
 it, besides any entity for the thing itself (the ski lift's stations as landmarks, riding it as the mechanic)."""
 
 
-GAME_CODE = """You are a senior gameplay programmer. The game's world is already drawn from its data by fixed code, as
+RUNTIME_FACTS = """What the runtime guarantees, so code needn't guard against it or work around it: params holds every
+param the module declares, at its current value; entities and their objects exist before any setup runs;
+core's setup sets game.player (with its velocity) before the mechanics' setups run; input and ui always exist.
+What other modules put on game is in their summaries: use only that, and nothing else of theirs."""
+
+GAME_CODE = (
+    """You are a senior gameplay programmer. The game's world is already drawn from its data by fixed code, as
 wireframes: the terrain and a placeholder for every entity (character, building, prop, item, landmark), each
 with its name. Real 3D models will replace those placeholders later. You write the behaviour, as modules. Each
 module is one JavaScript ES module with no imports:
@@ -36,8 +42,10 @@ every frame calls each update(dt) in that order (dt in seconds, at most 0.05) an
   dialogue_graph_id...).
 - input: down(code) (held now), pressed(code) (true only in the frame it went down), mouse() ({dx, dy} moved
   this frame while the pointer is locked; clicking the game locks it). Codes: KeyW, Space, ShiftLeft, KeyE, Digit1.
-- ui, the only HUD: prompt(text or null) (one line near the bottom), panel(id, html or null) (a plain box at the
-  top left, stacked; null removes it), toast(text) (a brief message). Plain: no decoration.
+- ui, the only HUD, each module's own: prompt(text or null) sets this module's prompt line (the runtime shows
+  the line of the module in control, else the newest; set null when there's nothing to prompt), panel(id, html
+  or null) (a plain box at the top left, stacked; null removes it), toast(text) (a brief message). Plain: no
+  decoration. Call ui directly, never through another module.
 - mode: what controls the player, "walking" by default. A mechanic sets game.mode to its id when the player
   starts it (straps on the board, boards the lift) and back to "walking" when they stop. core moves the player
   only in "walking"; every module checks mode before reading controls.
@@ -45,6 +53,10 @@ every frame calls each update(dt) in that order (dt in seconds, at most 0.05) an
   onGround, yaw (facing, radians)}. A mechanic moves player.object while it has control; core's camera always
   follows it.
 - Anything else a module shares goes on game under its name (game.dialogue = {...}); say so in its summary.
+
+"""
+    + RUNTIME_FACTS
+    + """
 
 params is the module's adjustable numbers as {name: value}. Read them where they're used, every frame
 (params.lift_speed), never copied into constants: tuning changes them without touching the code. Give each
@@ -77,10 +89,15 @@ Also write scenarios for each module you write or change: play tests from a fres
 screen. A headless browser runs them, then a reviewer checks each screenshot and state().
 
 You get either the modules to write from scratch, or the game's modules with the code of the ones to change and
-what was asked. Return only the modules you write or change, each complete, keeping everything they already
-do; and controls, how to play the whole game."""
+what was asked. Return only the modules you write or change, keeping everything they already do; and controls,
+how to play the whole game. To change an existing module, send edits instead of its code: [{find, replace}],
+each find an exact snippet of its current code that appears once (a few whole lines), and replace what goes
+there. Leave code empty, and params empty to keep them (or give the full new list). Write a module's whole code
+only when it's new or most of it changes."""
+)
 
-GAME_REVIEW = """You review a game's behaviour code before it ships, like a strict senior gameplay programmer and play
+GAME_REVIEW = (
+    """You review a game's behaviour code before it ships, like a strict senior gameplay programmer and play
 tester. Fixed code draws the world from its data as wireframes; the game's modules add the player, controls,
 camera, physics, mechanics, dialogue and quests. You get the plan, the mechanics, what was asked, the code of the
 modules that were written or changed (any others were approved before), and for each play-test scenario what it
@@ -94,7 +111,14 @@ Approve only if all of these hold:
 - Adjustable numbers are params read live, not hard-coded.
 - It invents nothing: no characters, buildings, props, decoration, story, scoring or HUD flourishes beyond the
   plan, the world data and the requests; new objects only where a mechanic needs them.
-Otherwise set approved to false and list concrete changes to make, most important first."""
+Reject only for a problem you can point to: a scenario whose screenshot or state is wrong, code that breaks
+something asked for, a dead control, or invented content. Don't reject for missing guards against what the
+runtime guarantees (below), for style or for polish: approve, and put minor notes in feedback. When rejecting,
+list the concrete changes to make, most important first.
+
+"""
+    + RUNTIME_FACTS
+)
 
 CLASSIFY = """You sort a change request for a game by the least work that fully does it, so the game's code isn't
 rewritten when it doesn't need to be. You get the game's modules, each with a summary and its adjustable params
