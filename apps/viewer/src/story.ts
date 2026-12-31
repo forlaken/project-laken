@@ -24,7 +24,9 @@ export interface Story {
 export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (p: Progress) => void): Story {
   const m = game.manifest;
   // settled against this build: a quest shortened since the save finishes instead of pointing past its steps
-  let p: Progress = saved?.quests && saved.flags ? advance(m, saved, {}).progress : fresh();
+  const settled = saved?.quests && saved.flags ? advance(m, saved, {}) : { progress: fresh(), notes: [] };
+  let p: Progress = settled.progress;
+  settled.notes.forEach((n) => ui.toast(n));
   let talking: { who: Instance; node: DialogueNode; before: string } | null = null;
   let lastMode = game.mode;
   const inside = new Set<string>();
