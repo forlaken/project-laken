@@ -62,7 +62,7 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
   for (const e of errs) problems.push(`${scenario.name}: ${e.split("\n").slice(0, 3).join(" | ")}`);
   if (fps < 5) problems.push(`${scenario.name}: the game froze (${fps.toFixed(1)} frames per second)`);
   const screenshot = (await page.screenshot({ type: "jpeg", quality: 60 })).toString("base64");
-  results.push({ name: scenario.name, expect: scenario.expect, state: status.state, errors: errs, screenshot });
+  results.push({ name: scenario.name, expect: scenario.expect, steps: scenario.steps, state: status.state, errors: errs, screenshot });
   await page.close();
 }
 await browser.close();

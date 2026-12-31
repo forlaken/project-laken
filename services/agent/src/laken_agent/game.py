@@ -408,7 +408,7 @@ async def _baseline(
     except NodeError:
         log.warning("baseline play test failed", exc_info=True)
         return base, {}
-    states = {r["name"]: r["state"] for r in test.get("scenarios", [])}
+    states = {r["name"]: (r.get("steps"), r["state"]) for r in test.get("scenarios", [])}
     return _exposing(base, test.get("exposes", {}), probe=True), states
 
 
@@ -450,8 +450,9 @@ async def _review(
         content.append(
             {"type": "text", "text": f"Scenario '{r['name']}': expect {r['expect']}. State: {json.dumps(r['state'])}"}
         )
-        if r["name"] in (before or {}):
-            was = json.dumps(before[r["name"]])
+        steps, state = (before or {}).get(r["name"], (None, None))
+        if state is not None and steps == r.get("steps"):  # the same scenario, run before this change
+            was = json.dumps(state)
             content.append({"type": "text", "text": f"Its state before this change: {was}"})
         content.append({"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + r["screenshot"]}})
     messages = [SystemMessage(prompts.GAME_REVIEW), HumanMessage(content=content)]
