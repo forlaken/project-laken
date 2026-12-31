@@ -59,17 +59,28 @@ async def first_game(monkeypatch, m=None):
 
 
 async def test_the_first_build_writes_every_module_after_play_test_and_review(monkeypatch):
-    calls = playtests(monkeypatch, FAIL, PASS, PASS)
+    calls = playtests(monkeypatch, FAIL, PASS)
     ride = Scenario(name="ride", module="lift", steps=[{"keys": ["KeyE"], "seconds": 1}], expect="on the lift")
     fixed = [module("lift", code=CODE + "// chairs")]
-    writer = drafts(FULL, [module("core")], fixed, scenarios=[ride])
-    game = (await build_game(manifest(), None, "plan", writer, reviews((False, "no chairs"), (True, "")))).game
+    writer = drafts(FULL, fixed, scenarios=[ride])
+    game = (await build_game(manifest(), None, "plan", writer, reviews((True, "")))).game
     assert [m.name for m in game.modules] == ["core", "lift"] and game.version == 1
     assert game.modules[1].code.endswith("chairs")  # a retry returns only the modules it fixes
     assert game.built == [FIRST_BUILD, "mechanic: lift"] and game.scenarios == [ride]
-    feedback = [m.content for m in writer.calls[-1][1][3::2]]
-    assert "frozen" in feedback[0] and "no chairs" in feedback[1]
-    assert len(calls) == 3 and game.last_build["kind"] == "rebuild" and game.last_build["attempts"] == 3
+    assert "frozen" in writer.calls[-1][1][3].content
+    assert len(calls) == 2 and game.last_build["kind"] == "rebuild" and game.last_build["attempts"] == 2
+
+
+async def test_a_retry_sends_only_the_newest_code_not_every_attempt(monkeypatch):
+    monkeypatch.setattr(game_stage, "MAX_ATTEMPTS", 3)
+    playtests(monkeypatch, PASS, PASS, PASS)
+    writer = drafts(FULL, [module("lift", code=CODE + "// chairs")], [module("core")])
+    reviewer = reviews((False, "no chairs"), (False, "no seats"), (True, ""))
+    await build_game(manifest(), None, "plan", writer, reviewer)
+    last = writer.calls[-1][1]
+    assert len(last) == 4 and "no seats" in last[3].content and "no chairs" not in last[3].content
+    sent = GameDraft.model_validate_json(last[2].content)
+    assert sorted(m.name for m in sent.modules) == ["core", "lift"] and sent.modules[1].code.endswith("chairs")
 
 
 async def test_a_first_build_needs_every_module(monkeypatch):

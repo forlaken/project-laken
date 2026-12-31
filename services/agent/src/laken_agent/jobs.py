@@ -13,7 +13,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -22,6 +22,7 @@ from .game import build_game
 from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets
 from .quests import check_quests
 from .translation import translate
+from .usage import counting
 from .world.repo import ProjectNotFound, WorldRepo
 
 log = logging.getLogger(__name__)
@@ -48,6 +49,9 @@ class GameVersion(BaseModel):
     version: int
     changes: list[str]
     created_at: datetime
+    tokens: dict[str, dict[str, int]] = Field(
+        default_factory=dict, description="Gemini tokens per model its Generate used"
+    )
 
 
 def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
@@ -60,6 +64,7 @@ def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
         version=game.get("version", 0),
         changes=game.get("changes", []),
         created_at=job.created_at,
+        tokens=(game.get("last_build") or {}).get("tokens") or {},
     )
 
 
@@ -124,21 +129,32 @@ async def run_job(
     """Compile the world at `job.world_version`, translate it into viewer settings and have `rules_llm` write its
     game (reviewed by `llm`), check its quests, and record the result on the job. Never raises."""
     try:
-        world = await repo.get_version(job.project_id, job.world_version)
-        manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
-        previous = await jobs.last_manifest(job.project_id)
-        if rules_llm is not None:
-            manifest = await translate(manifest, world, previous, rules_llm)
-        manifest = await asyncio.to_thread(check_quests, manifest)
-        if rules_llm is not None and llm is not None:
-            brief = await repo.get_brief(job.project_id)
-            plan = brief.render() if brief else ""
-            manifest = await build_game(manifest, previous, plan, rules_llm, llm, fast_llm or llm)
+        with counting() as tokens:  # every Gemini call of the job: translating the world and writing the game
+            manifest = await _generate(job, repo, jobs, search, llm, rules_llm, fast_llm)
+        if manifest.game and manifest.game.last_build:
+            last = {**manifest.game.last_build, "tokens": tokens}
+            manifest = manifest.model_copy(update={"game": manifest.game.model_copy(update={"last_build": last})})
     except Exception as e:
         log.warning("generation job %s failed", job.id, exc_info=True)
         await jobs.set_status(job.id, "failed", error=str(e))
     else:
         await jobs.set_status(job.id, "done", manifest=manifest.model_dump(mode="json"))
+
+
+async def _generate(
+    job: Job, repo: WorldRepo, jobs: JobStore, search: PropSearch, llm: Any, rules_llm: Any, fast_llm: Any
+) -> WorldManifest:
+    world = await repo.get_version(job.project_id, job.world_version)
+    manifest = compile_manifest(job.project_id, job.world_version, world, await match_assets(world, search))
+    previous = await jobs.last_manifest(job.project_id)
+    if rules_llm is not None:
+        manifest = await translate(manifest, world, previous, rules_llm)
+    manifest = await asyncio.to_thread(check_quests, manifest)
+    if rules_llm is not None and llm is not None:
+        brief = await repo.get_brief(job.project_id)
+        plan = brief.render() if brief else ""
+        manifest = await build_game(manifest, previous, plan, rules_llm, llm, fast_llm or llm)
+    return manifest
 
 
 async def run_worker(
@@ -353,6 +369,7 @@ class PgJobStore:
                 game["modules"].label("modules"),
                 game["version"].label("game_version"),
                 game["changes"].label("changes"),
+                game["last_build"]["tokens"].label("tokens"),
             )
             .where(j.c.project_id == project_id, j.c.status == "done")
             .order_by(j.c.created_at)
@@ -364,6 +381,7 @@ class PgJobStore:
             m = r._mapping
             job = Job(**{f: m[f] for f in Job.model_fields})
             game_data = {"modules": m["modules"], "version": m["game_version"], "changes": m["changes"] or []}
+            game_data["last_build"] = {"tokens": m["tokens"] or {}}
             found.append(_game_version(job, {"game": game_data}))
         return [g for g in found if g]
 

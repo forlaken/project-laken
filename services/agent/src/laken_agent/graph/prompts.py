@@ -219,6 +219,12 @@ PATCH_GUIDELINES = """Guidelines:
 """
 
 
+def _world(ctx: dict) -> str:
+    """The current world, first in every prompt after the persona: the same prefix across a turn's calls,
+    which Gemini caches and bills at a discount."""
+    return f"## Current world (version {ctx['version']})\n{ctx['world']}"
+
+
 def _context_block(ctx: dict) -> str:
     rules = "\n".join(f"- [{r['category']}] ({r['id']}) {r['text']}" for r in ctx["rules"]) or "(none yet)"
     props = "\n".join(f"- {p['id']}: {p['name']} — {p['description']}" for p in ctx["props"]) or "(none)"
@@ -230,8 +236,7 @@ def _context_block(ctx: dict) -> str:
         else ""
     )
     return (
-        f"{focus}## Current world (version {ctx['version']})\n{ctx['world']}\n\n"
-        f"## Locked creative rules (follow them; change one only when the user explicitly does)\n{rules}\n\n"
+        f"{focus}## Locked creative rules (follow them; change one only when the user explicitly does)\n{rules}\n\n"
         f"## Reusable props from the library relevant to this request\n{props}"
     )
 
@@ -244,6 +249,8 @@ def _retry(errors: list[str]) -> str:
 
 def route_prompt(ctx: dict) -> str:
     return f"""{PERSONA}
+
+{_world(ctx)}
 
 Decide how to handle the user's latest message.
 - "edit": the user wants to create or change something in the world (zones, characters, creatures, props,
@@ -259,6 +266,8 @@ Decide how to handle the user's latest message.
 def answer_prompt(ctx: dict) -> str:
     return f"""{PERSONA}
 
+{_world(ctx)}
+
 Answer the user's latest message conversationally and concisely, grounded in the world below.
 If they seem to want a change, describe what you would do and invite them to confirm.
 Nothing changes from this reply: never say you changed, saved or queued anything, and write no patches or tags.
@@ -268,6 +277,8 @@ Nothing changes from this reply: never say you changed, saved or queued anything
 
 def draft_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
+
+{_world(ctx)}
 
 Produce a WorldPatch that implements the user's latest request against the current world.
 {PATCH_GUIDELINES}{MECHANICS}
@@ -393,6 +404,8 @@ def _world_draft(brief: CreativeBrief) -> str:
 def scaffold_core_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
 
+{_world(ctx)}
+
 The user approved the game plan and world draft below. This is step 1 of building it on the empty world; the
 places, people and quests of each area are added in later steps. Produce a WorldPatch with only:
 - ADD_ZONE for the game's map (add a second zone only for a separate map, a cave or an interior, the plan needs).
@@ -417,6 +430,8 @@ places, people and quests of each area are added in later steps. Produce a World
 
 def scaffold_area_prompt(ctx: dict, brief: CreativeBrief, area: dict, errors: list[str]) -> str:
     return f"""{PERSONA}
+
+{_world(ctx)}
 
 You are building one area of an approved world: {area["id"]} ("{area["name"]}"), already in the world below.
 Produce a WorldPatch that adds, in this area only:
@@ -446,6 +461,8 @@ Produce a WorldPatch that adds, in this area only:
 
 def scaffold_quests_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> str:
     return f"""{PERSONA}
+
+{_world(ctx)}
 
 The world below is built from the approved plan and draft; this is the last step. Produce a WorldPatch with:
 - ADD_QUEST for the main quest, given by the key character the plan ties to it, and for each quest the plan's

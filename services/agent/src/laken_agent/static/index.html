@@ -331,7 +331,9 @@ function renderSide(builds, worldVersion) {
     const first = shown.filter(o => o.version === b.version).pop();  // the build that made this game version
     const what = b === first ? b.changes.map(c => c.replace(/ [(][0-9a-f]{8}[)]$/, "")).join("; ") || "First build"
       : "Same game as build " + b.version + ", with world changes up to version " + b.world_version;
-    x.append(el("b", "", "Build " + b.version + (same(b.version) ? " · world v" + b.world_version : "")), el("div", "note", what + " · " + when(b.created_at)));
+    const used = b === first && Object.keys(b.tokens || {}).length ? " · " + tokenText(b.tokens) : "";
+    x.append(el("b", "", "Build " + b.version + (same(b.version) ? " · world v" + b.world_version : "")), el("div", "note", what + " · " + when(b.created_at) + used));
+    if (used) x.title = Object.entries(b.tokens).map(([m, t]) => m + ": " + t.calls + " calls, " + t.input + " in (" + t.cached + " cached), " + t.output + " out (" + t.reasoning + " reasoning)").join("\n");
     r.append(x);
     if (b === current) r.append(el("span", "pill built", "current"));
     else {
@@ -382,7 +384,7 @@ async function refreshJob() {
   $("job").textContent = label;
   $("job").className = "pill " + (jobActive ? "generating" : job && job.status === "failed" ? "failed" : job ? "built" : "");
   const last = gameInfo.last_build || {};
-  $("job").title = last.kind ? "Last Generate: " + last.kind + " in " + last.seconds + " s" : "";
+  $("job").title = last.kind ? "Last Generate: " + last.kind + " in " + last.seconds + " s" + (last.tokens ? ", " + tokenText(last.tokens) : "") : "";
   const waiting = +($("generate").dataset.waiting || 0);
   $("generate").disabled = jobActive || !hasWorld || (!!gameInfo.version && !waiting);
   $("generate").textContent = jobActive ? "Generating…" : waiting ? "Generate " + waiting + " change" + (waiting > 1 ? "s" : "") : "Generate";
@@ -393,6 +395,12 @@ async function refreshJob() {
   if (was !== jobActive) { renderTree(); renderHead(); }
   if (jobActive) jobTimer = setTimeout(refreshJob, 1500);
   else if (job && job.finished_at && job.finished_at !== state.seenJob) { state.seenJob = job.finished_at; save(); refresh(); }
+}
+
+// Gemini tokens (input + output) over all models, e.g. "312k tokens"
+function tokenText(tokens) {
+  const n = Object.values(tokens).reduce((a, t) => a + t.input + t.output, 0);
+  return (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? Math.round(n / 1e3) + "k" : n) + " tokens";
 }
 
 async function generate() {

@@ -19,6 +19,7 @@ from .jobs import GameVersion, Job
 from .manifest import GameModule, match_assets, restore_manifest
 from .modules import parts
 from .runtime import Runtime, build_pg_runtime
+from .usage import counting
 from .world.apply import PatchError
 from .world.brief import CreativeBrief
 from .world.repo import ChatInfo, ProjectNotFound, VersionNotFound, WorldVersion
@@ -185,13 +186,19 @@ def create_app(
         if world.zones and (older is not None or await r.jobs.last_manifest(project_id) is not None):
             assets = await match_assets(world, r.memory.search_props)
             restored = restore_manifest(world, project_id, version, assets, older)
+            if restored.game and "tokens" in restored.game.last_build:  # a rollback calls no model
+                last = {k: v for k, v in restored.game.last_build.items() if k != "tokens"}
+                restored = restored.model_copy(update={"game": restored.game.model_copy(update={"last_build": last})})
             await r.jobs.publish(project_id, version, restored.model_dump(mode="json"))
         return {"version": version, "game": ((older or {}).get("game") or {}).get("version")}
 
     @app.post("/projects/{project_id}/chat")
     async def chat(project_id: Project, body: ChatRequest, request: Request) -> TurnResult:
         r = rt(request)
-        result = await r.runner.send(project_id, body.message, body.thread_id)
+        with counting() as tokens:
+            result = await r.runner.send(project_id, body.message, body.thread_id)
+        result.tokens = tokens
+        log.info("director turn on %s used %s", project_id, tokens)
         title = " ".join(body.message.split())
         await r.repo.save_chat(project_id, result.thread_id, title[:60] + ("…" if len(title) > 60 else ""))
         return result
@@ -206,7 +213,11 @@ def create_app(
 
     @app.post("/projects/{project_id}/chat/{thread_id}/resume")
     async def resume(project_id: Project, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:
-        return await rt(request).runner.resume(project_id, thread_id, body.value)
+        with counting() as tokens:
+            result = await rt(request).runner.resume(project_id, thread_id, body.value)
+        result.tokens = tokens
+        log.info("director turn on %s used %s", project_id, tokens)
+        return result
 
     @app.post("/projects/{project_id}/generate", status_code=202)
     async def generate(project_id: Project, request: Request) -> Job:

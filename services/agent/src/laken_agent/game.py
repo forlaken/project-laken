@@ -34,7 +34,7 @@ from .manifest import GameModule, Module, Param, Scenario, WorldManifest
 from .node import NodeError, run_node
 from .world.schema import GAME, Mechanic, Request
 
-MAX_ATTEMPTS = 4
+MAX_ATTEMPTS = 2
 CONTRACT = 3  # the apps/viewer/src/runtime.ts contract; games written for another are rebuilt
 PLAYTEST_SECONDS = 300
 MAX_SCENARIOS = 8  # per play test, plus an idle one
@@ -443,8 +443,11 @@ async def _write(
                 problem = "the reviewer didn't approve it: " + review.feedback
                 feedback = "The reviewer didn't approve it. Fix this:\n" + review.feedback
         log.warning("game attempt failed: %s", problem)
-        feedback += " Return only the modules you change; the others from your earlier answers are kept."
-        messages += [AIMessage(draft.model_dump_json()), HumanMessage(feedback)]
+        feedback += " Return only the modules you change; the others from your earlier answer are kept."
+        # only the newest code goes back, not every earlier attempt, so each retry costs about the same as the first
+        latest = changed | {m.name: m for m in draft.modules if m.name in failed}
+        draft = draft.model_copy(update={"modules": list(latest.values()), "scenarios": new_scenarios})
+        messages = [*messages[:2], AIMessage(draft.model_dump_json()), HumanMessage(feedback)]
     return None, problem
 
 
