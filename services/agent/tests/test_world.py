@@ -249,6 +249,54 @@ def test_npc_behavior_is_checked():
     assert any("only npcs and creatures" in e for e in validate_world(world))
 
 
+GOODS = [
+    {"op": "SET_ECONOMY", "economy": {"currency": "shillings", "start_money": 15}},
+    {"op": "SET_GOOD", "good": {"id": "rod", "name": "Oak rod", "price": 12}},
+    {
+        "op": "SET_SHOP",
+        "shop": {"id": "tackle", "name": "Tackle shop", "keeper": "npc_smith", "stock": [{"good": "rod"}]},
+    },
+]
+
+
+def test_shops_need_a_keeper_goods_and_a_currency():
+    world = apply_patch(base(), patch(*GOODS))
+    assert world.shops["tackle"].stock[0].good == "rod"
+    with pytest.raises(PatchError) as e:
+        apply_patch(base(), patch(*GOODS[1:]))
+    assert "shops and money rewards need the game's currency (SET_ECONOMY)" in e.value.errors
+    bad = {"op": "SET_SHOP", "shop": {"id": "xx", "name": "X", "keeper": "item_lantern", "stock": [{"good": "net"}]}}
+    with pytest.raises(PatchError) as e:
+        apply_patch(world, patch(bad))
+    assert "shop 'xx' keeper 'item_lantern' must be an existing npc" in e.value.errors
+    assert "shop 'xx' sells 'net', which is not a good (SET_GOOD it first)" in e.value.errors
+
+
+def test_removing_a_keeper_or_good_updates_shops_and_owned_goods_count_as_flags():
+    world = apply_patch(base(), patch(*GOODS))
+    assert (
+        "tackle"
+        not in apply_patch(
+            world,
+            patch(
+                {"op": "REMOVE_ENTITY", "entity_id": "item_lantern"}, {"op": "REMOVE_ENTITY", "entity_id": "npc_smith"}
+            ),
+        ).shops
+    )
+    quest = {
+        "id": "catch",
+        "title": "Big catch",
+        "giver": "npc_smith",
+        "requires": ["owns_rod"],
+        "steps": [{"kind": "talk", "target": "npc_smith"}],
+        "reward_money": 5,
+    }
+    world = apply_patch(world, patch({"op": "ADD_QUEST", "quest": quest}))
+    with pytest.raises(PatchError) as e:
+        apply_patch(world, patch({"op": "REMOVE_GOOD", "good_id": "rod"}))
+    assert any("owns_rod" in err for err in e.value.errors), "nothing sells the rod any more"
+
+
 def test_updating_only_reactions_keeps_the_routine():
     routine = {
         "activity": "wander",
@@ -267,3 +315,13 @@ def test_updating_only_reactions_keeps_the_routine():
     world = apply_patch(world, stored)
     b = world.entities["npc_smith"].behavior
     assert b.activity == "wander" and b.lines == ["Hello"] and len(b.schedule) == 1 and len(b.reactions) == 1
+
+
+def test_a_keeper_runs_one_shop():
+    second = {
+        "op": "SET_SHOP",
+        "shop": {"id": "bait", "name": "Bait", "keeper": "npc_smith", "stock": [{"good": "rod"}]},
+    }
+    with pytest.raises(PatchError) as e:
+        apply_patch(base(), patch(*GOODS, second))
+    assert "'npc_smith' already runs shop 'tackle'; give shop 'bait' its own keeper" in e.value.errors

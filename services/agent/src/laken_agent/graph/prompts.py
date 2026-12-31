@@ -69,6 +69,10 @@ every frame calls each update(dt) in that order (dt in seconds, at most 0.05) an
   game.mode is "dialogue". When a mechanic reaches a moment a quest step waits for (a quest step of kind "event"
   in the world data, e.g. "finished_run"), call game.story.emit("finished_run"). game.story.flags lists the
   world flags set so far, if a mechanic should change after a quest.
+- inventory, fixed code you never write: money, goods and shops run from the world data. game.story.owns(id)
+  and game.story.count(id) read the player's goods (e.g. a better rod casts further), game.story.give(id, n)
+  and game.story.take(id, n) change them, and game.story.earn(n) and game.story.pay(n) change money (pay
+  returns false if the player can't afford it). Use them for a mechanic's catches, bait or prizes.
 - npcs, fixed code you never write: characters with a behavior in the world data walk their routines on
   their own, so read entities[id].object.position each frame instead of assuming they stay put, and don't move
   them.
@@ -398,6 +402,7 @@ places, people and quests of each area are added in later steps. Produce a World
   with its spec from the draft, plus every landmark its spec needs in the world, as many as the spec counts:
   all of a race's checkpoints along its course, its start and finish gates, a lift's stations, a court.
 - LOCK_RULE ops for the art style, the genre and tone, and the core setting lore, so later edits stay consistent.
+- SET_ECONOMY with money named to fit the setting and a small starting purse, when the world has shops or rewards.
 - summary: one friendly sentence describing the world.
 {PATCH_GUIDELINES}{MECHANICS}
 
@@ -420,12 +425,13 @@ Produce a WorldPatch that adds, in this area only:
 - 6-12 "prop" entities that dress it the way such a place looks (stalls, crates, benches, lanterns, trees), using
   the library props listed below where they fit.
 - An "npc" for each of its people in the draft, placed near where they work or live, with behavior that matches
-- An "npc" for each of its people in the draft, placed near where they work or live, with behavior that matches
   their routine (a schedule between their workplace and home, wander, patrol) and 1-3 everyday passing lines.
   A key character is named as the plan names them and gets a SET_DIALOGUE of 2-4 nodes in the voice the plan
   gives them. Townsfolk are named by their role ("Baker", "Dock worker") and get a one-node dialogue about their
   work; give them no backstory. Quests and challenges come in a later step: don't add any, and give no
   reactions to flags yet.
+- For each shop among its places: SET_GOOD for 3-8 goods it sells, priced to fit the game's economy (cheap
+  everyday things, dearer gear that helps a mechanic), and SET_SHOP with the shop's keeper npc and that stock.
 - Every new id starts with "{area["id"]}_" so it can't clash with other areas being built at the same time.
 - summary: one sentence about the area.
 {PATCH_GUIDELINES}
@@ -444,10 +450,11 @@ def scaffold_quests_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -
 The world below is built from the approved plan and draft; this is the last step. Produce a WorldPatch with:
 - ADD_QUEST for the main quest, given by the key character the plan ties to it, and for each quest the plan's
   notes describe; invent no other story quests.
-- ADD_QUEST for each challenge in the draft, given by the townsperson whose role runs it, and a reward. A goal the
-  player must achieve (win, beat a time, land a catch) is an "event" step named for that result, e.g.
-  "regatta_won", which the mechanic reports; "use" only counts trying the mechanic, since it completes when the
-  player starts it.
+- ADD_QUEST for each challenge in the draft, given by the townsperson whose role runs it. A goal the player must
+  achieve (win, beat a time, land a catch) is an "event" step named for that result, e.g. "regatta_won", which
+  the mechanic reports; "use" only counts trying the mechanic, since it completes when the player starts it.
+- Each quest's reward: reward_money in the game's currency and/or reward_goods (existing goods, or SET_GOOD new
+  ones), with reward saying it in words.
 - UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done: send only
   behavior.reactions, and their routine, schedule and lines stay as they are.
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest

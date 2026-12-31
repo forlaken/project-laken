@@ -111,6 +111,8 @@ export interface Quest {
   requires?: string[]; // flags
   sets?: string[]; // flags set on completion
   reward?: string;
+  reward_money?: number;
+  reward_goods?: string[];
   return_to_giver?: boolean; // default true
 }
 
@@ -136,6 +138,28 @@ export interface Dialogue {
   start_when?: { requires: string[]; node: string }[];
 }
 
+/** Something the player can own; owning one sets the flag owns_<id>. */
+export interface Good {
+  id: string;
+  name: string;
+  description?: string;
+  kind?: string;
+  price: number;
+}
+
+export interface Shop {
+  id: string;
+  name: string;
+  keeper: string; // npc entity id
+  stock: { good: string; price?: number | null }[];
+  buys?: boolean; // default true: buys goods back for half their price
+}
+
+export interface Economy {
+  currency: string;
+  start_money: number;
+}
+
 export interface Manifest {
   schema_version: number;
   project_id: string;
@@ -146,6 +170,9 @@ export interface Manifest {
   requests?: ChangeRequest[];
   quests?: Quest[];
   dialogues?: Dialogue[];
+  goods?: Good[];
+  shops?: Shop[];
+  economy?: Economy | null;
   quest_problems?: string[]; // from the generation job's quest check: why a quest can't be finished
   translation_problems?: string[]; // units the translation stage left on the fixed layout, and why
   game?: Game | null; // the generated game GameFrame plays

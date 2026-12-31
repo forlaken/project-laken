@@ -117,6 +117,8 @@ class Quest(BaseModel):
     requires: list[Id] = Field(default=[], description="Flags that must be set before the giver offers it")
     sets: list[Id] = Field(default=[], description="Flags set when it's complete")
     reward: str = Field(default="", description="What the player gets, shown on completion")
+    reward_money: int = Field(default=0, description="Money paid on completion")
+    reward_goods: list[Id] = Field(default=[], description="Goods given on completion")
     return_to_giver: bool = Field(default=True, description="Talk to the giver again to complete it")
 
     def plan(self) -> list[QuestStep]:
@@ -205,6 +207,37 @@ class Request(BaseModel):
         return f"{self.module}: {self.text}" + (f" ({self.id})" if self.id else "")
 
 
+class Good(BaseModel):
+    """Something the player can own: sold in shops, given as quest rewards, checked by mechanics and dialogue.
+    Owning one sets the flag owns_<id>."""
+
+    id: Id
+    name: str
+    description: str = ""
+    kind: Literal["gear", "consumable", "material", "collectible", "key"] = "gear"
+    price: int = Field(default=0, description="Base price in the game's currency")
+
+
+class StockItem(BaseModel):
+    good: Id
+    price: int | None = Field(None, description="This shop's price, if not the good's")
+
+
+class Shop(BaseModel):
+    """Run by an npc: talking to the keeper offers to browse, buy and sell. The fixed shop system does the rest."""
+
+    id: Id
+    name: str
+    keeper: Id = Field(description="The npc entity who runs it")
+    stock: list[StockItem]
+    buys: bool = Field(default=True, description="Buys the player's goods for half their price")
+
+
+class Economy(BaseModel):
+    currency: str = Field(default="coins", description="What money is called, fitting the setting")
+    start_money: int = Field(default=20, description="What the player starts with")
+
+
 class WorldState(BaseModel):
     zones: dict[str, Zone] = {}
     entities: dict[str, Entity] = {}
@@ -212,6 +245,9 @@ class WorldState(BaseModel):
     dialogues: dict[str, DialogueGraph] = {}
     rules: dict[str, Rule] = {}
     mechanics: dict[str, Mechanic] = {}
+    goods: dict[str, Good] = {}
+    shops: dict[str, Shop] = {}
+    economy: Economy | None = None  # None: the game has no money
     requests: list[Request] = []  # oldest first
 
     @model_validator(mode="before")
@@ -293,6 +329,8 @@ class UpdateQuest(BaseModel):
     requires: list[Id] | None = None
     sets: list[Id] | None = None
     reward: str | None = None
+    reward_money: int | None = None
+    reward_goods: list[Id] | None = None
     return_to_giver: bool | None = None
 
 
@@ -331,6 +369,31 @@ class RemoveMechanic(BaseModel):
     mechanic_id: Id
 
 
+class SetGood(BaseModel):
+    op: Literal["SET_GOOD"]
+    good: Good
+
+
+class RemoveGood(BaseModel):
+    op: Literal["REMOVE_GOOD"]
+    good_id: Id
+
+
+class SetShop(BaseModel):
+    op: Literal["SET_SHOP"]
+    shop: Shop
+
+
+class RemoveShop(BaseModel):
+    op: Literal["REMOVE_SHOP"]
+    shop_id: Id
+
+
+class SetEconomy(BaseModel):
+    op: Literal["SET_ECONOMY"]
+    economy: Economy
+
+
 class AddRequest(BaseModel):
     """Ask for a change to how the game plays or looks; built on the next Generate."""
 
@@ -356,12 +419,26 @@ PatchOp = Annotated[
     | UnlockRule
     | SetMechanic
     | RemoveMechanic
+    | SetGood
+    | RemoveGood
+    | SetShop
+    | RemoveShop
+    | SetEconomy
     | AddRequest,
     Field(discriminator="op"),
 ]
 
 DESTRUCTIVE_OPS = frozenset(
-    {"REMOVE_ZONE", "REMOVE_ENTITY", "REMOVE_QUEST", "REMOVE_DIALOGUE", "UNLOCK_RULE", "REMOVE_MECHANIC"}
+    {
+        "REMOVE_ZONE",
+        "REMOVE_ENTITY",
+        "REMOVE_QUEST",
+        "REMOVE_DIALOGUE",
+        "UNLOCK_RULE",
+        "REMOVE_MECHANIC",
+        "REMOVE_GOOD",
+        "REMOVE_SHOP",
+    }
 )
 
 
