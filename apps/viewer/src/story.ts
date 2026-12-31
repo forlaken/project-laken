@@ -42,7 +42,8 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
   let talking: { who: Instance; node: DialogueNode; before: string } | null = null;
   let lastMode = game.mode;
   const inside = new Set<string>();
-  let shopping: { shop: Shop; selling: boolean } | null = null;
+  let shopping: { shop: Shop; selling: boolean; page: number } | null = null;
+  const PAGE = 9;
   let bagOpen = false;
   const markers = new Map<string, THREE.Mesh>();
   const marker = (color: string) => new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.7, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color }));
@@ -79,15 +80,24 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
     save(p);
     redraw();
   };
+  const tradeList = () => (!shopping ? [] : shopping.selling ? sellable(m, p, shopping.shop) : shopping.shop.stock.map((s) => s.good));
+  const onPage = (list: string[]) => {
+    if (!shopping) return [];
+    shopping.page = Math.min(shopping.page, Math.max(0, Math.ceil(list.length / PAGE) - 1)); // selling can empty a page
+    return list.slice(shopping.page * PAGE, (shopping.page + 1) * PAGE);
+  };
   const wares = () => {
     if (!shopping) return;
     const { shop, selling } = shopping;
-    const rows = selling
-      ? sellable(m, p, shop).map((g, i) => `<div>${i + 1}. ${esc(nameOfGood(m, g))} ×${count(p, g)}: ${sellPrice(m, g)}</div>`)
-      : shop.stock.map((s, i) => `<div>${i + 1}. ${esc(nameOfGood(m, s.good))}: ${priceIn(m, shop, s.good)}${count(p, s.good) ? ` (have ${count(p, s.good)})` : ""}</div>`);
+    const rows = onPage(tradeList()).map((g, i) =>
+      selling
+        ? `<div>${i + 1}. ${esc(nameOfGood(m, g))} ×${count(p, g)}: ${sellPrice(m, g)}</div>`
+        : `<div>${i + 1}. ${esc(nameOfGood(m, g))}: ${priceIn(m, shop, g)}${count(p, g) ? ` (have ${count(p, g)})` : ""}</div>`,
+    );
+    const more = tradeList().length > PAGE ? ` · N: more (page ${shopping.page + 1}/${Math.ceil(tradeList().length / PAGE)})` : "";
     const head = `<b>${esc(shop.name)}</b><div>${selling ? "Sell" : "Buy"} · you have ${money(m, p)} ${esc(currency(m))}</div>`;
     ui.panel("dialogue", head + (rows.join("") || "<div>Nothing to sell</div>"));
-    ui.prompt(`1-9: ${selling ? "sell" : "buy"}${shop.buys === false ? "" : ` · S: ${selling ? "buy" : "sell"}`} · E: leave`);
+    ui.prompt(`1-9: ${selling ? "sell" : "buy"}${more}${shop.buys === false ? "" : ` · S: ${selling ? "buy" : "sell"}`} · E: leave`);
   };
   const happen = (h: Happening) => {
     const r = advance(m, p, h);
@@ -123,7 +133,7 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
     talking = { who, node: node ?? { id: "", speaker: who.name, text: "", choices: [] }, before: game.mode };
     game.mode = "dialogue";
     if (node) show(node);
-    else ((shopping = { shop: shop!, selling: false }), wares());
+    else ((shopping = { shop: shop!, selling: false, page: 0 }), wares());
   };
 
   redraw();
@@ -138,10 +148,12 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
     update() {
       if (talking && shopping) {
         const { shop, selling } = shopping;
-        const list = selling ? sellable(m, p, shop) : shop.stock.map((s) => s.good);
+        const all = tradeList();
+        const list = onPage(all);
         const pick = list.findIndex((_, i) => game.input.pressed(`Digit${i + 1}`));
         if (game.input.pressed("KeyE") || game.input.pressed("Escape")) close();
-        else if (game.input.pressed("KeyS") && shop.buys !== false) shopping.selling = !selling;
+        else if (game.input.pressed("KeyS") && shop.buys !== false) Object.assign(shopping, { selling: !selling, page: 0 });
+        else if (game.input.pressed("KeyN") && all.length > PAGE) shopping.page = (shopping.page + 1) % Math.ceil(all.length / PAGE);
         else if (pick >= 0) {
           const t = selling ? sell(m, p, shop, list[pick]) : buy(m, p, shop, list[pick]);
           commit(t.progress, t.note);
@@ -151,7 +163,7 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
       }
       if (talking) {
         const shop = shopOf(m, talking.who.id);
-        if (shop && game.input.pressed("KeyB")) return ((shopping = { shop, selling: false }), wares());
+        if (shop && game.input.pressed("KeyB")) return ((shopping = { shop, selling: false, page: 0 }), wares());
         const choices = choicesOf(talking.node, p);
         const pick = choices.findIndex((_, i) => game.input.pressed(`Digit${i + 1}`));
         if (game.input.pressed("KeyE") || game.input.pressed("Escape")) close();
