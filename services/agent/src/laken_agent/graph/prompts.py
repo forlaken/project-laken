@@ -101,7 +101,8 @@ rewritten when it doesn't need to be. You get the game's modules, each with a su
 (current value and range), the mechanics, and the request.
 - tune: changing params alone does everything asked (the lift is too slow, less grip, camera further back, jump
   higher). settings: each param to change (module, param, new value inside its range). If no param covers it,
-  or the value it needs is outside the range, it isn't a tune.
+  or the value it needs is outside the range, it isn't a tune. A new key, control, action or behaviour (hold
+  Ctrl to tuck, press F to wave) is never a tune, even if a param is related: it needs code.
 - edit: the code of existing modules must change (new behaviour or controls in a mechanic, a bug, a new rule).
   modules: the ones to rewrite, as few as possible.
 - add: something the game has no module for (a new activity, vehicle or system). modules: the new module's
