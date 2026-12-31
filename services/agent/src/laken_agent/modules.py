@@ -1,0 +1,120 @@
+"""The game's parts as the sidebar lists them: what each is, its status, its change requests, and the changes made
+to it from other chats. Built from the world, the current game and the world's history, with no model calls."""
+
+from .manifest import GameModule
+from .world.repo import WorldVersion
+from .world.schema import GAME, WorldState
+from .world.topics import op_topics, request_topic
+
+
+def _part(topic: str, group: str, kind: str, name: str, description: str, parent: str | None = None, facts=()):
+    return {
+        "topic": topic,
+        "group": group,
+        "kind": kind,
+        "name": name,
+        "description": description,
+        "parent": parent,
+        "facts": [list(f) for f in facts if f[1]],
+        "settings": [],
+        "requests": [],
+        "activity": [],
+        "status": "built",
+    }
+
+
+def parts(world: WorldState, game: GameModule, history: list[WorldVersion], generated: int | None) -> list[dict]:
+    """Each part with its chat topic; `generated` is the world version the current game was built from."""
+    ents = world.entities
+    name = lambda eid: ents[eid].name if eid in ents else eid
+    found = [
+        _part(
+            GAME,
+            "game",
+            "Game",
+            "Player, camera & controls",
+            "Walking, jumping, the camera, the controls and the HUD.",
+            facts=[("Controls", game.controls)],
+        )
+    ]
+    for m in world.mechanics.values():
+        found.append(_part(f"mechanic-{m.id}", "mechanic", "Mechanic", m.name, m.description))
+    for e in ents.values():
+        parent = f"entity-{e.placement.near}" if e.placement.near in ents else None
+        kind = {"hero": "Player character", "npc": "Character"}.get(e.type, e.type.capitalize())
+        found.append(_part(f"entity-{e.id}", "world", kind, e.name, e.description, parent))
+    for q in world.quests.values():
+        found.append(
+            _part(
+                f"quest-{q.id}",
+                "story",
+                "Quest",
+                q.title,
+                q.description,
+                facts=[("Given by", name(q.giver)), ("Goal", name(q.target_entity))],
+            )
+        )
+    for d in world.dialogues.values():
+        found.append(
+            _part(
+                f"dialogue-{d.id}",
+                "story",
+                "Dialogue",
+                f"{name(d.entity_id)}'s dialogue",
+                f"What {name(d.entity_id)} says.",
+                facts=[("Lines", str(len(d.nodes)))],
+            )
+        )
+    by_topic = {p["topic"]: p for p in found}
+
+    modules = {m.name: m for m in game.modules}
+    for p in found:
+        module = modules.get("core" if p["topic"] == GAME else p["topic"].removeprefix("mechanic-"))
+        if p["group"] in ("game", "mechanic"):
+            if module:
+                p["settings"] = [[s.name, s.value, s.unit] for s in module.params]
+                p["facts"].insert(0, ["Built in", f"game v{game.version}"])
+            else:
+                p["status"] = "none"
+
+    asked_in, changed = {}, {}
+    for v in history[1:]:
+        patch = v.patch or {}
+        source = (patch.get("source") or "").split("~")[0] or None
+        for op in patch.get("ops", []):
+            if op.get("op") == "ADD_REQUEST" and (op.get("classified") or {}).get("id"):
+                asked_in[op["classified"]["id"]] = source
+            for t in op_topics(op):
+                changed[t] = v.version
+                if t in by_topic and source and source != t:
+                    entry = {"version": v.version, "from": source, "summary": v.summary}
+                    if entry not in by_topic[t]["activity"]:
+                        by_topic[t]["activity"].append(entry)
+
+    built, failed = set(game.built), game.failed
+    for q in world.requests:
+        p = by_topic.get(request_topic(q.module))
+        if p is None:
+            continue
+        status = "built" if q.key in built else "failed" if q.key in failed else "waiting"
+        source = asked_in.get(q.id)
+        p["requests"].append(
+            {
+                "text": q.text,
+                "kind": q.kind,
+                "status": status,
+                "reason": failed.get(q.key),
+                "note": q.note,
+                "from": source if source != p["topic"] else None,
+            }
+        )
+    for p in found:
+        if generated is None and p["status"] == "built":
+            p["status"] = "none"
+        if any(r["status"] == "waiting" for r in p["requests"]) or (
+            p["status"] != "none" and generated is not None and changed.get(p["topic"], 0) > generated
+        ):
+            p["status"] = "waiting"
+        elif p["requests"] and p["requests"][-1]["status"] == "failed":
+            p["status"] = "failed"
+    return found
