@@ -210,7 +210,8 @@ def route_prompt(ctx: dict) -> str:
 
 Decide how to handle the user's latest message.
 - "edit": the user wants to create or change something in the world (zones, characters, creatures, props,
-  items, landmarks, quests, dialogue) or wants a lasting style/lore/gameplay decision recorded.
+  items, landmarks, quests, dialogue), or in the game (mechanics, controls, physics, camera, HUD, including
+  asking to retry a change that failed), or wants a lasting style/lore/gameplay decision recorded.
 - "clarify": an edit is intended but a creative decision is genuinely missing and cannot be reasonably
   assumed. Ask exactly one short question. Prefer sensible defaults over asking.
 - "answer": a question or discussion that changes nothing.
@@ -223,6 +224,7 @@ def answer_prompt(ctx: dict) -> str:
 
 Answer the user's latest message conversationally and concisely, grounded in the world below.
 If they seem to want a change, describe what you would do and invite them to confirm.
+Nothing changes from this reply: never say you changed, saved or queued anything, and write no patches or tags.
 
 {_context_block(ctx)}"""
 
