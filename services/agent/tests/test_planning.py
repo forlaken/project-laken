@@ -62,6 +62,7 @@ CORE = {
         {"op": "ADD_ENTITY", "entity": {"id": "area_village", "zone_id": "village", "type": "area", "name": "Village"}},
         BUILD["ops"][2],
         BUILD["ops"][5],
+        {"op": "SET_MECHANIC", "mechanic": {"id": "fishing", "name": "Fishing from the dock", "spec": "Cast, reel"}},
     ],
 }
 AREA = {
@@ -70,7 +71,19 @@ AREA = {
 }
 QUESTS = {
     "summary": "The lure quest",
-    "ops": [BUILD["ops"][3], {"op": "ADD_QUEST", "quest": {**BUILD["ops"][4]["quest"], "giver": "area_village_bram"}}],
+    "ops": [
+        BUILD["ops"][3],
+        {"op": "ADD_QUEST", "quest": {**BUILD["ops"][4]["quest"], "giver": "area_village_bram"}},
+        {
+            "op": "ADD_QUEST",
+            "quest": {
+                "id": "biggest_catch",
+                "title": "Biggest catch",
+                "giver": "area_village_bram",
+                "steps": [{"kind": "event", "target": "biggest_catch_landed"}],
+            },
+        },
+    ],
 }
 
 
@@ -135,7 +148,7 @@ async def test_review_changes_then_build():
                 PlanTurn(mood="foggy dawn", reply="Added foggy dawns. Anything else, or build?"),
                 PlanTurn(ready_to_build=True, reply="Building now!"),
             ],
-            WorldDraft: [DRAFT],
+            WorldDraft: [DRAFT, DRAFT],
             WorldPatch: [CORE, AREA, QUESTS],
         }
     )
@@ -145,6 +158,7 @@ async def test_review_changes_then_build():
     assert first.phase == "review"
     second = await rt.runner.send(pid, "make it foggy at dawn", first.thread_id)
     assert second.phase == "review" and (await rt.repo.get_brief(pid)).mood == "foggy dawn"
+    assert "Tackle shop" in second.replies[-1], "a changed plan shows its redrawn world draft"
     third = await rt.runner.send(pid, "build it", first.thread_id)
     assert third.outcome["status"] == "committed" and third.outcome["version"] == 1
     assert third.phase == "built" and "world is ready" in third.replies[-1]
@@ -155,6 +169,24 @@ async def test_review_changes_then_build():
     world = (await rt.repo.get_state(pid))[1]
     assert {"area_village", "area_village_bram", "item_lure"} <= set(world.entities) and "quest_lure" in world.quests
     assert [r.id for r in await rt.memory.relevant_rules(pid, "style")] == ["style"]
+
+
+async def test_changing_the_plan_while_asking_to_build_shows_the_redrawn_draft_first():
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [
+                PlanTurn(**FULL, summarized=True, reply="Plan..."),
+                PlanTurn(mood="stormy", ready_to_build=True, reply="Building now!"),
+            ],
+            WorldDraft: [DRAFT, DRAFT],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    second = await rt.runner.send(pid, "make it stormy and build it", first.thread_id)
+    assert second.phase == "review" and second.outcome is None and "Tackle shop" in second.replies[-1]
+    assert "WorldPatch" not in [name for name, _ in llm.calls]
 
 
 async def test_after_build_uses_edit_flow():

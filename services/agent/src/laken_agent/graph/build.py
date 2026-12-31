@@ -179,12 +179,14 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
         )
         summary_shown = brief.status == "review"
+        before = brief.render()
         brief = brief.merge(turn)
         complete = not brief.missing()
-        # Build only once every required item is known and the user has seen the summary.
-        if complete and turn.ready_to_build and summary_shown:
-            if not brief.draft:
-                brief = await draft_world(state, brief)
+        # Build only once every required item is known and the user has seen the summary and the world draft as
+        # they stand: a turn that changes the plan or re-summarizes it shows the redrawn draft first.
+        changed = brief.render() != before
+        seen = summary_shown and brief.draft and not turn.summarized and not changed
+        if complete and turn.ready_to_build and seen:
             await deps.repo.save_brief(pid, brief)
             context = {**state["context"], "props": await search_props(brief.render())}
             return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
@@ -192,10 +194,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         # When the user asks to build too early, the model's reply would claim a build that isn't happening.
         if turn.ready_to_build and not complete:
             reply = f"Before I build, I still need {', '.join(brief.missing())}. Tell me, or I can pick something."
-        elif complete and turn.ready_to_build and not (summary_shown or turn.summarized):
+        elif complete and turn.ready_to_build and not (seen or turn.summarized):
             reply = _plan_summary(brief)
         reviewed = complete and (summary_shown or turn.summarized or reply != turn.reply)
-        if complete and (turn.summarized or reply != turn.reply):
+        if complete and (
+            turn.summarized or reply != turn.reply or (summary_shown and (changed or turn.ready_to_build))
+        ):
             brief = await draft_world(state, brief)
             reply += f"\n\n{brief.draft.render()}\n\nAnything to add or change, or shall I build it?"
         brief = brief.model_copy(update={"status": "review" if reviewed else "interviewing"})
@@ -250,12 +254,17 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         brief = CreativeBrief.model_validate(state["brief"])
         _, world = await deps.repo.get_state(state["project_id"])
 
+        draft = brief.draft or WorldDraft(areas=[])
+
         def has_hero(w: WorldState) -> list[str]:
-            return (
-                []
-                if any(e.type == "hero" for e in w.entities.values())
-                else ["the first build needs a hero entity for the player character"]
+            errors = (
+                [] if any(e.type == "hero" for e in w.entities.values()) else ["the first build needs a hero entity"]
             )
+            areas = {e.name.lower() for e in w.entities.values() if e.type == "area"}
+            errors += [f"no area entity named '{a.name}'" for a in draft.areas if a.name.lower() not in areas]
+            mechanics = {m.name.lower() for m in w.mechanics.values()}
+            errors += [f"no SET_MECHANIC for '{m.name}'" for m in draft.mechanics if m.name.lower() not in mechanics]
+            return errors
 
         core, world = await step(state, world, lambda c, e: prompts.scaffold_core_prompt(c, brief, e), has_hero)
         areas = [op.entity for op in core.ops if isinstance(op, AddEntity) and op.entity.type == "area"]
@@ -274,7 +283,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             patches.append(patch)
 
         def has_quest(w: WorldState) -> list[str]:
-            return [] if w.quests else ["the first build needs the main quest (ADD_QUEST)"]
+            if not w.quests:
+                return ["the first build needs the main quest (ADD_QUEST)"]
+            wanted = 1 + len(draft.challenges)
+            if len(w.quests) < wanted:
+                return [f"{len(w.quests)} quests: add the main quest and one per challenge in the draft ({wanted})"]
+            return []
 
         quests, world = await step(state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest)
         patches.append(quests)

@@ -424,7 +424,8 @@ Produce a WorldPatch that adds, in this area only:
   their routine (a schedule between their workplace and home, wander, patrol) and 1-3 everyday passing lines.
   A key character is named as the plan names them and gets a SET_DIALOGUE of 2-4 nodes in the voice the plan
   gives them. Townsfolk are named by their role ("Baker", "Dock worker") and get a one-node dialogue about their
-  work; give them no backstory. Quests and challenges come in a later step: don't add any.
+  work; give them no backstory. Quests and challenges come in a later step: don't add any, and give no
+  reactions to flags yet.
 - Every new id starts with "{area["id"]}_" so it can't clash with other areas being built at the same time.
 - summary: one sentence about the area.
 {PATCH_GUIDELINES}
@@ -443,8 +444,11 @@ def scaffold_quests_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -
 The world below is built from the approved plan and draft; this is the last step. Produce a WorldPatch with:
 - ADD_QUEST for the main quest, given by the key character the plan ties to it, and for each quest the plan's
   notes describe; invent no other story quests.
-- ADD_QUEST for each challenge in the draft, given by the townsperson whose role runs it, with "use" or "event"
-  steps on its mechanic and a reward.
+- ADD_QUEST for each challenge in the draft, given by the townsperson whose role runs it, and a reward. A goal the
+  player must achieve (win, beat a time, land a catch) is an "event" step named for that result, e.g.
+  "regatta_won", which the mechanic reports; "use" only counts trying the mechanic, since it completes when the
+  player starts it.
+- UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done.
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest
   needs that doesn't exist yet.
 - SET_DIALOGUE replacing each giver's dialogue (same id) so its lines set up and react to its quests, keeping the
