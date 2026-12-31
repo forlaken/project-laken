@@ -2,7 +2,16 @@ from fakes import HashEmbedding, ScriptedLLM
 
 from laken_agent.graph.build import RouteDecision
 from laken_agent.runtime import build_memory_runtime
-from laken_agent.world.brief import CreativeBrief, PlanTurn
+from laken_agent.world.brief import (
+    CreativeBrief,
+    DraftArea,
+    DraftChallenge,
+    DraftPerson,
+    DraftPlace,
+    MechanicSpec,
+    PlanTurn,
+    WorldDraft,
+)
 from laken_agent.world.schema import WorldPatch
 
 FULL = {
@@ -28,6 +37,52 @@ BUILD = {
             "quest": {"id": "quest_lure", "title": "Find the lure", "giver": "npc_bram", "target_entity": "item_lure"},
         },
         {"op": "LOCK_RULE", "rule": {"id": "style", "category": "art_style", "text": "Watercolor"}},
+    ],
+}
+
+DRAFT = WorldDraft(
+    areas=[
+        DraftArea(
+            name="Village",
+            description="Stilt houses over the misty lake",
+            places=[DraftPlace(name="Tackle shop", kind="shop", description="Rods and bait", sells="bait")],
+            people=[DraftPerson(role="old fisherman", character="Bram", routine="Fishes at dawn")],
+        )
+    ],
+    mechanics=[MechanicSpec(name="fishing from the dock", spec="Cast, wait for a bite, reel against line tension")],
+    challenges=[
+        DraftChallenge(name="Biggest catch", mechanic="fishing from the dock", summary="Run by the dockmaster")
+    ],
+    questions=["Who stole the lure?"],
+)
+CORE = {
+    "summary": "A misty fishing village",
+    "ops": [
+        BUILD["ops"][0],
+        {"op": "ADD_ENTITY", "entity": {"id": "area_village", "zone_id": "village", "type": "area", "name": "Village"}},
+        BUILD["ops"][2],
+        BUILD["ops"][5],
+        {"op": "SET_MECHANIC", "mechanic": {"id": "fishing", "name": "Fishing from the dock", "spec": "Cast, reel"}},
+    ],
+}
+AREA = {
+    "summary": "The village",
+    "ops": [{**BUILD["ops"][1], "entity": {**BUILD["ops"][1]["entity"], "id": "area_village_bram"}}],
+}
+QUESTS = {
+    "summary": "The lure quest",
+    "ops": [
+        BUILD["ops"][3],
+        {"op": "ADD_QUEST", "quest": {**BUILD["ops"][4]["quest"], "giver": "area_village_bram"}},
+        {
+            "op": "ADD_QUEST",
+            "quest": {
+                "id": "biggest_catch",
+                "title": "Biggest catch",
+                "giver": "area_village_bram",
+                "steps": [{"kind": "event", "target": "biggest_catch_landed"}],
+            },
+        },
     ],
 }
 
@@ -58,16 +113,20 @@ async def test_interview_continues_while_items_missing():
 
 async def test_build_request_before_summary_does_not_build():
     turns = [PlanTurn(**FULL, ready_to_build=True, reply="Here's the plan... build it?", summarized=True)]
-    rt = runtime(ScriptedLLM({PlanTurn: turns}))
+    rt = runtime(ScriptedLLM({PlanTurn: turns, WorldDraft: [DRAFT]}))
     pid = await rt.repo.create_project("t")
     result = await rt.runner.send(pid, "everything at once, build it")
     assert result.phase == "review" and result.outcome is None
+    reply = result.replies[0]
+    assert "Tackle shop (shop, sells bait)" in reply and "reel against line tension" in reply
+    assert "Bram, old fisherman: Fishes at dawn" in reply and "Who stole the lure?" in reply
+    assert (await rt.repo.get_brief(pid)).draft == DRAFT
     assert (await rt.repo.get_state(pid))[0] == 0
 
 
 async def test_build_request_without_summary_shows_the_plan_instead_of_claiming_a_build():
     turns = [PlanTurn(**FULL, ready_to_build=True, reply="Building it now!")]
-    rt = runtime(ScriptedLLM({PlanTurn: turns}))
+    rt = runtime(ScriptedLLM({PlanTurn: turns, WorldDraft: [DRAFT]}))
     pid = await rt.repo.create_project("t")
     result = await rt.runner.send(pid, "everything at once, build it")
     assert result.phase == "review" and result.outcome is None
@@ -89,7 +148,8 @@ async def test_review_changes_then_build():
                 PlanTurn(mood="foggy dawn", reply="Added foggy dawns. Anything else, or build?"),
                 PlanTurn(ready_to_build=True, reply="Building now!"),
             ],
-            WorldPatch: [BUILD],
+            WorldDraft: [DRAFT, DRAFT],
+            WorldPatch: [CORE, AREA, QUESTS],
         }
     )
     rt = runtime(llm)
@@ -98,12 +158,35 @@ async def test_review_changes_then_build():
     assert first.phase == "review"
     second = await rt.runner.send(pid, "make it foggy at dawn", first.thread_id)
     assert second.phase == "review" and (await rt.repo.get_brief(pid)).mood == "foggy dawn"
+    assert "Tackle shop" in second.replies[-1], "a changed plan shows its redrawn world draft"
     third = await rt.runner.send(pid, "build it", first.thread_id)
     assert third.outcome["status"] == "committed" and third.outcome["version"] == 1
     assert third.phase == "built" and "world is ready" in third.replies[-1]
-    build_call = next(msgs for name, msgs in llm.calls if name == "WorldPatch")
-    assert "foggy dawn" in build_call[0].content and "approved" in build_call[0].content
+    core, area, quests = [msgs[0].content for name, msgs in llm.calls if name == "WorldPatch"]
+    assert "foggy dawn" in core and "approved" in core and "Tackle shop" in core
+    assert 'area_village ("Village")' in area and '"area_village_"' in area
+    assert "ADD_QUEST for the main quest" in quests and "area_village_bram" in quests
+    world = (await rt.repo.get_state(pid))[1]
+    assert {"area_village", "area_village_bram", "item_lure"} <= set(world.entities) and "quest_lure" in world.quests
     assert [r.id for r in await rt.memory.relevant_rules(pid, "style")] == ["style"]
+
+
+async def test_changing_the_plan_while_asking_to_build_shows_the_redrawn_draft_first():
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [
+                PlanTurn(**FULL, summarized=True, reply="Plan..."),
+                PlanTurn(mood="stormy", ready_to_build=True, reply="Building now!"),
+            ],
+            WorldDraft: [DRAFT, DRAFT],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    second = await rt.runner.send(pid, "make it stormy and build it", first.thread_id)
+    assert second.phase == "review" and second.outcome is None and "Tackle shop" in second.replies[-1]
+    assert "WorldPatch" not in [name for name, _ in llm.calls]
 
 
 async def test_after_build_uses_edit_flow():
@@ -121,11 +204,13 @@ async def test_existing_world_without_brief_skips_planning():
 
 
 async def test_build_without_hero_or_quest_is_redrafted():
-    incomplete = {"summary": "zone only", "ops": BUILD["ops"][:2]}
+    no_hero = {"summary": "zone only", "ops": [op for op in CORE["ops"] if op is not BUILD["ops"][2]]}
+    no_quest = {"summary": "only the item", "ops": [BUILD["ops"][3]]}
     llm = ScriptedLLM(
         {
             PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
-            WorldPatch: [incomplete, BUILD],
+            WorldDraft: [DRAFT],
+            WorldPatch: [no_hero, CORE, AREA, no_quest, QUESTS],
         }
     )
     rt = runtime(llm)
@@ -133,8 +218,40 @@ async def test_build_without_hero_or_quest_is_redrafted():
     first = await rt.runner.send(pid, "everything")
     result = await rt.runner.send(pid, "build it", first.thread_id)
     assert result.outcome["status"] == "committed"
-    redraft = [msgs for name, msgs in llm.calls if name == "WorldPatch"][1]
-    assert "needs a hero" in redraft[0].content and "needs the main quest" in redraft[0].content
+    prompts = [msgs[0].content for name, msgs in llm.calls if name == "WorldPatch"]
+    assert "needs a hero" in prompts[1] and "needs the main quest" in prompts[4]
+
+
+async def test_areas_that_clash_are_drafted_again_on_top_of_each_other():
+    core = {
+        **CORE,
+        "ops": [
+            *CORE["ops"],
+            {**CORE["ops"][1], "entity": {**CORE["ops"][1]["entity"], "id": "area_dock", "name": "Dock"}},
+        ],
+    }
+    clash = {"summary": "dock", "ops": AREA["ops"]}
+    dock = {
+        "summary": "dock",
+        "ops": [
+            {
+                "op": "ADD_ENTITY",
+                "entity": {"id": "area_dock_pier", "zone_id": "village", "type": "landmark", "name": "Pier"},
+            }
+        ],
+    }
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [core, AREA, clash, dock, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    assert {"area_village_bram", "area_dock_pier"} <= set((await rt.repo.get_state(pid))[1].entities)
 
 
 async def test_saved_world_with_unfinished_brief_uses_edit_flow():

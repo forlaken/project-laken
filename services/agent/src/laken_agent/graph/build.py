@@ -1,5 +1,6 @@
 """The Creative Director as a LangGraph state machine."""
 
+import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
@@ -18,9 +19,9 @@ from laken_agent.graph.structured import structured
 from ..changes import classify
 from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
-from ..world.brief import BriefFields, CreativeBrief, PlanTurn
+from ..world.brief import BriefFields, CreativeBrief, PlanTurn, WorldDraft
 from ..world.repo import WorldRepo
-from ..world.schema import AddRequest, Request, WorldPatch, WorldState
+from ..world.schema import AddEntity, AddRequest, Request, WorldPatch, WorldState
 from ..world.topics import Topic, describe
 from . import prompts
 
@@ -53,6 +54,7 @@ class AgentState(TypedDict, total=False):
     attempts: int
     outcome: dict | None
     topic: dict | None  # set in topic chats, see world/topics.py
+    adds: list[str]  # new mechanics an edit adds, confirmed before they're saved
     thread_id: str
 
 
@@ -163,6 +165,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     def after_load(state: AgentState) -> str:
         return "plan" if state.get("mode") == "plan" else "route"
 
+    async def draft_world(state: AgentState, brief: CreativeBrief) -> CreativeBrief:
+        """The brief with its world draft drawn, or redrawn with the user's latest changes."""
+        draft = await structured(deps.llm, WorldDraft, loose=True).ainvoke(
+            [SystemMessage(prompts.world_draft_prompt(brief)), *history(state)]
+        )
+        return brief.model_copy(update={"draft": draft})
+
     async def plan(state: AgentState) -> dict:
         pid = state["project_id"]
         brief = CreativeBrief.model_validate(state["brief"])
@@ -170,10 +179,14 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
         )
         summary_shown = brief.status == "review"
+        before = brief.render()
         brief = brief.merge(turn)
         complete = not brief.missing()
-        # Build only once every required item is known and the user has seen the summary.
-        if complete and turn.ready_to_build and summary_shown:
+        # Build only once every required item is known and the user has seen the summary and the world draft as
+        # they stand: a turn that changes the plan or re-summarizes it shows the redrawn draft first.
+        changed = brief.render() != before
+        seen = summary_shown and brief.draft and not turn.summarized and not changed
+        if complete and turn.ready_to_build and seen:
             await deps.repo.save_brief(pid, brief)
             context = {**state["context"], "props": await search_props(brief.render())}
             return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
@@ -181,9 +194,14 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         # When the user asks to build too early, the model's reply would claim a build that isn't happening.
         if turn.ready_to_build and not complete:
             reply = f"Before I build, I still need {', '.join(brief.missing())}. Tell me, or I can pick something."
-        elif complete and turn.ready_to_build and not (summary_shown or turn.summarized):
+        elif complete and turn.ready_to_build and not (seen or turn.summarized):
             reply = _plan_summary(brief)
         reviewed = complete and (summary_shown or turn.summarized or reply != turn.reply)
+        if complete and (
+            turn.summarized or reply != turn.reply or (summary_shown and (changed or turn.ready_to_build))
+        ):
+            brief = await draft_world(state, brief)
+            reply += f"\n\n{brief.draft.render()}\n\nAnything to add or change, or shall I build it?"
         brief = brief.model_copy(update={"status": "review" if reviewed else "interviewing"})
         await deps.repo.save_brief(pid, brief)
         return {"messages": [AIMessage(reply)], "brief": brief.model_dump(mode="json")}
@@ -208,24 +226,89 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         reply = interrupt({"type": "clarify", "question": question})
         return {"messages": [AIMessage(question), HumanMessage(str(reply))]}
 
+    def dump_draft(patch: WorldPatch) -> dict:
+        """Only the fields the model wrote, so a partial update keeps what it leaves out once revalidated."""
+        return patch.model_dump(mode="json", exclude_unset=True)
+
     async def answer(state: AgentState) -> dict:
         msg = await deps.llm.ainvoke([SystemMessage(prompts.answer_prompt(state["context"])), *history(state)])
         return {"messages": [AIMessage(str(msg.text))]}
+
+    async def step(state: AgentState, world: WorldState, prompt: Callable[[dict, list[str]], str], check=None):
+        """One step of building the world: a patch drafted against `world`, redrafted with its errors."""
+        errors: list[str] = []
+        for _ in range(deps.max_draft_attempts):
+            ctx = {**state["context"], "world": prompts.dump_world(world)}
+            try:
+                patch = await structured(deps.llm, WorldPatch).ainvoke(
+                    [SystemMessage(prompt(ctx, errors)), *history(state)]
+                )
+                after = apply_patch(world, patch)
+                errors = check(after) if check else []
+            except (OutputParserException, ValidationError) as e:
+                errors = [f"output did not match the WorldPatch schema: {e}"]
+            except PatchError as e:
+                errors = e.errors
+            if not errors:
+                return patch, after
+        raise PatchError(errors)
+
+    async def scaffold(state: AgentState) -> WorldPatch:
+        """The approved plan and world draft built in steps: the map, then each area at once, then the quests."""
+        brief = CreativeBrief.model_validate(state["brief"])
+        _, world = await deps.repo.get_state(state["project_id"])
+
+        draft = brief.draft or WorldDraft(areas=[])
+
+        def has_hero(w: WorldState) -> list[str]:
+            errors = (
+                [] if any(e.type == "hero" for e in w.entities.values()) else ["the first build needs a hero entity"]
+            )
+            areas = {e.name.lower() for e in w.entities.values() if e.type == "area"}
+            errors += [f"no area entity named '{a.name}'" for a in draft.areas if a.name.lower() not in areas]
+            mechanics = {m.name.lower() for m in w.mechanics.values()}
+            errors += [f"no SET_MECHANIC for '{m.name}'" for m in draft.mechanics if m.name.lower() not in mechanics]
+            return errors
+
+        core, world = await step(state, world, lambda c, e: prompts.scaffold_core_prompt(c, brief, e), has_hero)
+        areas = [op.entity for op in core.ops if isinstance(op, AddEntity) and op.entity.type == "area"]
+
+        async def area(a, w):
+            props = await search_props(f"{a.name} {a.description}")
+            prompt = lambda c, e: prompts.scaffold_area_prompt({**c, "props": props}, brief, a.model_dump(), e)
+            return await step({**state, "context": {**state["context"], "props": props}}, w, prompt)
+
+        patches = [core]
+        for a, (patch, _) in zip(areas, await asyncio.gather(*(area(a, world) for a in areas))):
+            try:
+                world = apply_patch(world, patch)
+            except PatchError:  # clashes with an area drafted beside it: draft it again on top of them
+                patch, world = await area(a, world)
+            patches.append(patch)
+
+        def has_quest(w: WorldState) -> list[str]:
+            if not w.quests:
+                return ["the first build needs the main quest (ADD_QUEST)"]
+            wanted = 1 + len(draft.challenges)
+            if len(w.quests) < wanted:
+                return [f"{len(w.quests)} quests: add the main quest and one per challenge in the draft ({wanted})"]
+            return []
+
+        quests, world = await step(state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest)
+        patches.append(quests)
+        return WorldPatch(summary=core.summary, ops=[op for p in patches for op in p.ops])
 
     async def draft_patch(state: AgentState) -> dict:
         attempts = state.get("attempts", 0) + 1
         errors = state.get("errors", [])
         brief = CreativeBrief.model_validate(state.get("brief") or {})
-        if state.get("mode") == "build":
-            model, system = (
-                WorldPatch,
-                SystemMessage(prompts.build_prompt(state["context"], brief, errors)),
-            )
-        else:
-            model, system = (
-                EditDraft,
-                SystemMessage(prompts.draft_prompt(state["context"], brief, errors)),
-            )
+        if state.get("mode") == "build":  # each step retries itself; a failed build is reported, not rebuilt
+            try:
+                patch = await scaffold(state)
+            except PatchError as e:
+                return {"draft": None, "attempts": deps.max_draft_attempts, "errors": e.errors}
+            return {"draft": dump_draft(patch), "attempts": attempts, "errors": []}
+        model, system = EditDraft, SystemMessage(prompts.draft_prompt(state["context"], brief, errors))
         try:
             patch = await structured(deps.llm, model).ainvoke([system, *history(state)])
         except (
@@ -233,7 +316,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             ValidationError,
         ) as e:  # malformed model output is fed back as a validation error
             return {"draft": None, "attempts": attempts, "errors": [f"output did not match the WorldPatch schema: {e}"]}
-        return {"draft": patch.model_dump(mode="json"), "attempts": attempts, "errors": []}
+        return {"draft": dump_draft(patch), "attempts": attempts, "errors": []}
 
     async def validate(state: AgentState) -> dict:
         if state.get("draft") is None:
@@ -244,18 +327,19 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             built = apply_patch(world, patch)
         except PatchError as e:
             return {"errors": e.errors}
+        if state.get("mode") != "build":
+            return {"errors": [], "adds": [m.name for m in built.mechanics.values() if m.id not in world.mechanics]}
         errors = []
-        if state.get("mode") == "build":
-            if not any(e.type == "hero" for e in built.entities.values()):
-                errors.append("the first build needs a hero entity for the player character")
-            if not built.quests:
-                errors.append("the first build needs the main quest (ADD_QUEST)")
-        return {"errors": errors}
+        if not any(e.type == "hero" for e in built.entities.values()):
+            errors.append("the first build needs a hero entity for the player character")
+        if not built.quests:
+            errors.append("the first build needs the main quest (ADD_QUEST)")
+        return {"errors": errors, "adds": []}
 
     def after_validate(state: AgentState) -> str:
         if state.get("errors"):
             return "draft_patch" if state["attempts"] < deps.max_draft_attempts else "respond"
-        if WorldPatch.model_validate(state["draft"]).destructive_ops:
+        if WorldPatch.model_validate(state["draft"]).destructive_ops or state.get("adds"):
             return "confirm"
         return "commit"
 
@@ -266,6 +350,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 "type": "confirm",
                 "summary": patch.summary,
                 "destructive_ops": [op.model_dump(mode="json") for op in patch.destructive_ops],
+                "adds": state.get("adds", []),
             }
         )
         return {} if _is_approval(reply) else {"outcome": {"status": "cancelled"}}

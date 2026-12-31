@@ -119,7 +119,8 @@ def mechanic_key(m: Mechanic) -> str:
 
 
 def _ask(m: Mechanic) -> str:
-    return f"the mechanic {m.name} ({m.id}), module {module_of(m.id)}: {m.description}"
+    spec = f" Design to build in full: {m.spec}" if m.spec else ""
+    return f"the mechanic {m.name} ({m.id}), module {module_of(m.id)}: {m.description}{spec}"
 
 
 def _request_ask(r: Request) -> str:

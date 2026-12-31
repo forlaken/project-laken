@@ -477,7 +477,8 @@ function renderPending() {
     const yes = el("button", "", "Apply"), no = el("button", "secondary", "Cancel");
     bar.append(yes, no);
     actionBar = bar;
-    add("director", pending.summary + "  This removes: " + removed + ".", bar);
+    const adds = (pending.adds || []).length ? "  This adds the new mechanic " + pending.adds.join(", ") + ", built on the next Generate." : "";
+    add("director", pending.summary + (removed ? "  This removes: " + removed + "." : "") + adds, bar);
     yes.onclick = () => submit(true, "Apply");
     no.onclick = () => submit(false, "Cancel");
   } else if (pending && pending.type === "clarify") {

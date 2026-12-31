@@ -247,3 +247,23 @@ def test_npc_behavior_is_checked():
     assert any("goes to 'cave'" in e for e in validate_world(world))
     world.entities["lift"].behavior = world.entities["jo"].behavior
     assert any("only npcs and creatures" in e for e in validate_world(world))
+
+
+def test_updating_only_reactions_keeps_the_routine():
+    routine = {
+        "activity": "wander",
+        "at": "item_lantern",
+        "lines": ["Hello"],
+        "schedule": [{"from_hour": 8, "at": "item_lantern"}],
+    }
+    world = apply_patch(base(), patch({"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": routine}))
+    reaction = {"requires": ["helped"], "line": "Thanks!"}
+    quest = {"id": "help", "title": "Help", "giver": "npc_smith", "steps": [{"kind": "talk", "target": "npc_smith"}]}
+    update = patch(
+        {"op": "ADD_QUEST", "quest": {**quest, "sets": ["helped"]}},
+        {"op": "UPDATE_ENTITY", "entity_id": "npc_smith", "behavior": {"reactions": [reaction]}},
+    )
+    stored = WorldPatch.model_validate(update.model_dump(mode="json", exclude_unset=True))  # as the graph keeps drafts
+    world = apply_patch(world, stored)
+    b = world.entities["npc_smith"].behavior
+    assert b.activity == "wander" and b.lines == ["Hello"] and len(b.schedule) == 1 and len(b.reactions) == 1

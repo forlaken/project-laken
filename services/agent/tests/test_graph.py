@@ -91,6 +91,22 @@ async def test_destructive_edit_needs_confirmation():
     assert "npc_smith" not in (await rt.repo.get_state(pid))[1].entities
 
 
+async def test_new_mechanic_is_confirmed_before_it_is_saved():
+    race = {"op": "SET_MECHANIC", "mechanic": {"id": "race", "name": "racing", "spec": "1 km course, 4 rivals"}}
+    gate = {"op": "ADD_ENTITY", "entity": {"id": "race_start", "zone_id": "cove", "type": "landmark", "name": "Start"}}
+    llm = ScriptedLLM(
+        {RouteDecision: [EDIT, EDIT], EditDraft: [patch("setup", ZONE), patch("Added a race", race, gate)]}
+    )
+    rt = runtime(llm)
+    pid = await built_project(rt)
+    setup = await rt.runner.send(pid, "setup")
+    pending = await rt.runner.send(pid, "add a race", setup.thread_id)
+    assert pending.interrupt["type"] == "confirm" and pending.interrupt["adds"] == ["racing"]
+    approved = await rt.runner.resume(pid, setup.thread_id, "yes")
+    assert approved.outcome["version"] == 2
+    assert (await rt.repo.get_state(pid))[1].mechanics["race"].spec == "1 km course, 4 rivals"
+
+
 async def test_answer_path_changes_nothing():
     llm = ScriptedLLM({RouteDecision: [RouteDecision(intent="answer")]}, answers=["The world is empty so far."])
     rt = runtime(llm)
@@ -169,7 +185,9 @@ async def test_requests_are_saved_with_their_kind_and_the_reply_says_what_genera
     pid = await built_project(rt)
     manifest, game = _with_game(pid, "core", "lift", "dialogue")
     await rt.jobs.publish(pid, 0, {**manifest, "rules": [], "game": game})
-    result = await rt.runner.send(pid, "make the chairs swing")
+    pending = await rt.runner.send(pid, "make the chairs swing")
+    assert pending.interrupt["adds"] == ["riding the lift"]
+    result = await rt.runner.resume(pid, pending.thread_id, "yes")
     _, world = await rt.repo.get_state(pid)
     assert [(r.text, r.kind, r.modules) for r in world.requests] == [("chairs swing in the wind", "edit", ["lift"])]
     assert "On the next Generate" in result.replies[0] and "only the lift part is rewritten" in result.replies[0]
