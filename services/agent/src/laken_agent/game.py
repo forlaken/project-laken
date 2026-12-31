@@ -183,7 +183,12 @@ async def _change(
     mechanics = {m.id for m in manifest.mechanics}
     added = [m for m in manifest.mechanics if module_of(m.id) not in names and mechanic_key(m) not in game.failed]
     present = [mechanic_key(m) for m in manifest.mechanics if module_of(m.id) in names and mechanic_key(m) not in done]
-    added_parts = {n for r in manifest.requests if r.kind == "add" and r.key in game.built for n in r.modules}
+    added_parts = {
+        n
+        for r in manifest.requests
+        if r.kind == "add" and r.key in game.built and _valid(r, manifest)
+        for n in r.modules
+    }
     removed = sorted(n for n in names if n not in (CORE, DIALOGUE) and n not in mechanics | added_parts)
     tunes = [r for r in requests if r.kind == "tune"]
     code = [r for r in requests if r.kind in ("edit", "add")]
