@@ -330,7 +330,7 @@ async def _write(
     world = manifest.model_dump(mode="json", exclude={"game", "requests"})
     task = f"## The plan\n{plan}\n\n## The manifest\n{json.dumps(world)}\n\n"
     if base and any(m.exposes is None for m in base):  # games built before modules' exposes were recorded
-        base = _exposing(base, (await _playtest(base, manifest, [])).get("exposes", {}))
+        base = _exposing(base, (await _playtest(base, manifest, [])).get("exposes", {}), probe=True)
     if base:
         rewrite = [m for m in base if m.name in scope]
         task += f"## The game's modules\n{index(GameModule(modules=base))}\n\n"
@@ -393,9 +393,11 @@ async def _write(
     return None, problem
 
 
-def _exposing(modules: list[Module], exposes: dict) -> list[Module]:
-    """`modules` with what the play test saw each put on `game`."""
-    return [m.model_copy(update={"exposes": exposes.get(m.name, {})}) for m in modules]
+def _exposing(modules: list[Module], exposes: dict, probe: bool = False) -> list[Module]:
+    """`modules` with what the play test saw each put on `game`; a probe leaves unseen ones to try again."""
+    return [
+        m.model_copy(update={"exposes": exposes.get(m.name, m.exposes if probe else m.exposes or {})}) for m in modules
+    ]
 
 
 async def _playtest(modules: list[Module], manifest: WorldManifest, scenarios: list[Scenario]) -> dict:

@@ -39,6 +39,7 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
     .catch(() => false);
   if (!started) {
     const status = await page.evaluate(() => window.laken.status());
+    exposes = status.exposes ?? exposes;
     problems.push(`${scenario.name}: start() didn't finish: ${status.errors[0] ?? `still running after ${START_MS / 1000}s`}`);
     await page.close();
     break; // every scenario starts the same way
