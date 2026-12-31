@@ -20,9 +20,10 @@ from ..changes import classify
 from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
 from ..world.brief import BriefFields, CreativeBrief, PlanTurn, WorldDraft
+from ..world.focus import focus_world
 from ..world.repo import WorldRepo
 from ..world.schema import AddEntity, AddRequest, Request, WorldPatch, WorldState
-from ..world.topics import Topic, describe
+from ..world.topics import Topic, describe, members
 from . import prompts
 
 HISTORY_WINDOW = 20
@@ -146,12 +147,15 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         planning = brief.status != "built" and not has_world
         rules = [] if planning else await deps.memory.relevant_rules(pid, query)
         topic = state.get("topic")
+        about = Topic.model_validate(topic) if topic else None
+        focus_ids = (members(world, about.id) if about.kind == "entity" else {about.id}) if about else set()
+        asked = " ".join(str(m.text) for m in history(state) if isinstance(m, HumanMessage))
         return {
             "brief": brief.model_dump(mode="json"),
             "mode": "plan" if planning else "edit",
             "context": {
                 "version": version,
-                "world": prompts.dump_world(world),
+                "world": prompts.dump_world(world) if planning else focus_world(world, asked, focus_ids),
                 "rules": [r.model_dump() for r in rules],
                 "props": [] if planning else await search_props(query),
                 "topic": describe(Topic.model_validate(topic), world) if topic and not planning else None,
