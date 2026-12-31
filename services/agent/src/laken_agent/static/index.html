@@ -333,8 +333,7 @@ function renderSide(builds, worldVersion) {
       : "Same game as build " + b.version + ", with world changes up to version " + b.world_version;
     const used = b === first && Object.keys(b.tokens || {}).length ? " · " + tokenText(b.tokens) : "";
     x.append(el("b", "", "Build " + b.version + (same(b.version) ? " · world v" + b.world_version : "")), el("div", "note", what + " · " + when(b.created_at) + used));
-    if (used) x.title = Object.entries(b.tokens).map(([m, t]) => m + ": " + t.calls + " calls, " + t.input + " in (" + t.cached + " cached), " + t.output + " out (" + t.reasoning + " reasoning)").join("
-");
+    if (used) x.title = Object.entries(b.tokens).map(([m, t]) => m + ": " + t.calls + " calls, " + t.input + " in (" + t.cached + " cached), " + t.output + " out (" + t.reasoning + " reasoning)").join("\n");
     r.append(x);
     if (b === current) r.append(el("span", "pill built", "current"));
     else {
