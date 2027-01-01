@@ -160,6 +160,15 @@ export interface Economy {
   start_money: number;
 }
 
+/** The map the viewer plays: the one asked for, else the hero's, else the first. The player starts at the hero's
+ * spot on the hero's own map and at the map's spawn elsewhere. */
+export function mapOf(manifest: Manifest, id?: string | null): { zone: Zone; start: Point } {
+  const hero = manifest.instances.find((i) => i.type === "hero");
+  const zone =
+    manifest.zones.find((z) => z.id === id) ?? manifest.zones.find((z) => z.id === hero?.zone_id) ?? manifest.zones[0];
+  return { zone, start: hero && hero.zone_id === zone.id ? hero.position : zone.spawn };
+}
+
 export interface Manifest {
   schema_version: number;
   project_id: string;

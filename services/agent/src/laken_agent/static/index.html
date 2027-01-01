@@ -395,6 +395,7 @@ async function refresh() {
   ]);
   if (pid !== state.pid) return;
   brief = b; chats = saved; gameInfo = game; parts = list;
+  latestBuild = builds.reduce((a, x) => (!a || a.created_at < x.created_at ? x : a), null);
   hasWorld = Object.keys(world.world.zones || {}).length > 0;
   $("gamename").textContent = brief.title || state.name || "Untitled game";
   // the Whole game chat is the first main chat, also when this browser hasn't opened it before
@@ -580,6 +581,7 @@ function start() {
 
 // --- Studio: Ideation → Building ⇄ Art. Art is stored per object and never changes size, position or collision.
 let art = null, lastJob = null, artTimer = null, pick = null;
+let latestBuild = null; // the newest finished build: the view plays it while a Generate runs or after one fails
 const ART_GROUPS = [["Characters", ["hero", "npc", "creature"]], ["Buildings", ["landmark"]], ["Props and items", ["prop", "item"]]];
 const ART_STATUS = {ok: ["built", "has a model"], approved: ["waiting", "approved, no model yet"], concept: ["waiting", "concept to approve"],
   drafted: ["waiting", "draft"], review: ["failed", "type changed: review"], empty: [null, "no look yet"]};
@@ -606,17 +608,19 @@ function renderPhases() {
 }
 // The game view inside the studio: the latest build, as wireframe (Building) or textured with approved art.
 function renderView() {
-  const done = lastJob && lastJob.status === "done";
-  $("view").hidden = !done;
-  if (!done) return;
+  const shown = latestBuild;
+  $("view").hidden = !shown;
+  if (!shown) return;
   $("viewframe").hidden = !!state.hideView; $("view").style.height = state.hideView ? "auto" : "";
   $("viewhide").textContent = state.hideView ? "Show view" : "Hide view";
   const look = state.view || (phase() === "art" ? "textured" : "wire");
   document.querySelectorAll("#view .seg button").forEach(b => b.classList.toggle("on", b.dataset.v === look));
-  const q = {project: state.pid, job: lastJob.id};
+  const q = {project: state.pid, job: shown.job_id};
   if (look === "textured") q.view = "textured";
   const src = "/play/?" + new URLSearchParams(q) + (look === "textured" && art ? "&art=" + art.version : "");
-  $("viewname").textContent = "Build " + (gameInfo.version || 1) + " · " + (look === "textured" ? "textured" : "wireframe");
+  const next = jobActive ? " · building the next version…"
+    : lastJob && lastJob.status === "failed" ? " · the last Generate failed, so this is the last good build" : "";
+  $("viewname").textContent = "Playing build " + shown.version + " · " + (look === "textured" ? "textured" : "wireframe") + next;
   $("viewtab").href = src;
   if ($("viewframe").dataset.src !== src) { $("viewframe").dataset.src = src; $("viewframe").src = src; }
 }

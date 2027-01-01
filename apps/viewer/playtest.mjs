@@ -9,12 +9,20 @@ import { runtimePage } from "./src/runtimePage.ts";
 
 const RUNTIME = new URL("../../services/agent/src/laken_agent/static/play/runtime.js", import.meta.url);
 const START_MS = 15000; // for start() to finish
-const IDLE = { name: "idle", steps: [{ keys: [], seconds: 3 }], expect: "the game shows the world and the player" };
+const IDLE = { name: "idle", steps: [{ keys: [], seconds: 3 }], expect: "the game shows the world and the player", still: true };
+const MOVED_M = 1; // further than this with no key pressed: the game moves the player by itself
 
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const { game, manifest, scenarios } = JSON.parse(input);
 const html = runtimePage(await readFile(RUNTIME, "utf8"));
+// every other map loads too, with the player standing still in it
+const hero = manifest.instances?.find((i) => i.type === "hero");
+const home = hero?.zone_id ?? manifest.zones?.[0]?.id;
+const MAPS = (manifest.zones ?? [])
+  .filter((z) => z.id !== home)
+  .slice(0, 4)
+  .map((z) => ({ ...IDLE, name: `map ${z.name}`, map: z.id, expect: `the ${z.name} map shows with the player in it` }));
 const browser = await chromium.launch({
   executablePath: process.env.LAKEN_CHROME || undefined,
   chromiumSandbox: true, // drafts are untrusted until reviewed
@@ -24,7 +32,7 @@ const browser = await chromium.launch({
 const problems = [];
 let exposes = {};
 const results = [];
-for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
+for (const scenario of [IDLE, ...MAPS, ...(scenarios ?? []).slice(0, 8)]) {
   const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e.stack || e)));
@@ -32,7 +40,7 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
   await page.setContent(html);
   await page.waitForFunction(() => window.laken);
   // not awaited: a start() that never finishes is caught by the wait below
-  await page.evaluate(([m, g]) => void window.laken.run(m, g), [manifest, game]);
+  await page.evaluate(([m, g, map]) => void window.laken.run(m, g, null, null, map), [manifest, game, scenario.map ?? null]);
   const started = await page
     .waitForFunction(() => window.laken.status().started || window.laken.status().errors.length, null, { timeout: START_MS })
     .then(() => page.evaluate(() => window.laken.status().started))
@@ -44,7 +52,7 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
     await page.close();
     break; // every scenario starts the same way
   }
-  const before = await page.evaluate(() => window.laken.status().frames);
+  const { frames: before, state: first } = await page.evaluate(() => window.laken.status());
   let seconds = 0;
   for (const step of scenario.steps ?? []) {
     const keys = step.keys ?? [];
@@ -60,6 +68,12 @@ for (const scenario of [IDLE, ...(scenarios ?? []).slice(0, 8)]) {
   const fps = (status.frames - before) / Math.max(seconds, 0.1);
   const errs = [...new Set([...status.errors, ...errors])].slice(0, 3);
   for (const e of errs) problems.push(`${scenario.name}: ${e.split("\n").slice(0, 3).join(" | ")}`);
+  const [from, to] = [first?.player, status.state?.player];
+  if (scenario.still && from && to) {
+    const moved = Math.hypot(to[0] - from[0], to[2] - from[2]);
+    if (moved > MOVED_M) problems.push(`${scenario.name}: the player moved ${moved.toFixed(1)} m by itself with no key pressed`);
+    if (to[1] < from[1] - 2) problems.push(`${scenario.name}: the player fell ${(from[1] - to[1]).toFixed(1)} m by itself`);
+  }
   if (fps < 5) problems.push(`${scenario.name}: the game froze (${fps.toFixed(1)} frames per second)`);
   const screenshot = (await page.screenshot({ type: "jpeg", quality: 60 })).toString("base64");
   results.push({ name: scenario.name, expect: scenario.expect, steps: scenario.steps, state: status.state, errors: errs, screenshot });
