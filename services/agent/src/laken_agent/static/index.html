@@ -870,6 +870,7 @@ addEventListener("message", (e) => {
     if (!p) return add("system", "That isn't in the world data any more: Generate to update the game view.");
     if (baseOf(currentThread()) !== p.topic) openChat(p.topic);
   } else if (Array.isArray(d.at)) {
+    if (phase() === "art") return add("system", "Things are placed in Building: switch to Building, then pick the spot again.");
     const area = d.area && partOf("entity-" + d.area), map = zones[d.map];
     if (baseOf(currentThread()) !== (area ? area.topic : "game") || state.board) openChat(area ? area.topic : null);
     box.value = "At x " + d.at[0] + ", z " + d.at[1] + (area ? " near " + area.name : "")
