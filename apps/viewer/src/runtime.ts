@@ -159,7 +159,7 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement,
   const height = (x: number, z: number) => surfaceAt(ground, x, z);
   scene.background = new THREE.Color("#0b1020");
   scene.fog = new THREE.Fog("#0b1020", 60, ground.look.fog || zone.terrain.size);
-  scene.add(new THREE.Mesh(terrainGeometry(ground), new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true })));
+  const land = scene.add(new THREE.Mesh(terrainGeometry(ground), new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true }))).children.at(-1)!;
   ground.features.forEach((f, i) => {
     if (f.kind !== "lake") return;
     const lake = new THREE.Mesh(new THREE.CircleGeometry(f.width, 48).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: ground.look.water }));
@@ -201,7 +201,7 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement,
   const spawn = new THREE.Vector3(sx, height(sx, sz), sz);
   const lakes = ground.features.flatMap((f, i) => (f.kind === "lake" ? [{ f, level: ground.levels[i] }] : []));
   const water = (x: number, z: number) => lakes.some(({ f, level }) => Math.hypot(x - f.points[0].x, z - f.points[0].z) < f.width && height(x, z) < level);
-  return { zone, height, entities, spawn, tags, water };
+  return { zone, height, entities, spawn, tags, water, land };
 }
 
 /** A building's placeholder in its box: walls, a four-sided roof and a door on the front (+Z). */
@@ -232,6 +232,60 @@ function placeTags(tags: Tag[], camera: THREE.Camera) {
   }
 }
 
+/**
+ * Pick mode: the entity under the mouse is outlined, and a click tells the studio what was picked (laken:picked): an
+ * entity by id, or a spot on the ground with the nearest area. Esc leaves pick mode (laken:picking). Returns a per-frame
+ * call that keeps the outline on a moving entity and drops it when pick mode ends.
+ */
+function pickIn(canvas: HTMLCanvasElement, camera: THREE.Camera, scene: THREE.Scene, world: ReturnType<typeof buildWorld>) {
+  const ray = new THREE.Raycaster();
+  const pickable = Object.values(world.entities).filter((e) => e.instance.type !== "hero" && e.instance.type !== "area");
+  const outline = new THREE.BoxHelper(new THREE.Object3D(), "#facc15");
+  outline.visible = false;
+  scene.add(outline);
+  let hovered: Entity | null = null;
+  const aim = (e: MouseEvent) => {
+    const r = canvas.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+  };
+  const entityAt = (): Entity | null => {
+    for (const hit of ray.intersectObjects(pickable.map((p) => p.object).filter((o) => o.visible), true)) {
+      for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (world.entities[o.name]?.object === o) return world.entities[o.name];
+    }
+    return null;
+  };
+  canvas.addEventListener("pointermove", (e) => {
+    if (!picking) return;
+    aim(e);
+    hovered = entityAt();
+    canvas.style.cursor = hovered ? "pointer" : "crosshair";
+  });
+  canvas.addEventListener("click", (e) => {
+    if (!picking) return;
+    aim(e);
+    const map = world.zone.id;
+    const picked = entityAt();
+    if (picked) return parent.postMessage({ type: "laken:picked", id: picked.instance.id, map }, "*");
+    const ground = ray.intersectObject(world.land)[0]?.point;
+    if (!ground) return;
+    const areas = Object.values(world.entities).filter((a) => a.instance.type === "area");
+    const dist = (a: Entity) => Math.hypot(a.object.position.x - ground.x, a.object.position.z - ground.z);
+    const area = areas.sort((a, b) => dist(a) - dist(b))[0];
+    parent.postMessage({ type: "laken:picked", id: null, map, at: [Math.round(ground.x), Math.round(ground.z)], area: area?.instance.id ?? null }, "*");
+  });
+  addEventListener("keydown", (e) => {
+    if (!picking || e.code !== "Escape") return;
+    picking = false;
+    parent.postMessage({ type: "laken:picking", on: false }, "*");
+  });
+  return () => {
+    if (!picking) hovered = null;
+    if (!picking && canvas.style.cursor) canvas.style.cursor = "";
+    outline.visible = !!hovered;
+    if (hovered) outline.setFromObject(hovered.object);
+  };
+}
+
 function makeInput(canvas: HTMLCanvasElement): Input & { endFrame(): void } {
   const held = new Set<string>(), fresh = new Set<string>();
   let dx = 0, dy = 0;
@@ -241,7 +295,7 @@ function makeInput(canvas: HTMLCanvasElement): Input & { endFrame(): void } {
   });
   addEventListener("keyup", (e) => held.delete(e.code));
   addEventListener("blur", () => held.clear());
-  canvas.addEventListener("click", () => canvas.requestPointerLock?.());
+  canvas.addEventListener("click", () => picking || canvas.requestPointerLock?.());
   addEventListener("mousemove", (e) => {
     if (document.pointerLockElement !== canvas) return;
     dx += e.movementX;
@@ -309,6 +363,7 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
+let picking = false; // the studio's pick mode: the mouse is free, and clicking the world opens its chat in the studio
 let focus: string | null = null; // the entity the studio asked to show: the player is put beside it, once
 let focusMap: string | null = null; // its map, travelled to when it isn't on this one
 
@@ -371,6 +426,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
         throw new Error(`${m.name}: ${(e as Error)?.stack || e}`);
       }
     }
+    const stopPicking = pickIn(canvas, camera, scene, world);
     const you = shared.player?.object;
     if (you) solids.push({ id: "player", at: you.position, hx: 0.35, hz: 0.35, angle: 0, height: 1.8, round: true, moves: true });
     // The hero's model moves to the player in place of its placeholder, unless the player's body is hidden (first
@@ -455,6 +511,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
         parent.postMessage({ type: "laken:shown" }, "*");
         canvas.focus();
       }
+      stopPicking();
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
     });
@@ -490,6 +547,10 @@ Object.assign(window, { laken: { run, status: snapshot } });
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
     run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null, e.data.map ?? null);
+  if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:pick") {
+    picking = !!e.data.on;
+    if (picking) document.exitPointerLock?.();
+  }
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:focus")
     [focus, focusMap] = typeof e.data.id === "string" ? [e.data.id, typeof e.data.map === "string" ? e.data.map : null] : [null, null];
 });
