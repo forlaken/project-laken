@@ -46,6 +46,7 @@ export function startStory(
   // settled against this build: a quest shortened since the save finishes instead of pointing past its steps
   const settled = saved?.quests && saved.flags ? advance(m, saved, {}) : { progress: fresh(), notes: [] };
   let p: Progress = settled.progress;
+  if (saved && JSON.stringify(p) !== JSON.stringify(saved)) save(p); // quests this build settles on load
   settled.notes.forEach((n) => ui.toast(n));
   let talking: { who: Instance; node: DialogueNode; before: string } | null = null;
   let lastMode = game.mode;
