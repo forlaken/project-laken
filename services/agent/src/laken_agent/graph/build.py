@@ -129,6 +129,25 @@ def without_requirements(patch: WorldPatch, flags: set[str]) -> WorldPatch:
     return WorldPatch.model_validate(out)
 
 
+DANGLING = re.compile(r"entity '([^']+)' references unknown dialogue '([^']+)'$")
+
+
+def without_dialogue_refs(patch: WorldPatch, refs: set[tuple[str, str]]) -> WorldPatch:
+    """The patch without the given entities' references to dialogues that don't exist."""
+
+    def clean(v):
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if isinstance(v, dict):
+            out = {k: clean(x) for k, x in v.items()}
+            if (out.get("id") or out.get("entity_id"), out.get("dialogue_graph_id")) in refs:
+                del out["dialogue_graph_id"]
+            return out
+        return v
+
+    return WorldPatch.model_validate(clean(patch.model_dump(mode="json", exclude_unset=True)))
+
+
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
 
 
@@ -301,17 +320,22 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             if not errors:
                 return patch, after
         unset: set[str] = set()
-        while patch is not None and errors and all(SOFT_LOCK.match(e) for e in errors):
-            # Lines and reactions waiting on a flag nothing sets could never show: drop them, not the whole build.
-            # Dropping one can leave lines nothing leads to, whose flags then go unset too: repeat until it settles.
-            if (found := {SOFT_LOCK.match(e)[1] for e in errors}) <= unset:
+        dangling: set[tuple[str, str]] = set()
+        while patch is not None and errors and all(SOFT_LOCK.match(e) or DANGLING.match(e) for e in errors):
+            # Lines and reactions waiting on a flag nothing sets could never show, and a person pointing at a
+            # dialogue that wasn't written has nothing to say: drop those, not the whole build. Dropping lines can
+            # leave others nothing leads to, whose flags then go unset too: repeat until it settles.
+            flags = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
+            refs = {(m[1], m[2]) for m in map(DANGLING.match, errors) if m}
+            if flags <= unset and refs <= dangling:
                 break
-            unset |= found
-            patch = without_requirements(patch, unset)
+            unset |= flags
+            dangling |= refs
+            patch = without_dialogue_refs(without_requirements(patch, unset), dangling)
             try:
                 after = apply_patch(world, patch)
                 if not (errors := check(after) if check else []):
-                    log.warning("build step dropped conditions on flags nothing sets: %s", sorted(unset))
+                    log.warning("build step dropped flags nothing sets %s and missing dialogues %s", unset, dangling)
                     return patch, after
             except PatchError as e:
                 errors = e.errors

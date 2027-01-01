@@ -394,3 +394,22 @@ async def test_a_build_step_whose_output_is_unreadable_json_is_drafted_again():
     first = await rt.runner.send(pid, "everything")
     result = await rt.runner.send(pid, "build it", first.thread_id)
     assert result.outcome["status"] == "committed"
+
+
+async def test_a_build_whose_people_keep_pointing_at_a_missing_dialogue_builds_them_without_it():
+    person = {**AREA["ops"][0]["entity"], "dialogue_graph_id": "area_village_diag_missing"}
+    broken = {**AREA, "ops": [{**AREA["ops"][0], "entity": person}]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, broken, broken, broken, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    _, world = await rt.repo.get_state(pid)
+    assert world.entities["area_village_bram"].dialogue_graph_id is None
