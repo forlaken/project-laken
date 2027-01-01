@@ -69,3 +69,17 @@ test("paths go around buildings and water, and stop beside a building they lead 
   assert.ok(Math.abs(inside.z) > 0.5 && Math.abs(inside.z) < 2.5, "next to the wall, not in it");
   assert.ok(findPath(g, { x: 14, z: 0 }, { x: 26, z: 0 }).every((p) => !pond(p.x, p.z)));
 });
+
+test("straight stretches of a path keep clear of a crate that only covers the edge of open cells", () => {
+  const crate = box("crate", 0.45, 0.45, 0.5, 0.5, 1);
+  const g = navGrid(32, [crate]);
+  const from = { x: -4, z: 1.2 }, to = { x: 5, z: 1.2 };
+  let here = from;
+  for (const p of findPath(g, from, to)) {
+    for (let k = 0; k <= 50; k++) {
+      const q = { x: here.x + ((p.x - here.x) * k) / 50, y: 0, z: here.z + ((p.z - here.z) * k) / 50 };
+      assert.ok(!pushOut(q, 0.35, [crate]), `the path runs into the crate at ${q.x.toFixed(2)}, ${q.z.toFixed(2)}`);
+    }
+    here = p;
+  }
+});

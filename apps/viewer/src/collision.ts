@@ -145,6 +145,7 @@ export interface NavGrid {
   n: number; // cells per side
   half: number; // the zone's half-size
   blocked: Uint8Array;
+  solids: Solid[]; // the fixed ones, for straight lines that pass the edge of an open cell
 }
 
 const AGENT = 0.4; // metres: a character's radius, by which obstacles are grown
@@ -163,7 +164,7 @@ export function navGrid(size: number, solids: Solid[], water: (x: number, z: num
     for (let j = Math.max(0, j0); j <= Math.min(n - 1, j1); j++)
       for (let i = Math.max(0, i0); i <= Math.min(n - 1, i1); i++) if (covers(s, centre(i), centre(j), AGENT)) blocked[j * n + i] = 1;
   }
-  return { cell, n, half, blocked };
+  return { cell, n, half, blocked, solids: solids.filter((s) => !s.moves) };
 }
 
 const cellOf = (g: NavGrid, p: XZ) => {
@@ -186,12 +187,19 @@ function nearestOpen(g: NavGrid, c: number): number {
   return best;
 }
 
-/** Whether a character can walk straight from a to b: every grid cell on the way is open. */
+/** Whether a character can walk straight from a to b: every grid cell on the way is open, and no solid is nearer
+ * the line than a character's width (a cell can be open while a solid covers its edge). */
 export function clearLine(g: NavGrid, a: XZ, b: XZ): boolean {
-  const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (g.cell / 2));
+  const steps = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / (g.cell / 4));
+  const near = g.solids.filter((s) => {
+    const r = Math.hypot(s.hx, s.hz) + AGENT;
+    return s.at.x + r > Math.min(a.x, b.x) && s.at.x - r < Math.max(a.x, b.x) && s.at.z + r > Math.min(a.z, b.z) && s.at.z - r < Math.max(a.z, b.z);
+  });
   for (let k = 0; k <= steps; k++) {
     const t = steps ? k / steps : 0;
-    if (g.blocked[cellOf(g, { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t })]) return false;
+    const p = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    if (g.blocked[cellOf(g, p)]) return false;
+    if (k && k < steps && near.some((s) => covers(s, p.x, p.z, AGENT - 0.05))) return false;
   }
   return true;
 }
