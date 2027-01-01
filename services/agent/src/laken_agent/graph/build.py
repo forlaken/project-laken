@@ -27,7 +27,7 @@ from ..world.focus import focus_world
 from ..world.repo import WorldRepo
 from ..world.schema import AddEntity, AddRequest, Mechanic, Request, SetMechanic, WorldPatch, WorldState
 from ..world.topics import Topic, describe, members
-from . import prompts
+from . import progress, prompts
 
 HISTORY_WINDOW = 20
 APPROVALS = {"y", "yes", "approve", "approved", "ok", "confirm", "do it"}
@@ -403,6 +403,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         for attempt in range(1, deps.max_draft_attempts + 1):
             if errors:
                 log.info("build %s: attempt %d failed", name, attempt - 1, extra={"build_step": name, "errors": errors})
+                progress.report(state["project_id"], name, f"fixing errors, try {attempt} of {deps.max_draft_attempts}")
             ctx = {**state["context"], "world": prompts.dump_world(world)}
             try:
                 patch = await structured(deps.llm, WorldPatch).ainvoke(
@@ -466,6 +467,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         _, world = await deps.repo.get_state(state["project_id"])
 
         draft = brief.draft or WorldDraft(areas=[])
+        pid = state["project_id"]
+        progress.plan(pid, [("core", "Map and hero"), ("quests", "Quests")])
         plan = plan_key(brief)
         saved = dict(brief.built_steps) if brief.built_steps.get("for") == plan else {"for": plan}
 
@@ -476,10 +479,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                     patch = WorldPatch.model_validate(saved[name])
                     after = apply_patch(w, patch)
                     log.info("build %s: kept from the last try", name)
+                    progress.report(pid, name, "done")
                     return patch, after
                 except (PatchError, ValidationError):
                     pass
+            progress.report(pid, name, "working")
             patch, after = await run()
+            progress.report(pid, name, "done")
             saved[name] = patch.model_dump(mode="json", exclude_unset=True)
             now = await deps.repo.get_brief(state["project_id"])
             if plan_key(now) == plan:  # not when the plan changed meanwhile, e.g. after a town beside it failed
@@ -497,6 +503,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         core_prompt = lambda c, e: prompts.scaffold_core_prompt(c, brief, e)
         core, world = await kept("core", world, lambda: step(state, world, core_prompt, has_hero, "core"))
         areas = [op.entity for op in core.ops if isinstance(op, AddEntity) and op.entity.type == "area"]
+        progress.plan(pid, [("core", "Map and hero"), *((a.id, a.name) for a in areas), ("quests", "Quests")])
 
         async def area(a, w):
             props = await search_props(f"{a.name} {a.description}")
@@ -546,6 +553,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 patch = await scaffold(state)
             except PatchError as e:
                 return {"draft": None, "attempts": deps.max_draft_attempts, "errors": e.errors}
+            finally:
+                progress.clear(state["project_id"])
             return {"draft": dump_draft(patch), "attempts": attempts, "errors": []}
         model, system = EditDraft, SystemMessage(prompts.draft_prompt(state["context"], brief, errors))
         try:

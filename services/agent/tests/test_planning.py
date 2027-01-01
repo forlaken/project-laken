@@ -1,5 +1,6 @@
 from fakes import HashEmbedding, ScriptedLLM
 
+from laken_agent.graph import progress
 from laken_agent.graph.build import RouteDecision
 from laken_agent.runtime import build_memory_runtime
 from laken_agent.world.brief import (
@@ -538,3 +539,41 @@ async def test_build_it_again_after_a_failed_build_resumes_at_the_failed_step():
     assert result.outcome["status"] == "committed"
     assert [name for name, _ in llm.calls].count("WorldPatch") == 6, "the map and town aren't drafted again"
     assert (await rt.repo.get_brief(pid)).built_steps == {}
+
+
+async def test_a_build_reports_each_step_as_it_goes(monkeypatch):
+    seen = []
+    report = progress.report
+
+    def record(pid, step, status):
+        seen.append((step, status))
+        report(pid, step, status)
+
+    monkeypatch.setattr(progress, "report", record)
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan...")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    assert seen[0] == ("core", "working") and seen[-1] == ("quests", "done")
+    assert any(status == "done" and step not in ("core", "quests") for step, status in seen), "the town reports too"
+    assert progress.of(pid) == [], "a finished build shows nothing"
+
+
+def test_build_progress_keeps_the_steps_under_way_when_the_towns_are_known():
+    progress.plan("p", [("core", "Map and hero"), ("quests", "Quests")])
+    progress.report("p", "core", "done")
+    progress.plan("p", [("core", "Map and hero"), ("town", "Sunbay"), ("quests", "Quests")])
+    assert progress.of("p") == [
+        {"name": "Map and hero", "status": "done"},
+        {"name": "Sunbay", "status": "waiting"},
+        {"name": "Quests", "status": "waiting"},
+    ]
+    progress.clear("p")
