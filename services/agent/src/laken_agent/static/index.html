@@ -359,7 +359,7 @@ function renderBoard() {
     return box;
   };
   story.chapters.forEach(c => board.append(column(c)));
-  if (story.loose.length || !story.chapters.length) board.append(column(null));
+  board.append(column(null)); // also where a quest is dragged to take it out of its chapter
   head.append(board);
 }
 function questCard(q) {
@@ -496,9 +496,8 @@ async function refresh() {
     api(project("/brief")), api(project("/world")), api(project("/chats")), api(project("/game")),
     api(project("/parts")), api(project("/games")), api(project("/story")),
   ]);
-  story = board;
   if (pid !== state.pid) return;
-  brief = b; chats = saved; gameInfo = game; parts = list;
+  brief = b; chats = saved; gameInfo = game; parts = list; story = board;
   latestBuild = builds.reduce((a, x) => (!a || a.created_at < x.created_at ? x : a), null);
   hasWorld = Object.keys(world.world.zones || {}).length > 0;
   $("gamename").textContent = brief.title || state.name || "Untitled game";
