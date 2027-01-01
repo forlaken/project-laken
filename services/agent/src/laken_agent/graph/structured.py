@@ -120,6 +120,11 @@ def _fix(data: Any, err: dict, dropped: set[tuple], fixes: list[str]) -> Any | N
     if kind == "string_pattern_mismatch" and err.get("ctx", {}).get("pattern") == ID and isinstance(value, str):
         fixes.append(f"{where}: id {value!r} renamed {_slug(value)!r}")
         return _rename(data, value, _slug(value))  # everywhere, so what refers to it still does
+    if value is None and kind in ("float_type", "int_type") and isinstance(parent, dict) and key in parent:
+        del parent[key]  # a runaway number read as null: its default, or the entry goes with it
+        dropped.add(loc)
+        fixes.append(f"{where}: unreadable number removed")
+        return data
     number = isinstance(value, int | float) and not isinstance(value, bool)
     if number and (kind in _LIMITS or abs(value) >= 1e9) and isinstance(parent, dict) and key in parent:
         bound = err.get("ctx", {})

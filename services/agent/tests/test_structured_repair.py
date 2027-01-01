@@ -3,7 +3,7 @@ import json
 import pytest
 from langchain_core.exceptions import OutputParserException
 from langchain_core.runnables import RunnableLambda
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from laken_agent.graph.structured import _read, gemini_schema, structured, validate
 from laken_agent.world.schema import Quest, WorldPatch
@@ -75,3 +75,10 @@ async def test_a_readable_reply_that_cant_be_fixed_is_kept_for_the_retry():
     with pytest.raises(OutputParserException) as e:
         await structured(LLM(), WorldPatch).ainvoke([])
     assert json.loads(e.value.reply) == reply
+
+
+def test_a_number_read_as_null_takes_its_default():
+    class Walk(BaseModel):
+        speed: float = 1.4
+
+    assert validate(Walk, {"speed": None}).speed == 1.4

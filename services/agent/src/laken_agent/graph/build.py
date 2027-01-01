@@ -16,7 +16,7 @@ from langgraph.graph.message import add_messages
 from langgraph.types import RetryPolicy, interrupt
 from pydantic import BaseModel, Field, ValidationError
 
-from laken_agent.graph.structured import structured
+from laken_agent.graph.structured import _slug, structured
 
 from ..changes import classify
 from ..memory.semantic import SemanticMemory
@@ -24,7 +24,7 @@ from ..world.apply import PatchError, apply_patch
 from ..world.brief import BriefFields, CreativeBrief, PlanTurn, WorldDraft
 from ..world.focus import focus_world
 from ..world.repo import WorldRepo
-from ..world.schema import AddEntity, AddRequest, Request, WorldPatch, WorldState
+from ..world.schema import AddEntity, AddRequest, Mechanic, Request, SetMechanic, WorldPatch, WorldState
 from ..world.topics import Topic, describe, members
 from . import prompts
 
@@ -177,6 +177,30 @@ def _plan_summary(brief: CreativeBrief) -> str:
     """The known parts of the plan, shown when the user asks to build before having seen a summary."""
     known = "\n".join(line for line in brief.render().splitlines() if not line.endswith(": (unknown)"))
     return f"Here's the plan before I build it:\n{known}\n\nAnything to add or change, or shall I build it?"
+
+
+def has_mechanic(world: WorldState, name: str) -> bool:
+    """Whether the world has the plan's mechanic `name`, also when the model named it its own way."""
+    words, slug = name.lower(), _slug(name)
+    return any(words in m.name.lower() or slug in m.id for m in world.mechanics.values())
+
+
+def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
+    """The draft's mechanics the core step left out, added by code from the draft so a build never fails on one."""
+    ops, ids = [], set(world.mechanics)
+    for m in draft.mechanics:
+        if has_mechanic(world, m.name):
+            continue
+        base = _slug(m.name)[:60]
+        mid = next(i for i in (base, *(f"{base}_{n}" for n in range(2, 99))) if i not in ids)
+        ids.add(mid)
+        ops.append(SetMechanic(op="SET_MECHANIC", mechanic=Mechanic(id=mid, name=m.name, spec=m.spec)))
+    if not ops:
+        return []
+    log.info(
+        "build core: %d mechanics added from the draft", len(ops), extra={"repaired": [o.mechanic.name for o in ops]}
+    )
+    return [WorldPatch(summary="The plan's mechanics", ops=ops)]
 
 
 def build_graph(deps: AgentDeps, checkpointer=None):
@@ -371,8 +395,6 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             )
             areas = {e.name.lower() for e in w.entities.values() if e.type == "area"}
             errors += [f"no area entity named '{a.name}'" for a in draft.areas if a.name.lower() not in areas]
-            mechanics = {m.name.lower() for m in w.mechanics.values()}
-            errors += [f"no SET_MECHANIC for '{m.name}'" for m in draft.mechanics if m.name.lower() not in mechanics]
             return errors
 
         core, world = await step(state, world, lambda c, e: prompts.scaffold_core_prompt(c, brief, e), has_hero, "core")
@@ -383,7 +405,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             prompt = lambda c, e: prompts.scaffold_area_prompt({**c, "props": props}, brief, a.model_dump(), e)
             return await step({**state, "context": {**state["context"], "props": props}}, w, prompt, name=a.id)
 
-        patches = [core]
+        patches = [core, *plan_mechanics(world, draft)]
+        world = apply_patch(world, patches[-1]) if len(patches) > 1 else world
         for a, (patch, _) in zip(areas, await asyncio.gather(*(area(a, world) for a in areas))):
             try:
                 world = apply_patch(world, patch)

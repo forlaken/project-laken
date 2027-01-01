@@ -448,3 +448,22 @@ async def test_quests_whose_giver_has_nothing_to_say_are_drafted_again():
     assert result.outcome["status"] == "committed"
     _, world = await rt.repo.get_state(pid)
     assert world.entities["area_village_bram"].dialogue_graph_id == "diag_bram"
+
+
+async def test_a_plan_mechanic_the_core_step_leaves_out_is_added_from_the_draft():
+    core = {**CORE, "ops": [op for op in CORE["ops"] if op["op"] != "SET_MECHANIC"]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [core, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    assert [name for name, _ in llm.calls].count("WorldPatch") == 3, "no retry over a missing mechanic"
+    mechanic = (await rt.repo.get_state(pid))[1].mechanics["fishing_from_the_dock"]
+    assert mechanic.name == "fishing from the dock" and mechanic.spec == DRAFT.mechanics[0].spec
