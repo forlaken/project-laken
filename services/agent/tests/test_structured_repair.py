@@ -1,7 +1,11 @@
+import json
+
 import pytest
+from langchain_core.exceptions import OutputParserException
+from langchain_core.runnables import RunnableLambda
 from pydantic import ValidationError
 
-from laken_agent.graph.structured import _read, gemini_schema, validate
+from laken_agent.graph.structured import _read, gemini_schema, structured, validate
 from laken_agent.world.schema import Quest, WorldPatch
 
 
@@ -47,3 +51,27 @@ def test_a_runaway_number_json_cant_read_is_dropped():
 
     data = _read({"raw": Raw(), "parsed": None, "parsing_error": ValueError("Exceeds the limit")})
     assert data["ops"][0]["n"] is None
+
+
+def test_a_name_equal_to_a_malformed_id_stays_as_written():
+    entity = {"id": "Old Tom", "zone_id": "vale", "type": "npc", "name": "Old Tom"}
+    patch = validate(WorldPatch, {"summary": "adds Old Tom", "ops": [{"op": "ADD_ENTITY", "entity": entity}]})
+
+    assert patch.ops[0].entity.id == "old_tom"
+    assert patch.ops[0].entity.name == "Old Tom"
+    assert patch.summary == "adds Old Tom"
+
+
+async def test_a_readable_reply_that_cant_be_fixed_is_kept_for_the_retry():
+    class Raw:
+        content = ""
+
+    reply = {"summary": "no ops", "ops": []}
+
+    class LLM:
+        def with_structured_output(self, schema, **_):
+            return RunnableLambda(lambda _: {"raw": Raw(), "parsed": reply, "parsing_error": None})
+
+    with pytest.raises(OutputParserException) as e:
+        await structured(LLM(), WorldPatch).ainvoke([])
+    assert json.loads(e.value.llm_output) == reply

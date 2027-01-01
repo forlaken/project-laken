@@ -10,6 +10,7 @@ import logging
 import re
 from typing import Any
 
+from langchain_core.exceptions import OutputParserException
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, ValidationError
 
@@ -74,13 +75,17 @@ def _slug(s: str) -> str:
     return (s if len(s) > 1 else f"{s}_x")[:64]
 
 
+# Text the player reads: a name that happens to equal a malformed id stays as written.
+_PROSE = {"name", "title", "description", "text", "summary", "line", "lines", "reward", "spec", "asset_query"}
+
+
 def _rename(v: Any, old: str, new: str) -> Any:
     if isinstance(v, str):
         return new if v == old else v
     if isinstance(v, list):
         return [_rename(x, old, new) for x in v]
     if isinstance(v, dict):
-        return {k: _rename(x, old, new) for k, x in v.items()}
+        return {k: x if k in _PROSE else _rename(x, old, new) for k, x in v.items()}
     return v
 
 
@@ -172,6 +177,11 @@ def structured[M: BaseModel](llm: Any, model: type[M], loose: bool = False) -> R
 
     def check(out: Any) -> M:
         data = _read(out)
-        return data if isinstance(data, model) else validate(model, data)
+        if isinstance(data, model):
+            return data
+        try:
+            return validate(model, data)
+        except ValidationError as e:  # readable but wrong: keep the reply, so a retry can fix it
+            raise OutputParserException(str(e), llm_output=json.dumps(data, default=str)) from e
 
     return raw | RunnableLambda(check)
