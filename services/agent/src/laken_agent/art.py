@@ -47,6 +47,7 @@ class Message(BaseModel):
     role: Literal["user", "director", "system"]
     text: str
     images: list[str] = []
+    library: list[str] = []  # shared library looks offered here
 
 
 class Model3D(BaseModel):
@@ -66,6 +67,7 @@ class Look(BaseModel):
     fit: str | None = None  # the entity type when the concept was approved; a change flags the look for review
     model: Model3D | None = None
     chat: list[Message] = []
+    suggested: list[str] = []  # shared library looks matching the description, offered instead of drawing
 
 
 class ArtState(BaseModel):
@@ -282,7 +284,7 @@ def status(look: Look | None, e: Entity) -> str:
         return "ok"
     if look.approved:
         return "approved"
-    return "concept" if look.concepts else "drafted"
+    return "concept" if look.concepts or look.suggested else "drafted"
 
 
 def size_text(e: Entity) -> str:

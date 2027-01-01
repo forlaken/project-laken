@@ -123,3 +123,13 @@ async def test_generation_jobs(rt):
     await rt.jobs.fail_interrupted()
     latest = await rt.jobs.latest(pid)
     assert (latest.id, latest.status) == (second.id, "failed")
+
+
+async def test_library_keeps_assets_and_finds_them_by_kind_and_style(rt):
+    lib = rt.library
+    aid = await lib.add("person", "watercolor", "flour apron, round cheeks", (b"png", "image/png"), b"glb", 1.65)
+    found = await lib.search("person", "watercolor", "flour apron, round cheeks")
+    assert [(a.id, a.cost) for a in found] == [(aid, 1.65)] and found[0].score > 0.99
+    assert await lib.search("landmark", "watercolor", "flour apron, round cheeks") == []
+    assert await lib.concept(aid) == (b"png", "image/png") and await lib.model(aid) == b"glb"
+    assert await lib.model("missing") is None

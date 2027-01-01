@@ -14,6 +14,7 @@ from .db import Tables
 from .graph.build import AgentDeps, build_graph
 from .graph.runner import AgentRunner
 from .jobs import InMemoryJobStore, JobStore, PgJobStore
+from .library import AssetLibrary, InMemoryAssetLibrary, PgAssetLibrary
 from .memory.semantic import InMemorySemanticMemory, PgSemanticMemory, SemanticMemory
 from .world.pg import PgWorldRepo
 from .world.repo import InMemoryWorldRepo, WorldRepo
@@ -27,6 +28,7 @@ class Runtime:
     jobs: JobStore
     stack: contextlib.AsyncExitStack
     art: ArtStore = field(default_factory=InMemoryArtStore)
+    library: AssetLibrary | None = None
     artist: Any = None  # art.Artist, made from the settings on first use
 
     async def reindex_rules(self, project_id: str) -> None:
@@ -91,7 +93,15 @@ async def build_pg_runtime(
         fast_llm=fast_llm or (gemini_chat(settings, settings.fast_model) if settings.resolved_gemini_key() else llm),
         current_game=jobs.current_game,
     )
-    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), jobs, stack, PgArtStore(engine, tables))
+    return Runtime(
+        repo,
+        memory,
+        AgentRunner(build_graph(deps, checkpointer)),
+        jobs,
+        stack,
+        PgArtStore(engine, tables),
+        PgAssetLibrary(engine, tables, embeddings),
+    )
 
 
 def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 3, fast_llm=None) -> Runtime:
@@ -107,4 +117,4 @@ def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 
         current_game=jobs.current_game,
     )
     runner = AgentRunner(build_graph(deps, InMemorySaver()))
-    return Runtime(repo, memory, runner, jobs, contextlib.AsyncExitStack())
+    return Runtime(repo, memory, runner, jobs, contextlib.AsyncExitStack(), library=InMemoryAssetLibrary(embeddings))
