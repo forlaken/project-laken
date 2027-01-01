@@ -1,6 +1,6 @@
 """The creative brief: what the planning interview must learn before the first world is built."""
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -126,6 +126,8 @@ class WorldDraft(BaseModel):
 class CreativeBrief(BriefFields):
     status: Literal["interviewing", "review", "built"] = "interviewing"
     draft: WorldDraft | None = None
+    # a failed build's finished steps, so a retry resumes at the failed step; 'for' names the plan they built
+    built_steps: dict[str, Any] = {}
 
     def missing(self) -> list[str]:
         return [label for field, label in REQUIRED.items() if not getattr(self, field)]

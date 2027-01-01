@@ -1,6 +1,7 @@
 """The Creative Director as a LangGraph state machine."""
 
 import asyncio
+import hashlib
 import logging
 import re
 import time
@@ -459,6 +460,23 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         _, world = await deps.repo.get_state(state["project_id"])
 
         draft = brief.draft or WorldDraft(areas=[])
+        plan = hashlib.sha256((brief.render() + draft.model_dump_json()).encode()).hexdigest()[:16]
+        saved = dict(brief.built_steps) if brief.built_steps.get("for") == plan else {"for": plan}
+
+        async def kept(name: str, w: WorldState, run):
+            """The step's patch from an earlier try at this same plan, else built now and kept for a retry."""
+            if name in saved:
+                try:
+                    patch = WorldPatch.model_validate(saved[name])
+                    after = apply_patch(w, patch)
+                    log.info("build %s: kept from the last try", name)
+                    return patch, after
+                except (PatchError, ValidationError):
+                    pass
+            patch, after = await run()
+            saved[name] = patch.model_dump(mode="json", exclude_unset=True)
+            await deps.repo.save_brief(state["project_id"], brief.model_copy(update={"built_steps": saved}))
+            return patch, after
 
         def has_hero(w: WorldState) -> list[str]:
             errors = (
@@ -468,13 +486,15 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             errors += [f"no area entity named '{a.name}'" for a in draft.areas if a.name.lower() not in areas]
             return errors
 
-        core, world = await step(state, world, lambda c, e: prompts.scaffold_core_prompt(c, brief, e), has_hero, "core")
+        core_prompt = lambda c, e: prompts.scaffold_core_prompt(c, brief, e)
+        core, world = await kept("core", world, lambda: step(state, world, core_prompt, has_hero, "core"))
         areas = [op.entity for op in core.ops if isinstance(op, AddEntity) and op.entity.type == "area"]
 
         async def area(a, w):
             props = await search_props(f"{a.name} {a.description}")
             prompt = lambda c, e: prompts.scaffold_area_prompt({**c, "props": props}, brief, a.model_dump(), e)
-            return await step({**state, "context": {**state["context"], "props": props}}, w, prompt, name=a.id)
+            at = {**state, "context": {**state["context"], "props": props}}
+            return await kept(a.id, w, lambda: step(at, w, prompt, name=a.id))
 
         patches = [core, *plan_mechanics(world, draft)]
         world = apply_patch(world, patches[-1]) if len(patches) > 1 else world
@@ -504,9 +524,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 if q.giver in w.entities and q.giver not in speakers
             ]
 
-        quests, world = await step(
-            state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest, "quests"
-        )
+        quests_prompt = lambda c, e: prompts.scaffold_quests_prompt(c, brief, e)
+        quests, world = await kept("quests", world, lambda: step(state, world, quests_prompt, has_quest, "quests"))
         patches.append(quests)
         return WorldPatch(summary=core.summary, ops=[op for p in patches for op in p.ops])
 
@@ -596,7 +615,9 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             return {"outcome": {"status": "failed", "errors": e.errors}}
         built = {}
         if state.get("mode") == "build":
-            brief = CreativeBrief.model_validate(state["brief"]).model_copy(update={"status": "built"})
+            brief = CreativeBrief.model_validate(state["brief"]).model_copy(
+                update={"status": "built", "built_steps": {}}
+            )
             await deps.repo.save_brief(pid, brief)
             built = {"brief": brief.model_dump(mode="json")}
         elif plan := state["draft"].get("plan"):

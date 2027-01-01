@@ -518,3 +518,23 @@ async def test_a_build_whose_people_keep_walking_to_a_place_not_built_keeps_them
     assert result.outcome["status"] == "committed"
     behavior = (await rt.repo.get_state(pid))[1].entities["area_village_bram"].behavior
     assert behavior.activity == "idle" and behavior.route == [] and behavior.schedule[0].at is None
+
+
+async def test_build_it_again_after_a_failed_build_resumes_at_the_failed_step():
+    no_quest = {"summary": "only the item", "ops": [BUILD["ops"][3]]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan...")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, no_quest, no_quest, no_quest, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    failed = await rt.runner.send(pid, "build it", first.thread_id)
+    assert failed.outcome is None or failed.outcome.get("status") != "committed"
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    assert [name for name, _ in llm.calls].count("WorldPatch") == 6, "the map and town aren't drafted again"
+    assert (await rt.repo.get_brief(pid)).built_steps == {}
