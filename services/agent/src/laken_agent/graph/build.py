@@ -100,14 +100,15 @@ SOFT_LOCK = re.compile(r".* requires flag '([^']+)', but no quest or dialogue ch
 
 
 def without_requirements(patch: WorldPatch, flags: set[str]) -> WorldPatch:
-    """The patch without conditions on `flags`: an entry gated on one (a line, choice or reaction) goes; a quest
-    that requires one just stops requiring it."""
+    """The patch without conditions on `flags`: a start line or reaction that only exists for one goes; a quest or
+    choice gated on one just stops being gated, so whatever it sets or unlocks stays reachable."""
 
-    def clean(v):
+    def clean(v, key=""):
         if isinstance(v, list):
-            return [clean(x) for x in v if not (isinstance(x, dict) and flags & set(x.get("requires") or []))]
+            gated = key in ("start_when", "reactions")
+            return [clean(x) for x in v if not (gated and isinstance(x, dict) and flags & set(x.get("requires") or []))]
         if isinstance(v, dict):
-            out = {k: clean(x) for k, x in v.items()}
+            out = {k: clean(x, k) for k, x in v.items()}
             if isinstance(v.get("requires"), list):
                 out["requires"] = [f for f in v["requires"] if f not in flags]
             return out

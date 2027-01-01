@@ -319,3 +319,39 @@ async def test_a_build_whose_quests_keep_waiting_on_a_flag_nothing_sets_drops_th
     assert result.outcome["status"] == "committed"
     _, world = await rt.repo.get_state(pid)
     assert world.quests["biggest_catch"].requires == []
+
+
+def test_dropping_flag_conditions_keeps_what_sets_flags_and_every_update():
+    from laken_agent.graph.build import without_requirements
+
+    patch = WorldPatch.model_validate(
+        {
+            "summary": "s",
+            "ops": [
+                {"op": "UPDATE_QUEST", "quest_id": "quest_a", "steps": [], "requires": ["gone", "kept"]},
+                {
+                    "op": "SET_DIALOGUE",
+                    "dialogue": {
+                        "id": "diag_inn",
+                        "entity_id": "npc",
+                        "start_node": "hello",
+                        "nodes": [
+                            {
+                                "id": "hello",
+                                "speaker": "Innkeeper",
+                                "text": "Hi",
+                                "choices": [{"text": "Work?", "requires": ["gone"], "sets": ["job_taken"]}],
+                            },
+                            {"id": "after", "speaker": "Innkeeper", "text": "Safe travels"},
+                        ],
+                        "start_when": [{"requires": ["gone"], "node": "after"}, {"requires": ["kept"], "node": "hello"}],
+                    },
+                },
+            ],
+        }
+    )
+    update, dialogue = without_requirements(patch, {"gone"}).ops
+    assert update.requires == ["kept"] and update.steps == []
+    assert dialogue.dialogue.nodes[0].choices[0].requires == []
+    assert dialogue.dialogue.nodes[0].choices[0].sets == ["job_taken"]
+    assert [w.node for w in dialogue.dialogue.start_when] == ["hello"]
