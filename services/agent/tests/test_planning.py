@@ -342,7 +342,12 @@ def test_dropping_flag_conditions_keeps_what_sets_flags_and_every_update():
                                 "text": "Hi",
                                 "choices": [{"text": "Work?", "requires": ["gone"], "sets": ["job_taken"]}],
                             },
-                            {"id": "after", "speaker": "Innkeeper", "text": "Safe travels"},
+                            {
+                                "id": "after",
+                                "speaker": "Innkeeper",
+                                "text": "Safe travels",
+                                "choices": [{"text": "Thanks", "sets": ["farewell"]}],
+                            },
                         ],
                         "start_when": [{"requires": ["gone"], "node": "after"}, {"requires": ["kept"], "node": "hello"}],
                     },
@@ -355,3 +360,4 @@ def test_dropping_flag_conditions_keeps_what_sets_flags_and_every_update():
     assert dialogue.dialogue.nodes[0].choices[0].requires == []
     assert dialogue.dialogue.nodes[0].choices[0].sets == ["job_taken"]
     assert [w.node for w in dialogue.dialogue.start_when] == ["hello"]
+    assert [n.id for n in dialogue.dialogue.nodes] == ["hello"]

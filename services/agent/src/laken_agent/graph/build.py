@@ -114,7 +114,19 @@ def without_requirements(patch: WorldPatch, flags: set[str]) -> WorldPatch:
             return out
         return v
 
-    return WorldPatch.model_validate(clean(patch.model_dump(mode="json", exclude_unset=True)))
+    def reachable(d: dict) -> dict:
+        """The dialogue without lines no start can lead to any more, so what they set stops counting as set."""
+        nexts = {n["id"]: [c.get("next") for c in n.get("choices", [])] for n in d.get("nodes", [])}
+        todo, seen = [d.get("start_node"), *(w["node"] for w in d.get("start_when", []))], set()
+        while todo:
+            if (n := todo.pop()) in nexts and n not in seen:
+                seen.add(n)
+                todo += nexts[n]
+        return {**d, "nodes": [n for n in d.get("nodes", []) if n["id"] in seen]}
+
+    out = clean(patch.model_dump(mode="json", exclude_unset=True))
+    out["ops"] = [{**op, "dialogue": reachable(op["dialogue"])} if "dialogue" in op else op for op in out["ops"]]
+    return WorldPatch.model_validate(out)
 
 
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
@@ -278,9 +290,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 errors = e.errors
             if not errors:
                 return patch, after
-        unset = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
-        if patch is not None and errors and len(unset) and all(SOFT_LOCK.match(e) for e in errors):
+        unset: set[str] = set()
+        while patch is not None and errors and all(SOFT_LOCK.match(e) for e in errors):
             # Lines and reactions waiting on a flag nothing sets could never show: drop them, not the whole build.
+            # Dropping one can leave lines nothing leads to, whose flags then go unset too: repeat until it settles.
+            if (found := {SOFT_LOCK.match(e)[1] for e in errors}) <= unset:
+                break
+            unset |= found
             patch = without_requirements(patch, unset)
             try:
                 after = apply_patch(world, patch)
