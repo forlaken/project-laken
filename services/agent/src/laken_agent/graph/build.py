@@ -222,6 +222,12 @@ GO_AHEAD = re.compile(
 )
 
 
+def plan_key(brief: CreativeBrief) -> str:
+    """Names the plan and world draft a build follows, so steps kept from one build are only reused for it."""
+    draft = brief.draft or WorldDraft(areas=[])
+    return hashlib.sha256((brief.render() + draft.model_dump_json()).encode()).hexdigest()[:16]
+
+
 def has_mechanic(world: WorldState, name: str) -> bool:
     """Whether the world has the plan's mechanic `name`, also when the model named it its own way."""
     want = _words(name)
@@ -460,7 +466,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         _, world = await deps.repo.get_state(state["project_id"])
 
         draft = brief.draft or WorldDraft(areas=[])
-        plan = hashlib.sha256((brief.render() + draft.model_dump_json()).encode()).hexdigest()[:16]
+        plan = plan_key(brief)
         saved = dict(brief.built_steps) if brief.built_steps.get("for") == plan else {"for": plan}
 
         async def kept(name: str, w: WorldState, run):
@@ -475,7 +481,9 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                     pass
             patch, after = await run()
             saved[name] = patch.model_dump(mode="json", exclude_unset=True)
-            await deps.repo.save_brief(state["project_id"], brief.model_copy(update={"built_steps": saved}))
+            now = await deps.repo.get_brief(state["project_id"])
+            if plan_key(now) == plan:  # not when the plan changed meanwhile, e.g. after a town beside it failed
+                await deps.repo.save_brief(state["project_id"], now.model_copy(update={"built_steps": saved}))
             return patch, after
 
         def has_hero(w: WorldState) -> list[str]:
