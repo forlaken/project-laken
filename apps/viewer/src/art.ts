@@ -45,8 +45,8 @@ function animate(model: THREE.Object3D, clips: THREE.AnimationClip[]): (dt: numb
     if (clip) actions.set(name, mixer.clipAction(clip));
   }
   if (!actions.size) actions.set("idle", mixer.clipAction(clips[0]));
-  const at = () => model.parent!.parent!.position; // model -> its fitted wrapper -> the object carrying it
-  const last = at().clone();
+  const at = () => model.getWorldPosition(new THREE.Vector3());
+  const last = at();
   let playing: THREE.AnimationAction | null = null;
   return (dt) => {
     const now = at();

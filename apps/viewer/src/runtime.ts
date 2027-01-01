@@ -353,11 +353,11 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     // The hero's model moves to the player in place of its placeholder, unless the player's body is hidden (first
     // person). The hero's own object stays put: NPC routines may use it as a waypoint.
     const heroId = art && you ? Object.keys(art.models).find((id) => world.entities[id]?.instance.type === "hero") : undefined;
-    const avatar = heroId && you ? world.entities[heroId].object.children[0] : undefined;
+    const avatar = heroId && you ? new THREE.Group().add(world.entities[heroId].object.children[0]) : undefined;
     if (avatar && you) {
       avatar.visible = you.children.some((c) => c.visible);
       you.children.forEach((c) => (c.visible = false));
-      you.add(avatar);
+      you.add(avatar); // turns about the player's feet, keeping the model's fitted offset
     }
     sharedState = shared;
     status.started = true;
