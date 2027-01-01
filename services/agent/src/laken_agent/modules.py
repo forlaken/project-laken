@@ -21,6 +21,15 @@ def _routine(b, name) -> str:
     return "; ".join(out)
 
 
+def _moves(b, name) -> str | None:
+    """Where a character walks between, e.g. 'walks Dock → Inn → Market', or None if it keeps to one place."""
+    stops = [b.at, *b.route] + [p for s in b.schedule for p in (s.at, *s.route)]
+    stops = list(dict.fromkeys(p for p in stops if p))
+    if len(stops) < 2:
+        return None
+    return "walks " + " → ".join(map(name, stops[:3])) + (" …" if len(stops) > 3 else "")
+
+
 def _part(topic: str, group: str, kind: str, name: str, description: str, parent: str | None = None, facts=()):
     return {
         "topic": topic,
@@ -71,9 +80,61 @@ def parts(
             f"entity-{e.id}", "cast" if e.type in CAST else "world", kind, names[e.id], e.description, parent, facts
         )
         part["where"] = where(world, e, names, (positions or {}).get(e.id))
+        part["sub"] = (e.behavior and _moves(e.behavior, name)) or part["where"]["area"] or part["where"]["zone"]
         part["involved"] = involvement(world, e.id)
         part["talk"] = talk_order(world, e) if e.type in ("npc", "creature") else []
         found.append(part)
+        if e.behavior and e.type in ("npc", "creature"):
+            b = e.behavior
+            found.append(
+                _part(
+                    f"routine-{e.id}",
+                    "cast",
+                    "Routine",
+                    f"{names[e.id]}'s routine",
+                    f"Where {names[e.id]} goes and when, and what changes during the story.",
+                    f"entity-{e.id}",
+                    [("Routine", _routine(b, name)), ("Passing lines", " · ".join(b.lines))],
+                )
+                | {"of": f"entity-{e.id}", "sub": _moves(b, name) or ""}
+            )
+    money = world.economy.currency if world.economy else "coins"
+    for s in world.shops.values():
+        sells = [i for i in s.stock if i.good in world.goods]
+        found.append(
+            _part(
+                f"shop-{s.id}",
+                "cast",
+                "Shop",
+                s.name,
+                f"Run by {name(s.keeper)}: talking to them opens the shop.",
+                f"entity-{s.keeper}" if s.keeper in ents else None,
+                [
+                    ("Run by", name(s.keeper)),
+                    (
+                        "Sells",
+                        ", ".join(
+                            f"{world.goods[i.good].name} ({i.price or world.goods[i.good].price})" for i in sells
+                        ),
+                    ),
+                    ("Buys", "the player's goods at half price" if s.buys else "nothing"),
+                ],
+            )
+            | {"sells": [f"good-{i.good}" for i in sells], "sub": f"{len(sells)} goods"}
+        )
+    for g in world.goods.values():
+        at = [s.name for s in world.shops.values() if any(i.good == g.id for i in s.stock)]
+        found.append(
+            _part(
+                f"good-{g.id}",
+                "cast",
+                "Good",
+                g.name,
+                g.description,
+                facts=[("Kind", g.kind), ("Price", f"{g.price} {money}"), ("Sold at", ", ".join(at))],
+            )
+            | {"sub": f"{g.kind} · {g.price} {money}"}
+        )
     for q in world.quests.values():
         found.append(
             _part(

@@ -83,3 +83,13 @@ async def test_a_chat_keeps_its_first_title():
     await repo.save_chat(pid, "entity-area_squaw~a1", "tune the lodge")
     await repo.save_chat(pid, "entity-area_squaw~a1", "and the sign")
     assert [(c.thread_id, c.title) for c in await repo.list_chats(pid)] == [("entity-area_squaw~a1", "tune the lodge")]
+
+
+def test_shops_goods_and_routines_have_their_own_chats():
+    assert topic_of("shop-general") == Topic(kind="shop", id="general")
+    assert topic_of("routine-jo~a1") == Topic(kind="routine", id="jo")
+    assert op_topics({"op": "SET_GOOD", "good": {"id": "rod", "name": "Rod"}}) == ["good-rod"]
+    assert op_topics({"op": "REMOVE_SHOP", "shop_id": "general"}) == ["shop-general"]
+    walks = {"op": "UPDATE_ENTITY", "entity_id": "jo", "behavior": {"activity": "wander"}}
+    assert op_topics(walks) == ["entity-jo", "routine-jo"]
+    assert op_topics(rename("jo")) == ["entity-jo"]
