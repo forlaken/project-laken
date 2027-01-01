@@ -9,6 +9,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 export interface Art {
   guide: { palette: string[]; shader: string } | null;
   models: Record<string, ArrayBuffer>;
+  variants?: Record<string, number>; // the n-th object using a model another object already uses
 }
 
 const GREY = new THREE.MeshLambertMaterial({ color: "#c6c8ce" });
@@ -17,6 +18,13 @@ const GREY = new THREE.MeshLambertMaterial({ color: "#c6c8ce" });
 export function fitScale(size: THREE.Vector3, height: number, width: number, character: boolean): number {
   if (character) return height / Math.max(size.y, 1e-3);
   return Math.min(height / Math.max(size.y, 1e-3), width / Math.max(size.x, size.z, 1e-3));
+}
+
+/** How the n-th object sharing a model differs from the first: a tint and a height, so a town of one model isn't clones. */
+export function variation(n: number): { tint: THREE.Color; height: number } {
+  if (n <= 0) return { tint: new THREE.Color(1, 1, 1), height: 1 };
+  const k = ((n * 5) % 8) - 4;
+  return { tint: new THREE.Color().setHSL((n * 0.618034) % 1, 0.35, 0.82), height: 1 + (k >= 0 ? k + 1 : k) * 0.015 };
 }
 
 type Placed = { object: THREE.Object3D; height: number; width: number; instance: { type: string } };
@@ -105,8 +113,21 @@ export async function dress(
       const character = ["hero", "npc", "creature"].includes(e.instance.type);
       const s = fitScale(size, e.height, e.width, character);
       const centre = box.getCenter(new THREE.Vector3());
-      model.scale.setScalar(s);
-      model.position.set(-centre.x * s, -box.min.y * s, -centre.z * s);
+      const n = art.variants?.[id] ?? 0;
+      const v = variation(n);
+      if (n > 0)
+        gltf.scene.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const tinted = (m: THREE.Material) => {
+            const c = m.clone() as THREE.MeshStandardMaterial;
+            c.color?.multiply(v.tint);
+            return c;
+          };
+          mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tinted) : tinted(mesh.material);
+        });
+      model.scale.set(s, s * v.height, s);
+      model.position.set(-centre.x * s, -box.min.y * s * v.height, -centre.z * s);
       e.object.remove(placeholder);
       e.object.add(model);
       if (gltf.animations.length) tickers.push(animate(gltf.scene, gltf.animations));

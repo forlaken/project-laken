@@ -129,7 +129,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         mf = await r.art.put_file(pid, glb, "model/gltf-binary")
         look.concepts.append(cf)
         look.approved, look.fit, look.suggested = cf, e.type, []
-        look.model = Model3D(status="done", provider="library", file=mf, cost=0.0)
+        look.model = Model3D(status="done", provider="library", file=mf, cost=0.0, source=aid)
         text = "Using a look from the shared library, with its 3D model, at no cost."
         look.chat.append(Message(role="system", text=text, images=[cf]))
 
@@ -190,7 +190,16 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             for i, look in art.looks.items()
             if i in ents and status(look, ents[i]) == "ok" and look.model and look.model.file
         }
-        return {"guide": art.guide.model_dump(mode="json") if art.guide else None, "models": models}
+        # Objects sharing a library look get a variant number, so the view tints and sizes each copy differently.
+        sharing: dict[str, int] = {}
+        variants = {}
+        for i, look in art.looks.items():
+            if i in models and look.model.source:
+                n = sharing[look.model.source] = sharing.get(look.model.source, -1) + 1
+                if n:
+                    variants[i] = n
+        guide = art.guide.model_dump(mode="json") if art.guide else None
+        return {"guide": guide, "models": models, "variants": variants}
 
     @app.post("/projects/{project_id}/art/style")
     async def art_style(project_id: Project, body: StyleRequest, request: Request) -> dict:

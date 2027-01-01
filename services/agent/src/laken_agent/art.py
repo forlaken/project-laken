@@ -56,6 +56,7 @@ class Model3D(BaseModel):
     file: str | None = None
     error: str | None = None
     cost: float | None = None  # USD the provider charged
+    source: str | None = None  # the shared library look it came from
 
 
 class Look(BaseModel):

@@ -74,6 +74,8 @@ def test_finished_looks_join_the_library_and_another_game_reuses_or_changes_them
     assert used["look"]["model"]["cost"] == 0 and used["look"]["description"] == "flour apron, round cheeks"
     played = client.get(f"/projects/{second}/art/play").json()["models"]["baker"]
     assert client.get(played).content.startswith(b"glb:img")
+    client.post(f"/projects/{second}/art/looks/wren/library", json={"asset": asset})
+    assert client.get(f"/projects/{second}/art/play").json()["variants"] == {"wren": 1}  # a tinted copy
 
     changed = client.post(
         f"/projects/{second}/art/looks/tobias/chat", json={"text": "add a red scarf", "library": asset}

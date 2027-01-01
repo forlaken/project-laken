@@ -230,18 +230,22 @@ export async function loadManifest(search = location.search): Promise<Manifest> 
 }
 
 /** The Art phase's textured view (?view=textured): the style guide and each approved model's GLB; null otherwise. */
-export async function loadArt(search = location.search): Promise<{ guide: { palette: string[]; shader: string } | null; models: Record<string, ArrayBuffer> } | null> {
+export async function loadArt(
+  search = location.search,
+): Promise<{ guide: { palette: string[]; shader: string } | null; models: Record<string, ArrayBuffer>; variants?: Record<string, number> } | null> {
   const params = new URLSearchParams(search);
   const project = params.get("project");
   if (params.get("view") !== "textured" || !project) return null;
   const res = await fetch(`/projects/${encodeURIComponent(project)}/art/play`);
   if (!res.ok) throw new Error(`Could not load the art (${res.status}): ${await res.text()}`);
-  const art: { guide: { palette: string[]; shader: string } | null; models: Record<string, string> } = await res.json();
+  const art: { guide: { palette: string[]; shader: string } | null; models: Record<string, string>; variants?: Record<string, number> } =
+    await res.json();
   const models = await Promise.all(
     Object.entries(art.models).map(async ([id, url]) => {
       const r = await fetch(url);
       return [id, r.ok ? await r.arrayBuffer() : null] as const;
     }),
   );
-  return { guide: art.guide, models: Object.fromEntries(models.filter(([, b]) => b)) as Record<string, ArrayBuffer> };
+  const loaded = Object.fromEntries(models.filter(([, b]) => b)) as Record<string, ArrayBuffer>;
+  return { guide: art.guide, models: loaded, variants: art.variants };
 }
