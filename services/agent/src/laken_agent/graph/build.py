@@ -22,10 +22,21 @@ from laken_agent.graph.structured import _slug, structured
 from ..changes import classify
 from ..memory.semantic import SemanticMemory
 from ..world.apply import PatchError, apply_patch
-from ..world.brief import BriefFields, CreativeBrief, PlanTurn, WorldDraft
+from ..world.brief import BriefFields, CreativeBrief, DraftArea, PlanTurn, WorldDraft
 from ..world.focus import focus_world
 from ..world.repo import WorldRepo
-from ..world.schema import AddEntity, AddRequest, Mechanic, Request, SetMechanic, WorldPatch, WorldState
+from ..world.schema import (
+    AddEntity,
+    AddRequest,
+    Behavior,
+    Entity,
+    Mechanic,
+    Placement,
+    Request,
+    SetMechanic,
+    WorldPatch,
+    WorldState,
+)
 from ..world.topics import Topic, describe, members
 from . import progress, prompts
 
@@ -231,16 +242,17 @@ def plan_key(brief: CreativeBrief) -> str:
 def has_mechanic(world: WorldState, name: str) -> bool:
     """Whether the world has the plan's mechanic `name`, also when the model named it its own way."""
     want = _words(name)
-
-    def within(text: str) -> bool:
-        have = _words(text)
-        return any(have[i : i + len(want)] == want for i in range(len(have) - len(want) + 1))
-
-    return bool(want) and any(within(m.id) or within(m.name) for m in world.mechanics.values())
+    return any(_within(m.id, want) or _within(m.name, want) for m in world.mechanics.values())
 
 
 def _words(text: str) -> list[str]:
     return re.findall(r"[^\W_]+", text.lower())
+
+
+def _within(text: str, want: list[str]) -> bool:
+    """Whether `text` has the words `want` in a row."""
+    have = _words(text)
+    return bool(want) and any(have[i : i + len(want)] == want for i in range(len(have) - len(want) + 1))
 
 
 def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
@@ -259,6 +271,94 @@ def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
         "build core: %d mechanics added from the draft", len(ops), extra={"repaired": [o.mechanic.name for o in ops]}
     )
     return [WorldPatch(summary="The plan's mechanics", ops=ops)]
+
+
+PLANNED = re.compile(r"^the draft's ")
+
+
+def _people(before: WorldState, after: WorldState, area: DraftArea) -> list[tuple[Any, Entity | None]]:
+    """The area's people in the draft, each with the npc the step added for them, or None if it left them out."""
+    npcs = [e for i, e in after.entities.items() if e.type == "npc" and i not in before.entities]
+    matched = []
+    for p in area.people:
+        names = [_words(n) for n in (p.character, p.role) if n]
+        npc = next((e for e in npcs if any(_within(e.name, w) or _within(e.id, w) for w in names)), None)
+        if npc is not None:
+            npcs.remove(npc)
+        matched.append((p, npc))
+    return matched
+
+
+def plan_gaps(before: WorldState, after: WorldState, area: Entity, drafted: DraftArea) -> list[str]:
+    """What an area step left out of the draft: its people, their routines and its shops' stock."""
+    errors = []
+    for p, npc in _people(before, after, drafted):
+        if npc is None:
+            errors.append(
+                f"the draft's {p.character or p.role} in '{area.name}' has no npc: ADD_ENTITY one with behavior "
+                f"following their routine: {p.routine}"
+            )
+        elif npc.behavior is None:
+            errors.append(f"the draft's {p.role} '{npc.id}' has no behavior: give it their routine: {p.routine}")
+    new = {i for i in after.entities if i not in before.entities}
+    stocked = [s for i, s in after.shops.items() if i not in before.shops and s.keeper in new and s.stock]
+    unmatched = []
+    for place in (p for p in drafted.places if p.kind == "shop"):
+        want = _words(place.name)
+        shop = next((s for s in stocked if _within(s.name, want) or _within(s.id, want)), None)
+        if shop is None:
+            unmatched.append(place)
+        else:
+            stocked.remove(shop)
+    # a shop the model named its own way still counts
+    errors += [
+        f"the draft's shop '{place.name}' in '{area.name}' has no SET_SHOP with stock: SET_GOOD what it sells "
+        f"({place.sells or place.description}) and SET_SHOP with its keeper npc and that stock"
+        for place in unmatched[len(stocked) :]
+    ]
+    return errors
+
+
+def fill_people(before: WorldState, patch: WorldPatch, area: Entity, drafted: DraftArea) -> WorldPatch:
+    """The draft's people an area step kept leaving out or without a routine, added by code so none goes missing."""
+    after = apply_patch(before, patch)
+    ops, ids, added = list(patch.ops), set(after.entities), []
+    places = [e for i, e in after.entities.items() if e.type == "landmark" and i not in before.entities]
+
+    def home(routine: str) -> str:
+        return next((e.id for e in places if _within(routine, _words(e.name))), area.id)
+
+    for p, npc in _people(before, after, drafted):
+        if npc is not None and npc.behavior is not None:
+            continue
+        behavior = Behavior(activity="wander", at=home(p.routine), radius=8)
+        if npc is None:
+            base = f"{area.id}_{_slug(p.character or p.role)}"[:60]
+            nid = next(i for i in (base, *(f"{base}_{n}" for n in range(2, 99))) if i not in ids)
+            ids.add(nid)
+            name = p.character or p.role[:1].upper() + p.role[1:]
+            person = Entity(
+                id=nid,
+                zone_id=area.zone_id,
+                type="npc",
+                name=name,
+                description=p.routine,
+                placement=Placement(near=behavior.at),
+                behavior=behavior,
+            )
+            ops.append(AddEntity(op="ADD_ENTITY", entity=person))
+            added.append(name)
+        else:
+            ops = [
+                AddEntity(op="ADD_ENTITY", entity=o.entity.model_copy(update={"behavior": behavior}))
+                if isinstance(o, AddEntity) and o.entity.id == npc.id
+                else o
+                for o in ops
+            ]
+            added.append(npc.name)
+    if added:
+        log.warning("build %s: people added from the draft %s", area.id, added, extra={"repaired": added})
+    return patch.model_copy(update={"ops": ops})
 
 
 def build_graph(deps: AgentDeps, checkpointer=None):
@@ -393,7 +493,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         return {"messages": [AIMessage(str(msg.text))]}
 
     async def step(
-        state: AgentState, world: WorldState, prompt: Callable[[dict, list[str]], str], check=None, name="step"
+        state: AgentState,
+        world: WorldState,
+        prompt: Callable[[dict, list[str]], str],
+        check=None,
+        name="step",
+        fill: Callable[[WorldPatch], WorldPatch] | None = None,
     ):
         """One step of building the world: a patch drafted against `world`, redrafted with its errors."""
         errors: list[str] = []
@@ -426,10 +531,11 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         unset: set[str] = set()
         dangling: set[tuple[str, str]] = set()
         stray: set[tuple[str, str]] = set()
+        filled = False
         while (
             patch is not None
             and errors
-            and all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) for e in errors)
+            and all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or PLANNED.match(e) for e in errors)
         ):
             # Lines and reactions waiting on a flag nothing sets could never show, and a person pointing at a
             # dialogue that wasn't written has nothing to say: drop those, not the whole build. Dropping lines can
@@ -437,15 +543,19 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             flags = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
             refs = {(m[1], m[2]) for m in map(DANGLING.match, errors) if m}
             stops = {(m[1], m[2]) for m in map(STRAY.match, errors) if m}
-            if flags <= unset and refs <= dangling and stops <= stray:
+            gaps = fill is not None and not filled and any(PLANNED.match(e) for e in errors)
+            if flags <= unset and refs <= dangling and stops <= stray and not gaps:
                 break
             unset |= flags
             dangling |= refs
             stray |= stops
             patch = without_stops(without_dialogue_refs(without_requirements(patch, unset), dangling), stray)
             try:
+                if gaps:  # the draft's people it kept leaving out are added by code; a shop it can't stock is kept bare
+                    patch, filled = fill(patch), True
                 after = apply_patch(world, patch)
-                if not (errors := check(after) if check else []):
+                errors = check(after) if check else []
+                if all(PLANNED.match(e) for e in errors) and (filled or not errors):
                     log.warning(
                         "build %s dropped flags nothing sets %s and missing dialogues %s",
                         name,
@@ -454,6 +564,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                         extra={
                             "build_step": name,
                             "repaired": sorted(unset) + sorted(d for _, d in dangling) + sorted(p for _, p in stray),
+                            "gaps": errors,
                         },
                     )
                     return patch, after
@@ -507,9 +618,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
 
         async def area(a, w):
             props = await search_props(f"{a.name} {a.description}")
-            prompt = lambda c, e: prompts.scaffold_area_prompt({**c, "props": props}, brief, a.model_dump(), e)
+            drafted = next((d for d in draft.areas if d.name.lower() == a.name.lower()), None)
+            prompt = lambda c, e: prompts.scaffold_area_prompt({**c, "props": props}, brief, a.model_dump(), e, drafted)
             at = {**state, "context": {**state["context"], "props": props}}
-            return await kept(a.id, w, lambda: step(at, w, prompt, name=a.id))
+            check = (lambda after: plan_gaps(w, after, a, drafted)) if drafted else None
+            fill = (lambda p: fill_people(w, p, a, drafted)) if drafted else None
+            return await kept(a.id, w, lambda: step(at, w, prompt, check, a.id, fill))
 
         patches = [core, *plan_mechanics(world, draft)]
         world = apply_patch(world, patches[-1]) if len(patches) > 1 else world

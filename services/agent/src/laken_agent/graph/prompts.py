@@ -2,7 +2,7 @@ import json
 
 from pydantic import BaseModel
 
-from ..world.brief import REQUIRED, CreativeBrief
+from ..world.brief import REQUIRED, CreativeBrief, DraftArea
 from ..world.design import design_reference
 
 PERSONA = """You are the Creative Director of Project Laken, a studio for stylized third-person 3D games, and a veteran
@@ -455,7 +455,18 @@ places, people and quests of each area are added in later steps. Produce a World
 {_context_block(ctx)}{_retry(errors)}"""
 
 
-def scaffold_area_prompt(ctx: dict, brief: CreativeBrief, area: dict, errors: list[str]) -> str:
+def _area_draft(area: DraftArea | None) -> str:
+    if area is None:
+        return ""
+    places = [f"- {p.name} ({p.kind}{', sells ' + p.sells if p.sells else ''}): {p.description}" for p in area.places]
+    people = [f"- {p.character + ', ' if p.character else ''}{p.role}: {p.routine}" for p in area.people]
+    head = f"## This area in the draft: build all {len(area.places)} places and all {len(area.people)} people"
+    return chr(10).join(["", head, *places, *people, ""])
+
+
+def scaffold_area_prompt(
+    ctx: dict, brief: CreativeBrief, area: dict, errors: list[str], drafted: DraftArea | None = None
+) -> str:
     return f"""{PERSONA}
 
 {_world(ctx)}
@@ -482,7 +493,7 @@ Produce a WorldPatch that adds, in this area only:
 
 ## Approved world draft
 {_world_draft(brief)}
-
+{_area_draft(drafted)}
 {_context_block(ctx)}{_retry(errors)}"""
 
 

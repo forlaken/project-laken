@@ -66,9 +66,23 @@ CORE = {
         {"op": "SET_MECHANIC", "mechanic": {"id": "fishing", "name": "Fishing from the dock", "spec": "Cast, reel"}},
     ],
 }
+BRAM = {**BUILD["ops"][1]["entity"], "id": "area_village_bram", "behavior": {"activity": "idle"}}
 AREA = {
     "summary": "The village",
-    "ops": [{**BUILD["ops"][1], "entity": {**BUILD["ops"][1]["entity"], "id": "area_village_bram"}}],
+    "ops": [
+        {"op": "ADD_ENTITY", "entity": BRAM},
+        {"op": "SET_ECONOMY", "economy": {"currency": "shells"}},
+        {"op": "SET_GOOD", "good": {"id": "area_village_bait", "name": "Bait", "price": 2}},
+        {
+            "op": "SET_SHOP",
+            "shop": {
+                "id": "area_village_tackle",
+                "name": "Tackle shop",
+                "keeper": "area_village_bram",
+                "stock": [{"good": "area_village_bait"}],
+            },
+        },
+    ],
 }
 QUESTS = {
     "summary": "The lure quest",
@@ -577,3 +591,42 @@ def test_build_progress_keeps_the_steps_under_way_when_the_towns_are_known():
         {"name": "Quests", "status": "waiting"},
     ]
     progress.clear("p")
+
+
+async def test_an_area_that_keeps_leaving_out_a_drafted_townsperson_gets_them_from_the_draft():
+    baker = DraftPerson(role="baker", routine="Bakes bread by the Tackle shop at dawn")
+    village = DRAFT.areas[0].model_copy(update={"people": [*DRAFT.areas[0].people, baker]})
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT.model_copy(update={"areas": [village]})],
+            WorldPatch: [CORE, AREA, AREA, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    retry = [m for name, m in llm.calls if name == "WorldPatch"][2]
+    assert "the draft's baker in 'Village' has no npc" in retry[0].content
+    people = [e for e in (await rt.repo.get_state(pid))[1].entities.values() if e.type == "npc"]
+    assert sorted(e.name for e in people) == ["Baker", "Bram"]
+    assert next(e for e in people if e.name == "Baker").behavior.activity == "wander"
+
+
+async def test_an_area_that_leaves_out_a_drafted_shop_is_drafted_again():
+    no_shop = {**AREA, "ops": AREA["ops"][:2]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, no_shop, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    assert "area_village_tackle" in (await rt.repo.get_state(pid))[1].shops
+    retry = [m for name, m in llm.calls if name == "WorldPatch"][2]
+    assert "the draft's shop 'Tackle shop' in 'Village' has no SET_SHOP" in retry[0].content
