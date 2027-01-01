@@ -323,7 +323,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       sight: (from, to) => sight(from, to, solids, world.height),
       findPath: (from, to) => findPath(nav, from, to).map((p) => new THREE.Vector3(p.x, world.height(p.x, p.z), p.z)),
     };
-    story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress) => parent.postMessage({ type: "laken:save", progress }, "*"), (to) => parent.postMessage({ type: "laken:travel", map: to }, "*"));
+    story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress, spot) => parent.postMessage({ type: "laken:save", progress, spot }, "*"), (to) => parent.postMessage({ type: "laken:travel", map: to }, "*"));
     npcs = startNpcs(shared, ui.ui("npcs"), () => story?.flags ?? [], () => story?.talking ?? null);
     // one game object for all, except that each module's ui is its own
     const view = (name: string) => {

@@ -39,7 +39,7 @@ export function startStory(
   game: Shared,
   ui: Ui,
   saved: Progress | null,
-  save: (p: Progress) => void,
+  save: (p: Progress, spot?: boolean) => void, // spot: only where the player is changed
   travel: (map: string) => void = () => {},
 ): Story {
   const m = game.manifest;
@@ -193,7 +193,7 @@ export function startStory(
         kept = performance.now();
         const spot = [at.x, at.y, at.z].map((v) => Math.round(v * 100) / 100) as [number, number, number];
         const [x, , z] = p.at ?? [Infinity, 0, Infinity];
-        if (p.map !== game.zone.id || Math.hypot(spot[0] - x, spot[2] - z) > 1) ((p = { ...p, map: game.zone.id, at: spot }), save(p));
+        if (p.map !== game.zone.id || Math.hypot(spot[0] - x, spot[2] - z) > 1) ((p = { ...p, map: game.zone.id, at: spot }), save(p, true));
       }
       let nearest: Instance | undefined;
       let best = TALK;
