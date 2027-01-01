@@ -12,7 +12,7 @@ from laken_agent.world.brief import (
     PlanTurn,
     WorldDraft,
 )
-from laken_agent.world.schema import WorldPatch
+from laken_agent.world.schema import WorldPatch, WorldState
 
 FULL = {
     "premise": "Find the lost lure",
@@ -483,3 +483,13 @@ async def test_a_plain_go_ahead_builds_without_a_model_turn():
     result = await rt.runner.send(pid, "Looks good, build it!", first.thread_id)
     assert result.outcome["status"] == "committed"
     assert [name for name, _ in llm.calls].count("PlanTurn") == 1
+
+
+def test_a_mechanic_named_its_own_way_counts_but_a_lookalike_does_not():
+    from laken_agent.graph.build import has_mechanic
+    from laken_agent.world.schema import Mechanic
+
+    world = WorldState(mechanics={"crafting": Mechanic(id="crafting", name="Crafting", spec="s")})
+    assert not has_mechanic(world, "Rafting")
+    world = WorldState(mechanics={"chairlift_ride": Mechanic(id="chairlift_ride", name="Riding up", spec="s")})
+    assert has_mechanic(world, "Chairlift")

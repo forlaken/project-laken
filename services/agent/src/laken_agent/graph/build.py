@@ -188,8 +188,8 @@ GO_AHEAD = re.compile(
 
 def has_mechanic(world: WorldState, name: str) -> bool:
     """Whether the world has the plan's mechanic `name`, also when the model named it its own way."""
-    words, slug = name.lower(), _slug(name)
-    return any(words in m.name.lower() or slug in m.id for m in world.mechanics.values())
+    whole = re.compile(rf"(?<![a-z0-9]){re.escape(_slug(name))}(?![a-z0-9])")
+    return any(whole.search(m.id) or whole.search(_slug(m.name)) for m in world.mechanics.values())
 
 
 def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
