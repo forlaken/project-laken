@@ -608,7 +608,9 @@ function renderPhases() {
 }
 // The game view inside the studio: the latest build, as wireframe (Building) or textured with approved art.
 function renderView() {
-  const shown = latestBuild;
+  // a finished build without game modules isn't in the game history, but is still the newest playable world
+  const shown = lastJob && lastJob.status === "done" && (!latestBuild || latestBuild.job_id !== lastJob.id)
+    ? {job_id: lastJob.id, version: (gameInfo && gameInfo.version) || 1} : latestBuild;
   $("view").hidden = !shown;
   if (!shown) return;
   $("viewframe").hidden = !!state.hideView; $("view").style.height = state.hideView ? "auto" : "";
