@@ -112,10 +112,10 @@ class _Collect(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         events = _events.get()
-        if events is not None and hasattr(record, "build_step"):
+        if events is not None and (hasattr(record, "build_step") or hasattr(record, "repaired")):
             events.append(
                 {
-                    "step": record.build_step,
+                    "step": getattr(record, "build_step", "format"),
                     "errors": getattr(record, "errors", []),
                     "repaired": getattr(record, "repaired", []),
                 }
@@ -213,7 +213,7 @@ def summarize(results: list[dict]) -> dict:
 
 
 async def run(rt: Runtime, cases: list[dict], concurrency: int = 3, partial: str | None = None) -> dict:
-    logger = logging.getLogger("laken_agent.graph.build")
+    logger = logging.getLogger("laken_agent.graph")
     logger.setLevel(logging.INFO)
     handler = _Collect()
     logger.addHandler(handler)

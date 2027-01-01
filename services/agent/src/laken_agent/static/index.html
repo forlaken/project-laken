@@ -538,13 +538,20 @@ async function submit(value, label) {
   add("user", label === undefined ? value : label);
   const typing = add("system", "Director is thinking…"); typing.classList.add("typing");
   const pid = state.pid, chat = state.chat;
+  // a world build takes minutes: show how far it has got
+  const poll = pending ? null : setInterval(async () => {
+    try {
+      const steps = await api("/projects/" + pid + "/build");
+      if (steps.length) typing.textContent = "Building the world: " + steps.map(s => s.name + " " + s.status).join(" · ");
+    } catch (e) { /* the reply to the build reports any error */ }
+  }, 2000);
   try {
     const result = pending
       ? await api(project("/chat/" + currentThread() + "/resume"), {value: value})
       : await api(project("/chat"), {message: value, thread_id: currentThread()});
-    typing.remove();
+    clearInterval(poll); typing.remove();
     if (state.pid === pid && state.chat === chat) show(result);
-  } catch (e) { typing.remove(); add("system", "Error: " + e.message); }
+  } catch (e) { clearInterval(poll); typing.remove(); add("system", "Error: " + e.message); }
   $("send").disabled = false;
   $("input").focus();
   await refresh();

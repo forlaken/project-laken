@@ -60,7 +60,7 @@ def gemini_chat(settings: Settings, model: str, **options):
 def gemini_models(settings: Settings):
     from langchain_google_genai import GoogleGenerativeAIEmbeddings
 
-    llm = gemini_chat(settings, settings.chat_model)
+    llm = gemini_chat(settings, settings.chat_model, max_output_tokens=settings.chat_max_output_tokens)
     embeddings = GoogleGenerativeAIEmbeddings(
         model=settings.embedding_model,
         google_api_key=settings.resolved_gemini_key(),

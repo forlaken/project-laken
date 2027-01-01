@@ -115,7 +115,9 @@ class Quest(BaseModel):
     description: str = ""
     giver: Id
     target_entity: Id | None = None  # quests saved before steps: reach this, then return to the giver
-    steps: list[QuestStep] = []
+    steps: list[QuestStep] = Field(
+        default=[], description="The objectives in order: at least one", json_schema_extra={"gemini_required": True}
+    )
     prerequisites: list[Id] = []
     requires: list[Id] = Field(default=[], description="Flags that must be set before the giver offers it")
     sets: list[Id] = Field(default=[], description="Flags set when it's complete")

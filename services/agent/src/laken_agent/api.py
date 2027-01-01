@@ -15,6 +15,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .art_api import add_art_routes
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
+from .graph import progress
 from .graph.runner import ChatHistory, TurnResult
 from .jobs import GameVersion, Job, publish_live
 from .manifest import GameModule, match_assets, restore_manifest
@@ -224,6 +225,11 @@ def create_app(
     @app.get("/projects/{project_id}/chat/{thread_id}")
     async def chat_history(project_id: Project, thread_id: str, request: Request) -> ChatHistory:
         return await rt(request).runner.history(project_id, thread_id)
+
+    @app.get("/projects/{project_id}/build")
+    async def build_progress(project_id: Project) -> list[dict[str, str]]:
+        """How far the running world build has got, each step with its status; empty when none runs."""
+        return progress.of(project_id)
 
     @app.post("/projects/{project_id}/chat/{thread_id}/resume")
     async def resume(project_id: Project, thread_id: str, body: ResumeRequest, request: Request) -> TurnResult:
