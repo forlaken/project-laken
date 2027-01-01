@@ -71,8 +71,13 @@ export function walking(game: Shared, given: Partial<CoreParams> = {}): Game {
         const yaw = pl.yaw;
         const move = new THREE.Vector3(-Math.sin(yaw) * forward + Math.cos(yaw) * side, 0, -Math.cos(yaw) * forward - Math.sin(yaw) * side);
         const speed = p.can_run && held("ShiftLeft", "ShiftRight") ? p.run_speed : p.walk_speed;
-        if (move.lengthSq() > 0) feet.position.addScaledVector(move.normalize(), speed * dt);
-        game.collide(feet.position, 0.35, "player");
+        // Steps of at most 0.25 m, so a fast run can't jump past the middle of a crate and come out the far side.
+        const steps = Math.max(1, Math.ceil((speed * dt) / 0.25));
+        if (move.lengthSq() > 0) move.normalize();
+        for (let i = 0; i < steps; i++) {
+          feet.position.addScaledVector(move, (speed * dt) / steps);
+          game.collide(feet.position, 0.35, "player");
+        }
         const floor = game.floorAt(feet.position.x, feet.position.z, feet.position.y);
         velocity.y -= p.gravity * dt;
         feet.position.y += velocity.y * dt;
