@@ -54,6 +54,7 @@ class Model3D(BaseModel):
     provider: str | None = None
     file: str | None = None
     error: str | None = None
+    cost: float | None = None  # USD the provider charged
 
 
 class Look(BaseModel):
@@ -187,11 +188,11 @@ class Drawer(Protocol):
 
 
 class ModelMaker(Protocol):
-    """A 3D generator: an approved concept image in, a GLB out (rigged, facing +Z, for characters)."""
+    """A 3D generator: an approved concept image in; a GLB (rigged and animated for characters) and its USD cost out."""
 
     name: str
 
-    async def __call__(self, image: bytes, mime: str, character: bool, height: float) -> bytes: ...
+    async def __call__(self, image: bytes, mime: str, character: bool, height: float) -> tuple[bytes, float]: ...
 
 
 def gemini_drawer(api_key: str, model: str) -> Drawer:

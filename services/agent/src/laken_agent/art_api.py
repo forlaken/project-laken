@@ -25,6 +25,7 @@ from .art import (
     yours,
 )
 from .config import Settings
+from .tripo import Tripo
 from .world.brief import CreativeBrief
 
 log = logging.getLogger(__name__)
@@ -72,10 +73,17 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 gemini_chat(settings, settings.chat_model),
                 gemini_chat(settings, settings.fast_model),
                 gemini_drawer(key, settings.image_model),
+                Tripo(tk) if (tk := settings.resolved_tripo_key()) else None,
             )
         return r.artist
 
     drafting: set[str] = set()  # projects with a draft batch running here; a saved batch without one was cut off
+    modelling: set[tuple[str, str]] = (
+        set()
+    )  # (project, object) models being made here; a saved "running" without one was cut off
+
+    def cut_off(pid: str, eid: str, look) -> bool:
+        return bool(look and look.model and look.model.status == "running" and (pid, eid) not in modelling)
 
     def lock(pid: str) -> asyncio.Lock:
         return locks.setdefault(pid, asyncio.Lock())
@@ -101,6 +109,10 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         objects = []
         for e in artable(world).values():
             look = art.looks.get(e.id)
+            if cut_off(project_id, e.id, look):
+                look = look.model_copy(
+                    update={"model": look.model.model_copy(update={"status": "failed", "error": "interrupted"})}
+                )
             objects.append(
                 {
                     "id": e.id,
@@ -325,7 +337,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 and look.approved
                 and (body.ids is None or i in body.ids)
                 and status(look, ents[i]) in ("approved", "review")
-                and not (look.model and look.model.status == "running")
+                and not (look.model and look.model.status == "running" and (project_id, i) in modelling)
             ]
             for i in todo:
                 art.looks[i].model = Model3D(
@@ -334,6 +346,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             await r.art.save(project_id, art)
         if maker:
             for i in todo:
+                modelling.add((project_id, i))
                 spawn(run_model(r, maker, project_id, i, ents[i]))
         return {"queued": len(todo), "waiting_key": maker is None}
 
@@ -342,11 +355,18 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         fid = art.looks[eid].approved
         try:
             data, mime = await r.art.file(pid, fid)
-            glb = await maker(data, mime, e.type in CHARACTERS, SIZES[e.type][0])
-            out = Model3D(status="done", provider=maker.name, file=await r.art.put_file(pid, glb, "model/gltf-binary"))
+            glb, cost = await maker(data, mime, e.type in CHARACTERS, SIZES[e.type][0])
+            file = await r.art.put_file(pid, glb, "model/gltf-binary")
+            out = Model3D(status="done", provider=maker.name, file=file, cost=cost)
         except Exception as ex:
             log.warning("3D model failed for %s/%s", pid, eid, exc_info=True)
             out = Model3D(status="failed", provider=maker.name, error=str(ex)[:300])
+        try:
+            await save_model(r, pid, eid, e, fid, out)
+        finally:
+            modelling.discard((pid, eid))
+
+    async def save_model(r, pid: str, eid: str, e, fid: str, out: Model3D) -> None:
         async with lock(pid):
             art = await r.art.get(pid)
             look = art.looks.get(eid)

@@ -308,7 +308,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     addEventListener("resize", resize);
     const scene = new THREE.Scene();
     const world = buildWorld(manifest, scene, document.getElementById("tags")!);
-    const mixers = art ? await dress(scene, world.entities, art) : [];
+    const animateArt = art ? await dress(scene, world.entities, art) : null;
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
     const input = makeInput(canvas);
@@ -379,7 +379,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       }
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
-      if (art) mixers.forEach((m) => m.update(dt));
+      if (animateArt) animateArt(dt);
       else wireframe(scene);
       placeTags(world.tags, camera);
       renderer.render(scene, camera);

@@ -20,8 +20,49 @@ export function fitScale(size: THREE.Vector3, height: number, width: number, cha
 
 type Placed = { object: THREE.Object3D; height: number; width: number; instance: { type: string } };
 
-/** Shades the terrain, lights the scene and dresses each object; returns the model animations to advance. */
-export async function dress(scene: THREE.Scene, entities: Record<string, Placed>, art: Art): Promise<THREE.AnimationMixer[]> {
+// Generated models face +X; the world's objects face +Z.
+const FACING = -Math.PI / 2;
+
+/** The clip a character should play at `speed` m/s: idle when standing, walk, then run above 3.5 m/s. */
+export function gait(speed: number, has: (name: string) => boolean): string | null {
+  const want = speed < 0.3 ? "idle" : speed < 3.5 ? "walk" : "run";
+  if (has(want)) return want;
+  if (want === "run" && has("walk")) return "walk";
+  return null;
+}
+
+/** Plays a character's idle, walk and run clips to match how fast its object is moving. */
+function animate(object: THREE.Object3D, model: THREE.Object3D, clips: THREE.AnimationClip[]): (dt: number) => void {
+  const mixer = new THREE.AnimationMixer(model);
+  if (clips.length === 1) {
+    mixer.clipAction(clips[0]).play();
+    return (dt) => mixer.update(dt);
+  }
+  const actions = new Map<string, THREE.AnimationAction>();
+  for (const name of ["idle", "walk", "run"]) {
+    const clip = clips.find((c) => c.name.toLowerCase().includes(name));
+    if (clip) actions.set(name, mixer.clipAction(clip));
+  }
+  if (!actions.size) actions.set("idle", mixer.clipAction(clips[0]));
+  const last = object.position.clone();
+  let playing: THREE.AnimationAction | null = null;
+  return (dt) => {
+    const speed = dt > 0 ? Math.hypot(object.position.x - last.x, object.position.z - last.z) / dt : 0;
+    last.copy(object.position);
+    const name = gait(speed, (n) => actions.has(n));
+    const next = name ? actions.get(name)! : null;
+    if (next !== playing) {
+      if (next) next.reset().play();
+      if (playing && next) playing.crossFadeTo(next, 0.2, false);
+      else if (playing) playing.fadeOut(0.2);
+      playing = next;
+    }
+    mixer.update(dt);
+  };
+}
+
+/** Shades the terrain, lights the scene and dresses each object; returns a function that advances model animations. */
+export async function dress(scene: THREE.Scene, entities: Record<string, Placed>, art: Art): Promise<(dt: number) => void> {
   scene.add(new THREE.HemisphereLight("#ffffff", "#667055", 1.2));
   const sun = new THREE.DirectionalLight("#ffffff", 1.6);
   sun.position.set(40, 80, 30);
@@ -32,7 +73,7 @@ export async function dress(scene: THREE.Scene, entities: Record<string, Placed>
     if (mesh.isMesh && m?.type === "MeshBasicMaterial") mesh.material = new THREE.MeshLambertMaterial({ color: m.color, vertexColors: m.vertexColors });
   });
   const loader = new GLTFLoader();
-  const mixers: THREE.AnimationMixer[] = [];
+  const tickers: ((dt: number) => void)[] = [];
   for (const [id, e] of Object.entries(entities)) {
     const placeholder = e.object.children[0] as THREE.Mesh | undefined;
     if (!placeholder?.isMesh) continue;
@@ -43,7 +84,8 @@ export async function dress(scene: THREE.Scene, entities: Record<string, Placed>
     }
     try {
       const gltf = await loader.parseAsync(buffer.slice(0), "");
-      const model = gltf.scene;
+      const model = new THREE.Group().add(gltf.scene);
+      gltf.scene.rotation.y = FACING;
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
       const character = ["hero", "npc", "creature"].includes(e.instance.type);
@@ -53,15 +95,10 @@ export async function dress(scene: THREE.Scene, entities: Record<string, Placed>
       model.position.set(-centre.x * s, -box.min.y * s, -centre.z * s);
       e.object.remove(placeholder);
       e.object.add(model);
-      const clip = gltf.animations.find((a) => /idle/i.test(a.name)) ?? gltf.animations[0];
-      if (clip) {
-        const mixer = new THREE.AnimationMixer(model);
-        mixer.clipAction(clip).play();
-        mixers.push(mixer);
-      }
+      if (gltf.animations.length) tickers.push(animate(e.object, gltf.scene, gltf.animations));
     } catch {
       placeholder.material = GREY;
     }
   }
-  return mixers;
+  return (dt) => tickers.forEach((t) => t(dt));
 }

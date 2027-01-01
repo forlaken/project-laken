@@ -669,7 +669,7 @@ function renderArtHead() {
   if (o.yours) t.append(el("span", "pill yours", "yours"));
   t.append(tabs(o));
   head.append(t, el("div", "desc", o.look && o.look.description ? o.look.description : "No look yet."));
-  if (o.look && o.look.model) head.append(facts([["3D model", {waiting_key: "waiting for a 3D generator key", running: "being made", done: "made by " + o.look.model.provider, failed: "failed: " + o.look.model.error}[o.look.model.status]]]));
+  if (o.look && o.look.model) head.append(facts([["3D model", {waiting_key: "waiting for a 3D generator key", running: "being made by " + o.look.model.provider + " (1–5 min)", done: "made by " + o.look.model.provider + (o.look.model.cost != null ? " for $" + o.look.model.cost.toFixed(2) : ""), failed: "failed: " + o.look.model.error}[o.look.model.status]]]));
 }
 function artMsg(m, o) {
   const box = el("div");
@@ -766,9 +766,9 @@ function renderArtSide() {
   const ready = art.objects.filter(o => ["approved", "review"].includes(o.status) && !(o.look.model && o.look.model.status === "running"));
   const make = el("button", "small", "Make " + ready.length + " 3D model" + (ready.length === 1 ? "" : "s"));
   make.disabled = !ready.length;
-  make.onclick = async () => { const r = await api(project("/art/models"), {}); if (r.waiting_key) alert("Approved. The 3D generator isn't connected yet, so these wait for its API key."); refreshArt(true); };
+  make.onclick = async () => { const r = await api(project("/art/models"), {}); if (r.waiting_key) alert("Approved. No 3D generator is connected, so these wait until a Tripo API key is set."); refreshArt(true); };
   bar.append(draft, okAll, make); side.append(bar);
-  if (art.objects.some(o => o.look && o.look.model && o.look.model.status === "waiting_key")) side.append(el("div", "note", "Models are waiting for a 3D generator key."));
+  if (art.objects.some(o => o.look && o.look.model && o.look.model.status === "waiting_key")) side.append(el("div", "note", "Models are waiting for a Tripo API key."));
   if (drafts.length) {
     side.append(el("h2", "", "Drafts to review"));
     drafts.forEach(o => {

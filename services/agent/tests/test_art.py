@@ -21,7 +21,7 @@ OPS = [
 ]
 
 
-def make(llm: ScriptedLLM, style: str | None = "watercolor"):
+def make(llm: ScriptedLLM, style: str | None = "watercolor", maker=None):
     drawn: list[tuple[str, int]] = []
 
     async def draw(prompt, images):
@@ -30,7 +30,7 @@ def make(llm: ScriptedLLM, style: str | None = "watercolor"):
 
     async def factory():
         rt = build_memory_runtime(llm, HashEmbedding(size=16))
-        rt.artist = Artist(llm, llm, draw)
+        rt.artist = Artist(llm, llm, draw, maker)
         return rt
 
     client = TestClient(create_app(factory, Settings(google_client_id=None)))
@@ -132,4 +132,47 @@ def test_a_batch_cut_off_by_a_restart_does_not_block_drafts_or_rollback():
     client.portal.call(rt.art.save, pid, art)
     assert client.get(f"/projects/{pid}/art").json()["batch"] is None
     assert client.post(f"/projects/{pid}/art/rollback", json={"version": 1}).status_code == 200
+    client.__exit__(None, None, None)
+
+
+def test_approved_looks_become_models_and_an_interrupted_one_can_be_remade():
+    made: list[tuple[bool, float]] = []
+
+    class Maker:
+        name = "tripo"
+
+        async def __call__(self, image, mime, character, height):
+            made.append((character, height))
+            return b"glb", 0.85
+
+    llm = ScriptedLLM({StyleGuide: [GUIDE], ArtTurn: [ArtTurn(look="stout, grey beard", reply="Three takes.")]})
+    client, pid, _ = make(llm, maker=Maker())
+    client.post(f"/projects/{pid}/art/style", json={})
+    client.post(f"/projects/{pid}/art/style", json={"approve": True})
+    turn = client.post(f"/projects/{pid}/art/looks/tobias/chat", json={"text": "stout, grey beard"}).json()
+    client.post(f"/projects/{pid}/art/looks/tobias/approve", json={"file": turn["images"][0]})
+    assert client.post(f"/projects/{pid}/art/models", json={}).json() == {"queued": 1, "waiting_key": False}
+    for _ in range(50):
+        tobias = next(o for o in client.get(f"/projects/{pid}/art").json()["objects"] if o["id"] == "tobias")
+        if tobias["status"] == "ok":
+            break
+        time.sleep(0.02)
+    assert tobias["look"]["model"] == {
+        "status": "done",
+        "provider": "tripo",
+        "file": tobias["look"]["model"]["file"],
+        "error": None,
+        "cost": 0.85,
+    }
+    assert made == [(True, 1.8)]
+    played = client.get(f"/projects/{pid}/art/play").json()["models"]
+    assert client.get(played["tobias"]).content == b"glb"
+
+    rt = client.app.state.rt
+    art = client.portal.call(rt.art.get, pid)
+    art.looks["tobias"].model.status = "running"  # saved mid-model by a server that then stopped
+    client.portal.call(rt.art.save, pid, art)
+    tobias = next(o for o in client.get(f"/projects/{pid}/art").json()["objects"] if o["id"] == "tobias")
+    assert tobias["look"]["model"]["status"] == "failed" and tobias["look"]["model"]["error"] == "interrupted"
+    assert client.post(f"/projects/{pid}/art/models", json={}).json()["queued"] == 1
     client.__exit__(None, None, None)
