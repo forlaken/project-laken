@@ -212,7 +212,7 @@ def summarize(results: list[dict]) -> dict:
     }
 
 
-async def run(rt: Runtime, cases: list[dict], concurrency: int = 3) -> dict:
+async def run(rt: Runtime, cases: list[dict], concurrency: int = 3, partial: str | None = None) -> dict:
     logger = logging.getLogger("laken_agent.graph.build")
     logger.setLevel(logging.INFO)
     handler = _Collect()
@@ -223,6 +223,9 @@ async def run(rt: Runtime, cases: list[dict], concurrency: int = 3) -> dict:
         async with gate:
             r = await run_case(rt, case)
             print(f"{r['name']}: {r['status']}, build {r.get('build_s', '-')}s, USD {r['cost_usd']}", flush=True)
+            if partial:  # each case as it finishes, so a run stopped early keeps what it found
+                with open(partial, "a", encoding="utf-8") as f:  # noqa: ASYNC230 - one short line per case
+                    f.write(json.dumps(r, default=str) + chr(10))
             return r
 
     try:

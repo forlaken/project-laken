@@ -67,7 +67,7 @@ async def _eval_build(only: list[str], concurrency: int, out: str) -> None:
     if unknown := sorted(set(only or []) - set(names)):
         raise SystemExit(f"unknown brief {unknown}: choose from {names}")
     cases = [b for b in BRIEFS if not only or b["name"] in only]
-    report = await run(rt, cases, concurrency)
+    report = await run(rt, cases, concurrency, partial=f"{out}l")
     Path(out).write_text(report_json(report), encoding="utf-8")
     print(report_json(report["summary"]))
 
