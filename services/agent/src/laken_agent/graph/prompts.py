@@ -510,6 +510,12 @@ The world below is built from the approved plan and draft; this is the last step
   the mechanic reports; "use" only counts trying the mechanic, since it completes when the player starts it.
 - Each quest's reward: reward_money in the game's currency and/or reward_goods (existing goods, or SET_GOOD new
   ones), with reward saying it in words.
+- Design each quest as a game designer would: it needs real play, not just errands. Give every quest at least one
+  step that is a challenge: collect (items hidden where the player must explore or look for them, not beside the
+  giver), use (a mechanic from the plan) or event (a goal a mechanic reports: a win, a catch, a fight won, a time
+  beaten). talk and reach steps only connect these. Vary the play along the chain so no two quests in a row feel
+  the same, make later quests harder, and make what the player earned matter, e.g. a later step needs a good
+  bought or won earlier (requires owns_<good id>).
 - UPDATE_ENTITY behavior reactions for people whose routine or lines change once a quest is done: send only
   behavior.reactions, and their routine, schedule and lines stay as they are.
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest

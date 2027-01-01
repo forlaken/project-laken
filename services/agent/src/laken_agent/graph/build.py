@@ -273,7 +273,8 @@ def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
     return [WorldPatch(summary="The plan's mechanics", ops=ops)]
 
 
-PLANNED = re.compile(r"^the draft's ")
+# Gaps a step keeps after its retries: built as they are, or filled by code, rather than failing the build.
+SOFT = re.compile(r"^(the draft's |quest '[^']+' is only talking and walking)")
 
 
 def _people(before: WorldState, after: WorldState, area: DraftArea) -> list[tuple[Any, Entity | None]]:
@@ -535,7 +536,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         while (
             patch is not None
             and errors
-            and all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or PLANNED.match(e) for e in errors)
+            and all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or SOFT.match(e) for e in errors)
         ):
             # Lines and reactions waiting on a flag nothing sets could never show, and a person pointing at a
             # dialogue that wasn't written has nothing to say: drop those, not the whole build. Dropping lines can
@@ -543,7 +544,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             flags = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
             refs = {(m[1], m[2]) for m in map(DANGLING.match, errors) if m}
             stops = {(m[1], m[2]) for m in map(STRAY.match, errors) if m}
-            gaps = fill is not None and not filled and any(PLANNED.match(e) for e in errors)
+            gaps = not filled and any(SOFT.match(e) for e in errors)
             if flags <= unset and refs <= dangling and stops <= stray and not gaps:
                 break
             unset |= flags
@@ -552,10 +553,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             patch = without_stops(without_dialogue_refs(without_requirements(patch, unset), dangling), stray)
             try:
                 if gaps:  # the draft's people it kept leaving out are added by code; a shop it can't stock is kept bare
-                    patch, filled = fill(patch), True
+                    patch, filled = fill(patch) if fill else patch, True
                 after = apply_patch(world, patch)
                 errors = check(after) if check else []
-                if all(PLANNED.match(e) for e in errors) and (filled or not errors):
+                if all(SOFT.match(e) for e in errors) and (filled or not errors):
                     log.warning(
                         "build %s dropped flags nothing sets %s and missing dialogues %s",
                         name,
@@ -651,6 +652,11 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 "UPDATE_ENTITY their dialogue_graph_id to it"
                 for q in w.quests.values()
                 if q.giver in w.entities and q.giver not in speakers
+            ] + [
+                f"quest '{q.id}' is only talking and walking: give it a step of real play, a collect to search for, "
+                "a mechanic to use or an event to achieve"
+                for q in w.quests.values()
+                if q.steps and all(st.kind in ("talk", "reach") for st in q.steps)
             ]
 
         quests_prompt = lambda c, e: prompts.scaffold_quests_prompt(c, brief, e)

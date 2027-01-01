@@ -630,3 +630,48 @@ async def test_an_area_that_leaves_out_a_drafted_shop_is_drafted_again():
     assert "area_village_tackle" in (await rt.repo.get_state(pid))[1].shops
     retry = [m for name, m in llm.calls if name == "WorldPatch"][2]
     assert "the draft's shop 'Tackle shop' in 'Village' has no SET_SHOP" in retry[0].content
+
+
+ERRAND = {
+    "op": "ADD_QUEST",
+    "quest": {
+        "id": "errand",
+        "title": "Say hello",
+        "giver": "area_village_bram",
+        "steps": [{"kind": "talk", "target": "area_village_bram"}],
+    },
+}
+
+
+async def test_quests_that_are_only_talking_and_walking_are_drafted_again_with_real_play():
+    dull = {**QUESTS, "ops": [*QUESTS["ops"], ERRAND]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, dull, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    assert "errand" not in (await rt.repo.get_state(pid))[1].quests
+    retry = [m for name, m in llm.calls if name == "WorldPatch"][3]
+    assert "quest 'errand' is only talking and walking" in retry[0].content
+
+
+async def test_a_quest_that_stays_an_errand_after_every_try_is_built_as_it_is():
+    dull = {**QUESTS, "ops": [*QUESTS["ops"], ERRAND]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, dull, dull, dull],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    assert "errand" in (await rt.repo.get_state(pid))[1].quests
