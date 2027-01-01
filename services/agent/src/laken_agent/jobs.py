@@ -268,7 +268,7 @@ class InMemoryJobStore:
     async def publish(
         self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
     ) -> Job | None:
-        if unless_busy and (busy := await self.latest(project_id)) and busy.status in ACTIVE:
+        if unless_busy and any(j.project_id == project_id and j.status in ACTIVE for j in self._jobs.values()):
             return None
         job = _new_job(project_id, world_version).model_copy(
             update={"status": "done", "finished_at": datetime.now(UTC)}
