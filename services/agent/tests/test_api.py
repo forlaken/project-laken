@@ -149,12 +149,15 @@ def test_a_world_edit_after_a_build_is_published_live_with_that_build():
         built["instances"] = [i | {"position": [9.0, 0.0, 9.0]} for i in built["instances"]]  # as translated
         built["game"] = {"contract": 3, "version": 4, "modules": [{"name": "core", "code": "x"}]}
         client.portal.call(rt.jobs.publish, pid, 2, built)
-        commit(add("fence", "prop"))
+        commit(add("fence", "prop"), add("crate", "prop") | {"entity": add("crate", "prop")["entity"] | {"placement": {"near": "well"}}})
+        _, world = client.portal.call(rt.repo.get_state, pid)
+        fixed = {i.id: i.position for i in compile_manifest(pid, 3, world, {}).instances}
         job = client.portal.call(publish_live, rt.repo, rt.jobs, rt.memory.search_props, pid)
         live = client.get(f"/projects/{pid}/jobs/{job.id}/manifest").json()
         spots = {i["id"]: i["position"] for i in live["instances"]}
         assert live["live"] and live["world_version"] == 3 and live["game"]["version"] == 4
         assert spots["well"] == [9.0, 0.0, 9.0] and "fence" in spots and spots["fence"] != [9.0, 0.0, 9.0]
+        assert [spots["crate"][k] - 9.0 for k in (0, 2)] == [fixed["crate"][k] - fixed["well"][k] for k in (0, 2)]
         games = client.get(f"/projects/{pid}/games").json()
         assert [(g["world_version"], g["version"], g["live"]) for g in games] == [(2, 4, False), (3, 4, True)]
         client.portal.call(rt.jobs.create, pid, 3)

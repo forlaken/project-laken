@@ -336,6 +336,21 @@ def restore_manifest(
     prev = WorldManifest.model_validate(older)
     zones = {z.id: z for z in prev.zones}
     placed = {i.id: i for i in prev.instances}
+    compiled = {i.id: i for i in manifest.instances}
+    kept = lambda eid: eid in placed and eid in compiled and compiled[eid].zone_id == placed[eid].zone_id and eid not in moved
+
+    def follow(i: Instance) -> Instance:
+        """A moved entity, shifted as far as the nearest thing it stands near that kept its old spot."""
+        near, seen = world.entities[i.id].placement.near if i.id in world.entities else None, set()
+        while near in world.entities and not kept(near) and near not in seen:
+            seen.add(near)
+            near = world.entities[near].placement.near
+        if not kept(near):
+            return i
+        (ax, _, az), (cx, _, cz) = placed[near].position, compiled[near].position
+        x, y, z = i.position
+        return i.model_copy(update={"position": (x + ax - cx, y, z + az - cz)})
+
     return manifest.model_copy(
         update={
             "zones": [
@@ -348,8 +363,8 @@ def restore_manifest(
             ],
             "instances": [
                 i.model_copy(update={"position": placed[i.id].position, "rotation_y": placed[i.id].rotation_y})
-                if i.id in placed and i.zone_id == placed[i.id].zone_id and i.id not in moved
-                else i
+                if kept(i.id)
+                else follow(i)
                 for i in manifest.instances
             ],
             "sources": prev.sources,
