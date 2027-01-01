@@ -276,7 +276,9 @@ def create_app(
         game = await r.jobs.current_game(project_id) or GameModule()
         builds = await r.jobs.game_history(project_id)
         generated = max(builds, key=lambda b: b.created_at).world_version if builds else None
-        return parts(world, game, await r.repo.history(project_id), generated)
+        manifest = await r.jobs.last_manifest(project_id) or {}
+        positions = {i["id"]: i["position"] for i in manifest.get("instances", []) if i.get("position")}
+        return parts(world, game, await r.repo.history(project_id), generated, positions)
 
     @app.post("/projects/{project_id}/parts/remove")
     async def remove_part(project_id: Project, body: RemovePart, request: Request) -> dict:

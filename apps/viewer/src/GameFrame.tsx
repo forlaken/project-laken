@@ -44,6 +44,8 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
   const saveKey = `laken:story:${manifest.project_id}`;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
+      // the studio showing an entity in the game: passed on to the sandboxed game
+      if (e.source === parent && parent !== window && e.data?.type === "laken:focus") frame.current?.contentWindow?.postMessage(e.data, "*");
       if (e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
       if (e.data?.type === "laken:travel" && typeof e.data.map === "string") pickMap(e.data.map);

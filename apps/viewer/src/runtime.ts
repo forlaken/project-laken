@@ -309,6 +309,8 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
+let focus: string | null = null; // the entity the studio asked to show: the camera looks at it until cleared
+
 async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null, map: string | null = null) {
   try {
     await RAPIER.init();
@@ -418,6 +420,12 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       wear();
       if (animateArt) animateArt(dt);
       else wireframe(scene);
+      const shown = focus ? world.entities[focus]?.object : undefined;
+      if (shown) {
+        const at = shown.getWorldPosition(new THREE.Vector3());
+        camera.position.set(at.x + 7, at.y + 6, at.z + 9);
+        camera.lookAt(at.x, at.y + 1, at.z);
+      }
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
     });
@@ -453,5 +461,7 @@ Object.assign(window, { laken: { run, status: snapshot } });
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
     run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null, e.data.map ?? null);
+  if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:focus")
+    focus = typeof e.data.id === "string" ? e.data.id : null;
 });
 parent.postMessage({ type: "laken:ready" }, "*");
