@@ -125,8 +125,32 @@ def test_parts_list_changes_from_other_chats_and_can_be_removed():
         assert found["entity-jo"]["activity"][-1] == {"version": 2, "from": "entity-dock", "summary": "Jo waves"}
         assert found["entity-dock"]["activity"] == [{"version": 1, "from": "abc123", "summary": "seed"}]
         assert found["game"]["group"] == "game" and found["dialogue-hi"]["of"] == "entity-jo"
+        shop = {
+            "op": "SET_SHOP",
+            "shop": {"id": "bait", "name": "Bait shop", "keeper": "jo", "stock": [{"good": "worm"}]},
+        }
+        walks = {"op": "UPDATE_ENTITY", "entity_id": "jo", "behavior": {"activity": "patrol", "route": ["dock", "jo"]}}
+        stock = {
+            "summary": "Jo sells bait",
+            "source": "entity-jo",
+            "ops": [
+                {"op": "SET_ECONOMY", "economy": {}},
+                {"op": "SET_GOOD", "good": {"id": "worm", "name": "Worm", "price": 2}},
+                shop,
+                walks,
+            ],
+        }
+        client.portal.call(rt.repo.commit_patch, pid, WorldPatch.model_validate(stock))
+        found = {p["topic"]: p for p in client.get(f"/projects/{pid}/parts").json()}
+        assert found["shop-bait"]["parent"] == "entity-jo" and found["shop-bait"]["sells"] == ["good-worm"]
+        assert found["good-worm"]["kind"] == "Good" and found["good-worm"]["sub"] == "gear · 2 coins"
+        assert found["routine-jo"]["of"] == "entity-jo" and found["routine-jo"]["activity"][-1]["version"] == 3
+        assert found["entity-jo"]["sub"] == "walks dock → jo"
+        assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "routine-jo"}).status_code == 400
+        assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "shop-bait"}).json()["version"] == 4
+        assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "good-worm"}).json()["version"] == 5
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "entity-dock"}).json() == {
-            "version": 3,
+            "version": 6,
             "live": False,
         }
         assert {p["topic"] for p in client.get(f"/projects/{pid}/parts").json()} == {"game"}

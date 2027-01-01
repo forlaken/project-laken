@@ -1,6 +1,7 @@
 """Topic chats: once a world is built, each part of the game has its own chat.
 
-Its thread id names the part: "entity-<id>", "mechanic-<id>", "quest-<id>", "dialogue-<id>" or "game" (the game
+Its thread id names the part: "entity-<id>", "mechanic-<id>", "quest-<id>", "dialogue-<id>", "shop-<id>",
+"good-<id>", "routine-<entity id>" (a character's routine) or "game" (the game
 as a whole: player, camera, controls, HUD), plus "~<suffix>" for an earlier extra chat on the same part. Any other
 thread id (main chats use hex ids) is the Whole game chat. Any chat can change any part; each changed part's chat
 lists the change (see modules.py).
@@ -14,11 +15,11 @@ from .schema import GAME, WorldState
 
 
 class Topic(BaseModel):
-    kind: Literal["entity", "mechanic", "quest", "dialogue", "game"]
+    kind: Literal["entity", "mechanic", "quest", "dialogue", "shop", "good", "routine", "game"]
     id: str
 
 
-KINDS = ("entity", "mechanic", "quest", "dialogue")
+KINDS = ("entity", "mechanic", "quest", "dialogue", "shop", "good", "routine")
 
 
 def topic_of(thread_id: str) -> Topic | None:
@@ -45,13 +46,18 @@ def request_topic(module: str) -> str:
 def op_topics(op: dict) -> list[str]:
     """The thread topics (as in thread ids) of the parts a patch op, as saved in a version, changes."""
     kind = op.get("op", "")
-    for key, prefix in (("entity", "entity"), ("quest", "quest"), ("dialogue", "dialogue"), ("mechanic", "mechanic")):
-        if isinstance(op.get(key), dict):
-            return [f"{prefix}-{op[key]['id']}"]
-        if f"{key}_id" in op and not (key == "entity" and kind.endswith("DIALOGUE")):
-            return [f"{prefix}-{op[f'{key}_id']}"]
     if kind == "ADD_REQUEST":
         return [request_topic(op.get("module", GAME))]
+    for key in ("entity", "quest", "dialogue", "mechanic", "shop", "good"):
+        if isinstance(op.get(key), dict):
+            target = op[key]["id"]
+        elif f"{key}_id" in op and not (key == "entity" and kind.endswith("DIALOGUE")):
+            target = op[f"{key}_id"]
+        else:
+            continue
+        # a character's routine has its own chat too
+        moved = key == "entity" and (op.get("entity") if isinstance(op.get("entity"), dict) else op).get("behavior")
+        return [f"{key}-{target}"] + ([f"routine-{target}"] if moved else [])
     return []
 
 
@@ -77,7 +83,25 @@ def describe(topic: Topic, world: WorldState) -> str:
         if dialogue is None:
             return f'The dialogue "{topic.id}", which no longer exists'
         return f"The dialogue {dialogue.model_dump_json()}"
+    if topic.kind == "shop":
+        shop = world.shops.get(topic.id)
+        return f"The shop {shop.model_dump_json()}" if shop else f'The shop "{topic.id}", which no longer exists'
+    if topic.kind == "good":
+        good = world.goods.get(topic.id)
+        if good is None:
+            return f'The good "{topic.id}", which no longer exists'
+        sold = [s.id for s in world.shops.values() if any(i.good == topic.id for i in s.stock)]
+        return f"The good {good.model_dump_json()}, sold at shops: {', '.join(sold) or 'none'}"
     entity = world.entities.get(topic.id)
+    if topic.kind == "routine":
+        if entity is None:
+            return f'The routine of "{topic.id}", which no longer exists'
+        behavior = entity.behavior.model_dump_json() if entity.behavior else "none yet"
+        return (
+            f"The routine of the {entity.type} {entity.name!r} ({topic.id}): where it goes and when, what it does "
+            f"after story flags, and its passing lines. Its behavior: {behavior}. Change it with UPDATE_ENTITY "
+            "and the whole new behavior."
+        )
     if entity is None:
         return f'The entity "{topic.id}", which no longer exists'
     inside = sorted(members(world, topic.id) - {topic.id})

@@ -292,7 +292,7 @@ def create_app(
         r = rt(request)
         _, world = await r.repo.get_state(project_id)
         topic = topic_of(body.topic)
-        if topic is None or topic.kind == "game":
+        if topic is None or topic.kind in ("game", "routine"):
             raise HTTPException(400, f"{body.topic} can't be removed")
         if topic.kind == "entity":
             gone, order = members(world, topic.id), [topic.id]

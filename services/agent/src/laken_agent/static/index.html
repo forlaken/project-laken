@@ -44,6 +44,14 @@
   .row .c { font-size:11px; color:var(--warn); }
   .add { margin-left:auto; background:transparent; color:var(--muted); padding:0 6px; font-size:16px; line-height:1; }
   .add:hover { color:var(--text); }
+  .row .caret { width:10px; flex:none; color:var(--muted); font-size:10px; text-align:center; }
+  .row .n .sub { color:var(--muted); font-size:11.5px; margin-left:6px; }
+  .row .tag { flex:none; font-size:10.5px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; }
+  .row .k { flex:none; font-size:11px; color:var(--muted); }
+  .row .add { visibility:hidden; margin-left:0; padding:0 2px; font-size:14px; }
+  .row:hover .add { visibility:visible; }
+  #nav h2.fold { cursor:pointer; }
+  #navfilter { width:100%; box-sizing:border-box; margin:10px 0 0; }
   #chat { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--line); }
   #head { padding:14px 20px; border-bottom:1px solid var(--line); max-height:45%; overflow-y:auto; font-size:13.5px; }
   #head .kind { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.06em; }
@@ -127,6 +135,7 @@
   <aside id="nav">
     <div id="back">← All games</div>
     <div id="gamename"></div>
+    <input id="navfilter" type="search" placeholder="Find a character, place, quest…">
     <div id="tree"></div>
   </aside>
   <section id="chat">
@@ -181,7 +190,7 @@ const STATUS = {built: "Built", waiting: "Changes waiting", failed: "Last change
 const $ = (id) => document.getElementById(id);
 let me = null, state = {};
 let pending = null, actionBar = null;
-let jobTimer = null, jobActive = false, hasWorld = false;
+let jobTimer = null, jobActive = false, hasWorld = false, zones = {};
 let chats = [];      // this game's saved chats, oldest first
 let parts = [];      // the game's parts (see modules.py), each with its chat topic
 let gameInfo = {requests: []};
@@ -208,7 +217,7 @@ function when(t) { return new Date(t).toLocaleString([], {month: "short", day: "
 // The open chat: a part's chat (its thread id names the part, see world/topics.py) or the Whole game chat.
 function currentThread() { return state.chat || state.thread; }
 function baseOf(id) { return (id || "").split("~")[0]; }
-function isPart(id) { return /^(entity|mechanic|quest|dialogue)-/.test(baseOf(id)) || baseOf(id) === "game"; }
+function isPart(id) { return /^(entity|mechanic|quest|dialogue|shop|good|routine)-/.test(baseOf(id)) || baseOf(id) === "game"; }
 function partOf(id) { return parts.find(p => p.topic === baseOf(id)); }
 // What a chat is called wherever it's linked from: its part's name, or the Whole game chat.
 function chatName(id) {
@@ -247,47 +256,115 @@ async function newGame() {
   save(); start();
 }
 
-// Sidebar: the Whole game chat, then each group's parts (world parts nested under what they're placed near),
-// then chats about parts since removed.
+// Sidebar: the Whole game chat, then each group's parts as a tree that folds: places nest under what they're
+// placed near (under their map when there are several), Cast & items is split by type, and each character holds its
+// dialogue, routine and shop, a shop the goods it sells. Rows show their type, and + adds something there.
+const SECTIONS = [
+  ["Characters", ["Player character", "Character"], ["Character", "a new character", "Who are they, where are they, and what do they do?"]],
+  ["Creatures", ["Creature"], ["Creature", "a new creature", "What is it, where does it live, and how does it act?"]],
+  ["Items", ["Item"], ["Item", "a new item", "What is it, where is it, and what is it for?"]],
+  ["Goods", ["Good"], ["Good", "a new good", "What is it, what does it cost, and which shop sells it?"]],
+];
+let filter = "";
+function navOpen() { const o = state.open ||= {}; return o[state.pid] ||= {}; }
+// What the + on a row adds there: [type, what it is, what the director needs to know].
+function addsFor(p) {
+  const has = (kind) => parts.some(c => c.parent === p.topic && c.kind === kind);
+  if (p.kind === "Character" || p.kind === "Creature") return [
+    has("Routine") ? null : ["Routine", "a routine for " + p.name, "Where do they go, and when? Do they say anything in passing?"],
+    has("Dialogue") ? null : ["Dialogue", "dialogue for " + p.name, "What do they say when the player talks to them?"],
+    p.kind === "Character" && !has("Shop") ? ["Shop", "a shop run by " + p.name, "What does it sell, and at what prices?"] : null,
+  ].filter(Boolean);
+  if (p.kind === "Shop") return [["Good", "a good sold at " + p.name, "What is it, what does it cost, and what is it for?"]];
+  if (p.group === "world") return [
+    ["Character", "a character at " + p.name, "Who are they, and what do they do?"],
+    ["Item", "an item at " + p.name, "What is it, and what is it for?"],
+    ["Place", "a place at " + p.name, "What is it (a building, prop or landmark), and what is it like?"],
+  ];
+  return [];
+}
 function renderTree() {
+  $("navfilter").hidden = phase() === "art";
   if (phase() === "art") return renderArtTree();
   const tree = $("tree");
   tree.replaceChildren();
-  const row = (label, open, active, depth, dot, count) => {
-    const r = el("div", "row" + (active ? " active" : ""));
-    r.style.paddingLeft = 6 + depth * 14 + "px";
-    if (dot) { const d = el("span", "dot " + dot); d.title = STATUS[dot]; r.append(d); }
-    r.append(el("span", "n", label));
-    if (count) r.append(el("span", "c", count + " waiting"));
-    r.onclick = open;
+  const cur = isPart(currentThread()) ? baseOf(currentThread()) : null, q = filter.trim().toLowerCase(), open = navOpen();
+  const byTopic = new Map(parts.map(p => [p.topic, p]));
+  const node = (p, pool, key = p.topic) => ({
+    key, label: p.name, kind: p.kind, sub: p.sub, topic: p.topic, dot: statusOf(p),
+    count: p.requests.filter(r => r.status === "waiting").length, add: addsFor(p), open: () => openChat(p.topic),
+    kids: key !== p.topic ? [] : pool.filter(c => c.parent === p.topic).map(c => node(c, pool))
+      .concat((p.sells || []).filter(t => byTopic.has(t)).map(t => node(byTopic.get(t), pool, p.topic + ">" + t))),
+  });
+  const shows = (n) => !q || [n.label, n.kind, n.sub].some(t => (t || "").toLowerCase().includes(q)) || n.kids.some(shows);
+  const holds = (n) => n.topic === cur || n.kids.some(holds);
+  const draw = (n, depth) => {
+    if (!shows(n)) return;
+    const expanded = n.kids.length > 0 && (!!q || !!open[n.key] || n.kids.some(holds));
+    const r = el("div", "row" + ((n.active ?? n.topic === cur) ? " active" : ""));
+    r.style.paddingLeft = 2 + depth * 14 + "px";
+    const caret = el("span", "caret", n.kids.length ? (expanded ? "▾" : "▸") : "");
+    caret.onclick = (e) => { e.stopPropagation(); open[n.key] = !expanded; save(); renderTree(); };
+    r.append(caret);
+    if (n.dot) { const d = el("span", "dot " + n.dot); d.title = STATUS[n.dot]; r.append(d); }
+    const name = el("span", "n", n.label);
+    if (n.sub) name.append(el("span", "sub", n.sub));
+    name.title = n.label + (n.sub ? " · " + n.sub : "");
+    r.append(name);
+    if (n.kind) r.append(el("span", "tag", n.kind));
+    if (n.kids.length && !expanded) r.append(el("span", "k", n.kids.length));
+    if (n.count) r.append(el("span", "c", n.count + " waiting"));
+    if (hasWorld && n.add && n.add.length) {
+      const b = el("button", "add", "+"); b.title = "Add " + n.add.map(a => a[0].toLowerCase()).join(", ") + " here";
+      b.onclick = (e) => { e.stopPropagation(); addThing("Add to " + n.label, n.add); };
+      r.append(b);
+    }
+    r.onclick = () => {
+      if (n.kids.length && !expanded) { open[n.key] = true; save(); }
+      if (n.open) n.open(); else renderTree();
+    };
     tree.appendChild(r);
-    return r;
+    if (expanded) n.kids.forEach(k => draw(k, depth + 1));
   };
-  const cur = currentThread();
-  row("Whole game", () => openChat(null), !state.chat && !state.board, 0, null, 0);
+  draw({key: "whole", label: "Whole game", active: !state.chat && !state.board, kids: [], open: () => openChat(null)}, 0);
   for (const [group, title] of GROUPS) {
-    const h = el("h2", "", title);
+    const mine = parts.filter(p => p.group === group), ids = new Set(mine.map(p => p.topic));
+    let nodes = mine.filter(p => !ids.has(p.parent) && p.kind !== "Good").map(p => node(p, mine));
+    if (group === "story" && hasWorld)
+      nodes.unshift({key: "board", label: "Main story", active: !!state.board && !state.chat, kids: [], open: openBoard});
+    if (group === "world") {
+      const maps = Object.values(zones);
+      const mapOf = (n) => byTopic.get(n.topic).where?.map;
+      if (maps.length > 1) nodes = maps.map(z => ({
+        key: "map:" + z.id, label: z.name, kind: "Map", kids: nodes.filter(n => mapOf(n) === z.id),
+        add: [["Place", "a place on the " + z.name + " map", "What is it (an area, building, prop or landmark), where does it go, and what is it like?"]],
+      })).concat(nodes.filter(n => !maps.some(z => z.id === mapOf(n))));
+    }
+    if (group === "cast") {
+      const goods = mine.filter(p => p.kind === "Good").map(p => node(p, mine));
+      const sections = SECTIONS.map(([label, kinds, add]) => ({
+        key: "cast:" + label, label, add: [add], kids: label === "Goods" ? goods : nodes.filter(n => kinds.includes(n.kind)),
+      }));
+      nodes = sections.filter(s => s.kids.length).concat(nodes.filter(n => !SECTIONS.some(([, kinds]) => kinds.includes(n.kind))));
+    }
+    const fold = "group:" + group, shut = !q && open[fold] === false && !nodes.some(holds);
+    const h = el("h2", "fold", (shut ? "▸ " : "▾ ") + title);
+    h.onclick = () => { open[fold] = shut; save(); renderTree(); };
     if (ADD_HINT[group] && hasWorld) {
       const b = el("button", "add", "+"); b.title = ADD_HINT[group][0];
-      b.onclick = () => addPart(group);
+      b.onclick = (e) => { e.stopPropagation(); addPart(group); };
       h.append(b);
     }
+    if (q && !nodes.some(shows)) continue;
     tree.appendChild(h);
-    if (group === "story" && hasWorld) row("Main story", openBoard, !!state.board && !state.chat, 0, null, 0);
-    const mine = parts.filter(p => p.group === group);
-    if (!mine.length) { tree.appendChild(el("div", "note", group === "game" ? "Set up after the plan is approved." : "None yet")).style.padding = "0 6px"; continue; }
-    const ids = new Set(mine.map(p => p.topic));
-    const branch = (p, depth) => {
-      const waiting = p.requests.filter(q => q.status === "waiting").length;
-      row(p.name, () => openChat(p.topic), baseOf(cur) === p.topic && isPart(cur), depth, statusOf(p), waiting);
-      mine.filter(c => c.parent === p.topic).forEach(c => branch(c, depth + 1));
-    };
-    mine.filter(p => !ids.has(p.parent)).forEach(p => branch(p, 0));
+    if (shut) continue;
+    if (!nodes.length) { tree.appendChild(el("div", "note", group === "game" ? "Set up after the plan is approved." : "None yet")).style.padding = "0 6px"; continue; }
+    nodes.forEach(n => draw(n, 0));
   }
   const removed = [...new Set(chats.map(c => baseOf(c.thread_id)).filter(t => isPart(t) && !partOf(t)))];
-  if (removed.length) {
+  if (removed.length && !q) {
     tree.appendChild(el("h2", "", "Removed"));
-    removed.forEach(t => row(chatName(t), () => openChat(t), baseOf(cur) === t, 0, null, 0));
+    removed.forEach(t => draw({key: t, label: chatName(t), topic: t, kids: [], open: () => openChat(t)}, 0));
   }
 }
 
@@ -412,7 +489,7 @@ function renderHead() {
     const t = el("div", "title");
     t.append(el("b", "", p.name), el("span", "pill " + statusOf(p), STATUS[statusOf(p)]));
     if ((p.group === "world" || p.group === "cast") && art && artObj(p.topic)) t.append(tabs(p));
-    if (p.group !== "game") { const rm = el("button", "danger small", "Remove"); rm.onclick = () => removePart(p); t.append(rm); }
+    if (p.group !== "game" && p.kind !== "Routine") { const rm = el("button", "danger small", "Remove"); rm.onclick = () => removePart(p); t.append(rm); }
     head.append(t, el("div", "desc", p.description || ""));
     if (p.facts.length) head.append(facts(p.facts));
     if (p.where) head.append(section("Where", [whereRow(p)]));
@@ -506,7 +583,8 @@ async function refresh() {
   if (pid !== state.pid) return;
   brief = b; chats = saved; gameInfo = game; parts = list; story = board;
   latestBuild = builds.reduce((a, x) => (!a || a.created_at < x.created_at ? x : a), null);
-  hasWorld = Object.keys(world.world.zones || {}).length > 0;
+  zones = world.world.zones || {};
+  hasWorld = Object.keys(zones).length > 0;
   $("gamename").textContent = brief.title || state.name || "Untitled game";
   // the Whole game chat is the first main chat, also when this browser hasn't opened it before
   const main = chats.find(c => !isPart(c.thread_id));
@@ -567,9 +645,26 @@ function modal(build) {
 }
 // Adding a part: the director plans it in the Whole game chat, asking for anything missing, then it appears here.
 function addPart(group) {
-  const [title, hint] = ADD_HINT[group];
+  const noun = {mechanic: "mechanic", world: "place", cast: "character or item", story: "quest"}[group];
+  addThing(ADD_HINT[group][0], [[noun, "a new " + noun, ADD_HINT[group][1]]]);
+}
+// Adds what the user describes through the director, then opens the new part's chat. `options` are the types that
+// fit where it was asked for: [type, what it is, what the director needs to know].
+function addThing(title, options) {
   modal((box, close) => {
-    const text = el("textarea"); text.placeholder = hint;
+    let [kind, what, hint] = options[0];
+    const text = el("textarea"), note = el("div", "note"), types = el("div", "actions");
+    const pick = (o) => {
+      [kind, what, hint] = o;
+      text.placeholder = hint;
+      note.textContent = hint + " The director will ask about anything missing, and nothing is built until you Generate.";
+    };
+    if (options.length > 1) options.forEach((o, i) => {
+      const b = el("button", i ? "secondary" : "", o[0]);
+      b.onclick = () => { types.querySelectorAll("button").forEach(x => x.className = "secondary"); b.className = ""; pick(o); text.focus(); };
+      types.append(b);
+    });
+    pick(options[0]);
     const ok = el("button", "", "Add"), cancel = el("button", "secondary", "Cancel");
     cancel.onclick = close;
     ok.onclick = async () => {
@@ -577,16 +672,18 @@ function addPart(group) {
       if (!v) return;
       close();
       const before = new Set(parts.map(p => p.topic));
-      const noun = {mechanic: "mechanic", world: "place", cast: "character or item", story: "quest"}[group];
       state.chat = null; save();
       await loadChat();
-      if (pending) { add("system", "Answer the director's question above first, then add the " + noun + " again."); return; }
-      await submit("Add a new " + noun + ": " + v);
-      const added = parts.find(p => p.group === group && !before.has(p.topic));
-      if (added && !pending) openChat(added.topic);
+      if (pending) { add("system", "Answer the director's question above first, then add " + what + " again."); return; }
+      await submit("Add " + what + ": " + v);
+      const added = parts.filter(p => !before.has(p.topic));
+      const shown = added.find(p => p.kind.toLowerCase() === kind.toLowerCase()) || added[0];
+      if (shown && !pending) openChat(shown.topic);
     };
     const bar = el("div", "actions"); bar.append(ok, cancel);
-    box.append(el("h3", "", title), el("div", "note", hint + " The director will ask about anything missing, and nothing is built until you Generate."), text, bar);
+    box.append(el("h3", "", title));
+    if (options.length > 1) box.append(types);
+    box.append(note, text, bar);
     setTimeout(() => text.focus());
   });
 }
@@ -1087,6 +1184,7 @@ $("back").onclick = $("logo").onclick = () => { if (me) showHome(); };
 $("generate").onclick = generate;
 document.querySelectorAll("#phases button").forEach(b => b.onclick = () => setPhase(b.dataset.p));
 document.querySelectorAll("#view .seg button").forEach(b => b.onclick = () => { state.view = b.dataset.v; save(); renderView(); });
+$("navfilter").oninput = (e) => { filter = e.target.value; renderTree(); };
 $("viewhide").onclick = () => { state.hideView = !state.hideView; save(); renderView(); };
 $("modal").onclick = (e) => { if (e.target === $("modal")) $("modal").hidden = true; };
 $("logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
