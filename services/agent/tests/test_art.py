@@ -119,3 +119,17 @@ def test_director_drafts_only_non_story_objects_then_batch_approve_and_rollback(
     assert {o["id"]: o["status"] for o in art["objects"]}["inn"] == "concept"
     assert next(o for o in art["objects"] if o["id"] == "inn")["look"]["chat"][-1]["text"] == "Draft approved."
     client.__exit__(None, None, None)
+
+
+def test_a_batch_cut_off_by_a_restart_does_not_block_drafts_or_rollback():
+    llm = ScriptedLLM({StyleGuide: [GUIDE]})
+    client, pid, _ = make(llm)
+    client.post(f"/projects/{pid}/art/style", json={})
+    client.post(f"/projects/{pid}/art/style", json={"approve": True})
+    rt = client.app.state.rt
+    art = client.portal.call(rt.art.get, pid)
+    art.batch = {"total": 3, "done": 1}
+    client.portal.call(rt.art.save, pid, art)
+    assert client.get(f"/projects/{pid}/art").json()["batch"] is None
+    assert client.post(f"/projects/{pid}/art/rollback", json={"version": 1}).status_code == 200
+    client.__exit__(None, None, None)

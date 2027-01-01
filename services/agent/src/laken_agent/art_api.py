@@ -75,6 +75,8 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             )
         return r.artist
 
+    drafting: set[str] = set()  # projects with a draft batch running here; a saved batch without one was cut off
+
     def lock(pid: str) -> asyncio.Lock:
         return locks.setdefault(pid, asyncio.Lock())
 
@@ -112,6 +114,8 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             )
         versions = [v.model_dump(mode="json") for v in await r.art.versions(project_id)]
         data = art.model_dump(mode="json", include={"guide", "guide_chat", "batch", "version"})
+        if project_id not in drafting:
+            data["batch"] = None
         return data | {"style": style_of(brief, world), "objects": objects, "versions": versions}
 
     @app.get("/projects/{project_id}/art/files/{file_id}")
@@ -240,7 +244,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         async with lock(project_id):
             art = await r.art.get(project_id)
             guide = approved_guide(art)
-            if art.batch:
+            if project_id in drafting:
                 raise HTTPException(409, "drafts are already being made")
             todo = [
                 e for e in artable(world).values() if not yours(brief, e) and status(art.looks.get(e.id), e) == "empty"
@@ -249,6 +253,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 raise HTTPException(409, "every object already has a look or a draft")
             art.batch = {"total": len(todo), "done": 0}
             await r.art.save(project_id, art)
+            drafting.add(project_id)
         spawn(run_drafts(r, painter, project_id, brief, guide, todo))
         return {"total": len(todo)}
 
@@ -284,6 +289,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             log.warning("drafting looks failed for %s", pid, exc_info=True)
         finally:
             async with lock(pid):
+                drafting.discard(pid)
                 art = await r.art.get(pid)
                 art.batch = None
                 await r.art.save(pid, art, f"Drafted looks for {made} objects" if made else "")
@@ -360,7 +366,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             old, cur = await r.art.at(project_id, body.version), await r.art.get(project_id)
             if old is None:
                 raise HTTPException(404, f"no art version {body.version}")
-            if cur.batch:
+            if project_id in drafting:
                 raise HTTPException(409, "The director is still drafting looks; roll back when it's done")
             for i, look in cur.looks.items():
                 old.looks.setdefault(i, Look(entity_id=i)).chat = look.chat
