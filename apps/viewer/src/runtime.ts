@@ -249,9 +249,7 @@ function pickIn(canvas: HTMLCanvasElement, camera: THREE.Camera, scene: THREE.Sc
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
   };
   const entityAt = (): Entity | null => {
-    const ground = ray.intersectObject(world.land)[0]?.distance ?? Infinity; // a hill in front hides what is behind it
     for (const hit of ray.intersectObjects(pickable.map((p) => p.object).filter((o) => o.visible), true)) {
-      if (hit.distance > ground) break;
       for (let o: THREE.Object3D | null = hit.object; o; o = o.parent) if (world.entities[o.name]?.object === o) return world.entities[o.name];
     }
     return null;
