@@ -230,6 +230,8 @@ async def test_build_without_hero_or_quest_is_redrafted():
     assert result.outcome["status"] == "committed"
     prompts = [msgs[0].content for name, msgs in llm.calls if name == "WorldPatch"]
     assert "needs a hero" in prompts[1] and "needs the main quest" in prompts[4]
+    assert "The patch to fix" in prompts[1] and "zone only" in prompts[1]  # the retry fixes, not redrafts
+    assert "The patch to fix" not in prompts[0]
 
 
 async def test_areas_that_clash_are_drafted_again_on_top_of_each_other():
@@ -359,7 +361,10 @@ def test_dropping_flag_conditions_keeps_what_sets_flags_and_every_update():
                                 "choices": [{"text": "Thanks", "sets": ["farewell"]}],
                             },
                         ],
-                        "start_when": [{"requires": ["gone"], "node": "after"}, {"requires": ["kept"], "node": "hello"}],
+                        "start_when": [
+                            {"requires": ["gone"], "node": "after"},
+                            {"requires": ["kept"], "node": "hello"},
+                        ],
                     },
                 },
             ],
@@ -404,6 +409,8 @@ async def test_a_build_step_whose_output_is_unreadable_json_is_drafted_again():
     first = await rt.runner.send(pid, "everything")
     result = await rt.runner.send(pid, "build it", first.thread_id)
     assert result.outcome["status"] == "committed"
+    prompts = [msgs[0].content for name, msgs in llm.calls if name == "WorldPatch"]
+    assert "The patch to fix" not in prompts[3]  # nothing readable to fix
 
 
 async def test_a_build_whose_people_keep_pointing_at_a_missing_dialogue_builds_them_without_it():

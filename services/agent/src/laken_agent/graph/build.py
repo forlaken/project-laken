@@ -306,6 +306,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         """One step of building the world: a patch drafted against `world`, redrafted with its errors."""
         errors: list[str] = []
         patch = None
+        previous: str | None = None  # the last readable patch: a retry fixes it, not redrafts
         started = time.monotonic()
         for attempt in range(1, deps.max_draft_attempts + 1):
             if errors:
@@ -313,16 +314,17 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             ctx = {**state["context"], "world": prompts.dump_world(world)}
             try:
                 patch = await structured(deps.llm, WorldPatch).ainvoke(
-                    [SystemMessage(prompt(ctx, errors)), *history(state)]
+                    [SystemMessage(prompt(ctx, errors) + prompts.previous_patch(previous)), *history(state)]
                 )
+                previous = patch.model_dump_json(exclude_unset=True)
                 after = apply_patch(world, patch)
                 errors = check(after) if check else []
             except (OutputParserException, ValidationError) as e:
-                errors = [f"output did not match the WorldPatch schema: {e}"]
+                errors, previous = [f"output did not match the WorldPatch schema: {e}"], None
             except PatchError as e:
                 errors = e.errors
             except ValueError as e:  # output JSON can't read at all, e.g. a runaway number thousands of digits long
-                errors = [f"output was not valid JSON: {str(e)[:200]}"]
+                errors, previous = [f"output was not valid JSON: {str(e)[:200]}"], None
             if not errors:
                 log.info("build %s: done in %.0fs, %d attempts", name, time.monotonic() - started, attempt)
                 return patch, after

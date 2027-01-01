@@ -252,6 +252,16 @@ def _context_block(ctx: dict) -> str:
     )
 
 
+def previous_patch(patch: str | None) -> str:
+    """A rejected patch for the retry to fix, so fixing one error doesn't redraft and break the rest."""
+    if not patch:
+        return ""
+    return (
+        "\n\n## The patch to fix\nReturn it with only the errors above fixed: keep every other op, id and "
+        "line as it is, and add only what an error asks for.\n" + patch
+    )
+
+
 def _retry(errors: list[str]) -> str:
     if not errors:
         return ""
