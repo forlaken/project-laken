@@ -1,6 +1,6 @@
 from laken_agent.world.apply import apply_patch, validate_world
 from laken_agent.world.index import display_names, involvement, story_order, storyboard, talk_order, where
-from laken_agent.world.schema import Chapter, WorldPatch, WorldState
+from laken_agent.world.schema import Chapter, Reaction, WorldPatch, WorldState
 
 WORLD = WorldState.model_validate(
     {
@@ -81,6 +81,7 @@ def test_where_follows_the_routine_to_the_area_and_keeps_the_built_position():
     e = WORLD.entities["keeper_3"]
     assert where(WORLD, e, display_names(WORLD), [12.4, 0, -30.6]) == {
         "zone": "Coastal Valley",
+        "map": "valley",
         "area": "Town 3",
         "near": "Cliffside Inn",
         "position": [12, -31],
@@ -88,11 +89,30 @@ def test_where_follows_the_routine_to_the_area_and_keeps_the_built_position():
     assert where(WORLD, WORLD.entities["guard"], display_names(WORLD), None)["position"] is None
 
 
-def test_involvement_lists_quests_given_aimed_at_and_changed_by():
-    assert involvement(WORLD, "keeper_3") == [
-        ["Goal of a step in", "quest-report", "Guard Report"],
-        ["Gives", "quest-pier", "Pier Check"],
-        ["Changes after", "quest-report", "Guard Report"],
+def test_involvement_says_what_the_entity_does_in_each_quest():
+    world = WORLD.model_copy(deep=True)
+    world.entities["keeper_3"].behavior.reactions = [
+        Reaction(activity="idle", at="inn_3", requires=["report_done"], line="Pier's that way.")
+    ]
+    world.quests["report"].steps[0].text = "Tell the innkeeper"
+    assert involvement(world, "keeper_3") == [
+        {
+            "topic": "quest-report",
+            "title": "Guard Report",
+            "parts": [
+                "Step 1 “Tell the innkeeper”: the player talks to them",
+                "Once it's done: says “The guard sent you? Check the pier.”",
+                "Once it's done: stays at Cliffside Inn and says “Pier's that way.” in passing",
+            ],
+        },
+        {
+            "topic": "quest-pier",
+            "title": "Pier Check",
+            "parts": ["Gives this quest: the player gets it by talking to them"],
+        },
+    ]
+    assert involvement(world, "inn_3") == [
+        {"topic": "quest-pier", "title": "Pier Check", "parts": ["Step 1: the player goes to it"]}
     ]
 
 

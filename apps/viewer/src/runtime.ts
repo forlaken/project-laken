@@ -309,7 +309,8 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
-let focus: string | null = null; // the entity the studio asked to show: the camera looks at it until cleared
+let focus: string | null = null; // the entity the studio asked to show: the player is put beside it, once
+let focusMap: string | null = null; // its map, travelled to when it isn't on this one
 
 async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null, map: string | null = null) {
   try {
@@ -420,11 +421,33 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       wear();
       if (animateArt) animateArt(dt);
       else wireframe(scene);
-      const shown = focus ? world.entities[focus]?.object : undefined;
-      if (shown) {
-        const at = shown.getWorldPosition(new THREE.Vector3());
-        camera.position.set(at.x + 7, at.y + 6, at.z + 9);
-        camera.lookAt(at.x, at.y + 1, at.z);
+      if (focus && !world.entities[focus]) {
+        if (focusMap && focusMap !== world.zone.id) parent.postMessage({ type: "laken:travel", map: focusMap }, "*");
+        [focus, focusMap] = [null, null]; // travelling: the restarted game is asked again
+      }
+      if (focus) {
+        // Show in game: the player stands beside it, facing it, and plays on from there
+        const target = world.entities[focus];
+        const at = target.object.getWorldPosition(new THREE.Vector3());
+        const pl = shared.player;
+        if (pl && you && target.instance.type !== "hero") {
+          const solid = solids.find((s) => s.id === focus);
+          const reach = (solid ? Math.max(solid.hx, solid.hz) : 0.5) + 1.5;
+          const away = new THREE.Vector3(you.position.x - at.x, 0, you.position.z - at.z);
+          if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
+          away.normalize().multiplyScalar(reach);
+          you.position.set(at.x + away.x, at.y, at.z + away.z);
+          shared.collide(you.position, 0.35, "player");
+          you.position.y = shared.floorAt(you.position.x, you.position.z, world.height(you.position.x, you.position.z) + 0.5);
+          pl.velocity.set(0, 0, 0);
+          pl.yaw = Math.atan2(away.x, away.z); // yaw 0 looks down -Z
+        } else if (!pl) {
+          camera.position.set(at.x + 7, at.y + 6, at.z + 9);
+          camera.lookAt(at.x, at.y + 1, at.z);
+        }
+        [focus, focusMap] = [null, null];
+        parent.postMessage({ type: "laken:shown" }, "*");
+        canvas.focus();
       }
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
@@ -462,6 +485,6 @@ addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
     run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null, e.data.map ?? null);
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:focus")
-    focus = typeof e.data.id === "string" ? e.data.id : null;
+    [focus, focusMap] = typeof e.data.id === "string" ? [e.data.id, typeof e.data.map === "string" ? e.data.map : null] : [null, null];
 });
 parent.postMessage({ type: "laken:ready" }, "*");

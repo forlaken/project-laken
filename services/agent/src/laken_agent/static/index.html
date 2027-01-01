@@ -79,6 +79,7 @@
   .field { padding:4px 0; border-bottom:1px solid var(--line); } .field .k { font-size:12px; color:var(--muted); }
   details summary { cursor:pointer; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin:18px 0 6px; }
   .note { color:var(--muted); font-size:12px; }
+  .inv { padding:2px 0 4px; } .inv .link { font-size:13px; font-weight:600; } .inv .part { padding:1px 0 1px 14px; font-size:13px; }
   #joberror { color:var(--bad); font-size:12px; white-space:pre-wrap; }
   /* dialogs */
   #modal { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; z-index:9; }
@@ -290,25 +291,28 @@ function renderTree() {
   }
 }
 
-// Where an entity is, with a button that turns the game view to it; the view bar then offers the way back.
+// Where an entity is; its position (or the button) puts the player beside it in the game view, and the view bar
+// then offers the way back to its chat.
 function whereRow(p) {
   const w = p.where, r = el("div", "item");
-  const at = [w.area, w.near && "near " + w.near, w.zone].filter(Boolean).join(" · ") + (w.position ? " · x " + w.position[0] + ", z " + w.position[1] : "");
+  const at = [w.area, w.near && "near " + w.near, w.zone].filter(Boolean).join(" · ");
   r.append(el("span", "x", at));
   if (!$("view").hidden && w.position) {
+    const xz = el("span", "link", "x " + w.position[0] + ", z " + w.position[1]);
+    xz.title = "Show in game"; xz.onclick = () => showInGame(p);
     const b = el("button", "secondary small", "Show in game");
     b.onclick = () => showInGame(p);
-    r.append(b);
-  }
+    r.append(xz, b);
+  } else if (w.position) r.append(el("span", "note", "x " + w.position[0] + ", z " + w.position[1]));
   return r;
 }
 function showInGame(p) {
   if (state.hideView) { state.hideView = false; save(); renderView(); }
-  $("viewframe").contentWindow.postMessage({type: "laken:focus", id: p.topic.replace(/^entity-/, "")}, "*");
+  $("viewframe").contentWindow.postMessage({type: "laken:focus", id: p.topic.replace(/^entity-/, ""), map: p.where.map}, "*");
+  $("viewframe").focus();
   const back = $("viewback");
   back.hidden = false; back.textContent = "Back to " + p.name;
   back.onclick = () => {
-    $("viewframe").contentWindow.postMessage({type: "laken:focus", id: null}, "*");
     back.hidden = true;
     openChat(p.topic);
     $("head").scrollIntoView({block: "start"});
@@ -412,8 +416,11 @@ function renderHead() {
     head.append(t, el("div", "desc", p.description || ""));
     if (p.facts.length) head.append(facts(p.facts));
     if (p.where) head.append(section("Where", [whereRow(p)]));
-    if (p.involved && p.involved.length) head.append(section("Involved in", p.involved.map(([role, topic]) => {
-      const r = el("div", "item"); r.append(el("span", "k", role), chatLink(topic)); return r;
+    if (p.involved && p.involved.length) head.append(section("Involved in", p.involved.map(q => {
+      const box = el("div", "inv"), r = el("div", "item");
+      r.append(chatLink(q.topic)); box.append(r);
+      q.parts.forEach(t => box.append(el("div", "part", t)));
+      return box;
     })));
     if (p.talk && p.talk.length) head.append(section("When you talk to them", [facts(p.talk)]));
     if (p.settings.length) head.append(section("Settings", [facts(p.settings.map(([n, v, u]) => [n.replace(/_/g, " "), v + (u ? " " + u : "")]))]));
@@ -687,7 +694,7 @@ function start() {
   state.home = false; save();
   $("home").hidden = true; $("workspace").hidden = false;
   parts = []; chats = []; brief = {}; gameInfo = {requests: []}; art = null; lastJob = null; clearTimeout(artTimer);
-  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank";
+  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank"; $("viewback").hidden = true;
   $("gamename").textContent = "";
   pending = null;
   refresh().then(() => loadChat().catch((e) => add("system", "Error: " + e.message)),

@@ -36,6 +36,7 @@ def where(world: WorldState, e: Entity, names: dict[str, str], position: list[fl
     near = e.placement.near or (e.behavior.at if e.behavior else None)
     return {
         "zone": zone.name if zone else e.zone_id,
+        "map": e.zone_id,
         "area": area.name if area else None,
         "near": names.get(near) if near and (not area or near != area.id) else None,
         "position": [round(position[0]), round(position[2])] if position else None,
@@ -51,30 +52,58 @@ def _setters(world: WorldState) -> dict[str, list]:
     return out
 
 
-def involvement(world: WorldState, eid: str) -> list[list[str]]:
-    """[role, quest topic, quest title] for each quest this entity gives, is the goal of, or changes after."""
-    out: list[list[str]] = []
-    add = lambda role, q: (
-        out.append([role, f"quest-{q.id}", q.title]) if [role, f"quest-{q.id}", q.title] not in out else None
-    )
+def _doing(r, names: dict[str, str]) -> str:
+    """A reaction as the studio says it, e.g. 'wanders around Cliffside Inn'."""
+    if r.hidden:
+        return "leaves: gone from the world"
+    place = names.get(r.at, r.at) if r.at else None
+    doing = {
+        "idle": f"stays at {place}" if place else "stays where they are",
+        "wander": f"wanders around {place}" if place else "wanders about",
+        "patrol": "walks a route past " + ", ".join(names.get(i, i) for i in r.route),
+        "follow": "follows the player",
+    }[r.activity]
+    return doing + (f" and says “{r.line}” in passing" if r.line else "")
+
+
+def involvement(world: WorldState, eid: str) -> list[dict]:
+    """Each quest this entity is in, with what it does there in plain words: gives it, is a step's goal, or
+    changes once it's done (what it says after, where it goes)."""
+    e, names, setters = world.entities.get(eid), display_names(world), _setters(world)
+    them = "them" if e and e.type in ("hero", "npc", "creature") else "it"
+    parts: dict[str, list[str]] = {}
+
+    def say(qid: str, text: str) -> None:
+        if text not in parts.setdefault(qid, []):
+            parts[qid].append(text)
+
     for q in world.quests.values():
         if q.giver == eid:
-            add("Gives", q)
-        for s in q.plan():
-            if s.target == eid:
-                add("Goal of a step in", q)
+            say(q.id, f"Gives this quest: the player gets it by talking to {them}")
+        for i, s in enumerate(q.plan(), 1):
+            step = f"Step {i}" + (f" “{s.text}”" if s.text else "")
+            verb = {"talk": f"the player talks to {them}", "reach": f"the player goes to {them}"}.get(s.kind)
+            if s.target == eid and verb:
+                say(q.id, f"{step}: {verb}")
             if eid in s.items:
-                add("Found in", q)
-    e = world.entities.get(eid)
-    setters, flags = _setters(world), set()
-    if e and e.dialogue_graph_id in world.dialogues:
-        flags |= {f for sw in world.dialogues[e.dialogue_graph_id].start_when for f in sw.requires}
+                say(q.id, f"{step}: the player picks {them} up")
+
+    def after(requires: list[str], what: str) -> None:
+        quests = list({q.id: q for f in requires for q in setters.get(f, [])}.values())
+        for q in quests:
+            others = [o.title for o in quests if o.id != q.id]
+            say(q.id, f"Once it's done{' and ' + ', '.join(others) if others else ''}: {what}")
+
+    d = world.dialogues.get(e.dialogue_graph_id or "") if e else None
+    if d:
+        texts = {n.id: n.text for n in d.nodes}
+        for sw in d.start_when:
+            if sw.node in texts:
+                after(sw.requires, f"says “{texts[sw.node]}”")
     if e and e.behavior:
-        flags |= {f for r in e.behavior.reactions for f in r.requires}
-    for f in sorted(flags):
-        for q in setters.get(f, []):
-            add("Changes after", q)
-    return out
+        for r in e.behavior.reactions:
+            after(r.requires, _doing(r, names))
+    return [{"topic": f"quest-{qid}", "title": world.quests[qid].title, "parts": ps} for qid, ps in parts.items()]
 
 
 def talk_order(world: WorldState, e: Entity) -> list[list[str]]:
