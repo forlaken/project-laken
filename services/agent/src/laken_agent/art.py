@@ -265,9 +265,13 @@ def yours(brief: CreativeBrief, e: Entity) -> bool:
         return True
     if e.type not in CHARACTERS or not e.name:
         return False
-    first = e.name.lower().split()[0]
+    first = words(e.name)[:1]
     names = brief.key_characters + ([brief.player_character] if brief.player_character else [])
-    return any(first in n.lower().replace(",", " ").split() for n in names)
+    return bool(first) and any(first[0] in words(n) for n in names)
+
+
+def words(text: str) -> list[str]:
+    return "".join(c if c.isalnum() else " " for c in text.lower()).split()
 
 
 def artable(world: WorldState) -> dict[str, Entity]:
