@@ -3,6 +3,7 @@
  * position and collision stay the world's. Objects without an approved model stay grey; there is no default art.
  */
 import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export interface Art {
@@ -64,7 +65,14 @@ function animate(model: THREE.Object3D, clips: THREE.AnimationClip[]): (dt: numb
 }
 
 /** Shades the terrain, lights the scene and dresses each object; returns a function that advances model animations. */
-export async function dress(scene: THREE.Scene, entities: Record<string, Placed>, art: Art): Promise<(dt: number) => void> {
+export async function dress(
+  scene: THREE.Scene,
+  entities: Record<string, Placed>,
+  art: Art,
+  renderer: THREE.WebGLRenderer,
+): Promise<(dt: number) => void> {
+  // Generated models use metal/roughness materials, which render dark without surroundings to reflect.
+  const surroundings = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
   scene.add(new THREE.HemisphereLight("#ffffff", "#667055", 1.2));
   const sun = new THREE.DirectionalLight("#ffffff", 1.6);
   sun.position.set(40, 80, 30);
@@ -86,6 +94,10 @@ export async function dress(scene: THREE.Scene, entities: Record<string, Placed>
     }
     try {
       const gltf = await loader.parseAsync(buffer.slice(0), "");
+      gltf.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m?.isMeshStandardMaterial) m.envMap = surroundings;
+      });
       const model = new THREE.Group().add(gltf.scene);
       gltf.scene.rotation.y = FACING;
       const box = new THREE.Box3().setFromObject(model);

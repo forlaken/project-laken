@@ -308,7 +308,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     addEventListener("resize", resize);
     const scene = new THREE.Scene();
     const world = buildWorld(manifest, scene, document.getElementById("tags")!);
-    const animateArt = art ? await dress(scene, world.entities, art) : null;
+    const animateArt = art ? await dress(scene, world.entities, art, renderer) : null;
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
     const input = makeInput(canvas);
