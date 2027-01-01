@@ -36,6 +36,7 @@ def where(world: WorldState, e: Entity, names: dict[str, str], position: list[fl
     near = e.placement.near or (e.behavior.at if e.behavior else None)
     return {
         "zone": zone.name if zone else e.zone_id,
+        "map": e.zone_id,
         "area": area.name if area else None,
         "near": names.get(near) if near and (not area or near != area.id) else None,
         "position": [round(position[0]), round(position[2])] if position else None,

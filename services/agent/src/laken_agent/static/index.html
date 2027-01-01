@@ -296,7 +296,7 @@ function whereRow(p) {
 }
 function showInGame(p) {
   if (state.hideView) { state.hideView = false; save(); renderView(); }
-  $("viewframe").contentWindow.postMessage({type: "laken:focus", id: p.topic.replace(/^entity-/, "")}, "*");
+  $("viewframe").contentWindow.postMessage({type: "laken:focus", id: p.topic.replace(/^entity-/, ""), map: p.where.map}, "*");
   const back = $("viewback");
   back.hidden = false; back.textContent = "Back to " + p.name;
   back.onclick = () => {
@@ -614,7 +614,7 @@ function start() {
   state.home = false; save();
   $("home").hidden = true; $("workspace").hidden = false;
   parts = []; chats = []; brief = {}; gameInfo = {requests: []}; art = null; lastJob = null; clearTimeout(artTimer);
-  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank";
+  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank"; $("viewback").hidden = true;
   $("gamename").textContent = "";
   pending = null;
   refresh().then(() => loadChat().catch((e) => add("system", "Error: " + e.message)),

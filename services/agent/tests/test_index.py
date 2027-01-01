@@ -80,6 +80,7 @@ def test_where_follows_the_routine_to_the_area_and_keeps_the_built_position():
     e = WORLD.entities["keeper_3"]
     assert where(WORLD, e, display_names(WORLD), [12.4, 0, -30.6]) == {
         "zone": "Coastal Valley",
+        "map": "valley",
         "area": "Town 3",
         "near": "Cliffside Inn",
         "position": [12, -31],
