@@ -467,3 +467,19 @@ async def test_a_plan_mechanic_the_core_step_leaves_out_is_added_from_the_draft(
     assert [name for name, _ in llm.calls].count("WorldPatch") == 3, "no retry over a missing mechanic"
     mechanic = (await rt.repo.get_state(pid))[1].mechanics["fishing_from_the_dock"]
     assert mechanic.name == "fishing from the dock" and mechanic.spec == DRAFT.mechanics[0].spec
+
+
+async def test_a_plain_go_ahead_builds_without_a_model_turn():
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan...")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "Looks good, build it!", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    assert [name for name, _ in llm.calls].count("PlanTurn") == 1

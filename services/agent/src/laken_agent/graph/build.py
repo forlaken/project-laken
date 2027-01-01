@@ -179,6 +179,13 @@ def _plan_summary(brief: CreativeBrief) -> str:
     return f"Here's the plan before I build it:\n{known}\n\nAnything to add or change, or shall I build it?"
 
 
+GO_AHEAD = re.compile(
+    r"\s*((ok(ay)?|yes|yep|sure|great|perfect|looks good|sounds good)[\s,.!]*)*(please\s+)?(go ahead( and)?\s+)?"
+    r"(let'?s\s+)?(build|make|generate|start|go)(\s+(it|the (game|world)|now|please|for it|ahead))*[\s.!]*",
+    re.IGNORECASE,
+)
+
+
 def has_mechanic(world: WorldState, name: str) -> bool:
     """Whether the world has the plan's mechanic `name`, also when the model named it its own way."""
     words, slug = name.lower(), _slug(name)
@@ -257,15 +264,25 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def plan(state: AgentState) -> dict:
         pid = state["project_id"]
         brief = CreativeBrief.model_validate(state["brief"])
-        turn = await structured(deps.llm, PlanTurn).ainvoke(
-            [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
-        )
         summary_shown = brief.status == "review"
 
         async def build(brief: CreativeBrief) -> dict:
             await deps.repo.save_brief(pid, brief)
             context = {**state["context"], "props": await search_props(brief.render())}
             return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
+
+        said = state["messages"][-1].content if state["messages"] else ""
+        if (
+            summary_shown
+            and brief.draft
+            and not brief.missing()
+            and isinstance(said, str)
+            and GO_AHEAD.fullmatch(said.strip())
+        ):
+            return await build(brief)  # a plain go-ahead needs no model turn that could wander off it
+        turn = await structured(deps.llm, PlanTurn).ainvoke(
+            [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
+        )
 
         # A plain go-ahead builds the plan and draft as shown, not the model's rewording of them, which would
         # count as a change and redraw the draft instead of building.
