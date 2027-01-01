@@ -25,7 +25,7 @@ from .art import (
     yours,
 )
 from .config import Settings
-from .library import LOOK_MATCH, Asset, kind_of
+from .library import LOOK_MATCH, Asset, item_of, kind_of
 from .tripo import Tripo
 from .world.brief import CreativeBrief
 
@@ -107,12 +107,14 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
     def url(pid: str, fid: str | None) -> str | None:
         return f"/projects/{pid}/art/files/{fid}" if fid else None
 
-    async def matches(r, style: str, e, text: str, least: float = 0.0) -> list[Asset]:
-        """Shared library looks of this kind of object in a similar style, closest to the text first."""
+    async def matches(r, guide, e, text: str, least: float = 0.0) -> list[Asset]:
+        """Shared library looks of this kind and item in the guide's style family, closest to the text first."""
         if r.library is None:
             return []
         try:
-            return await r.library.search(kind_of(e.type), style, text, least=least)
+            return await r.library.search(
+                kind_of(e.type), guide.style, text, least=least, family=guide.shader, item=item_of(e)
+            )
         except Exception:  # the library only saves money; a failed search must not stop a drawing
             log.warning("library search failed", exc_info=True)
             return []
@@ -127,7 +129,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         mf = await r.art.put_file(pid, glb, "model/gltf-binary")
         look.concepts.append(cf)
         look.approved, look.fit, look.suggested = cf, e.type, []
-        look.model = Model3D(status="done", provider="library", file=mf, cost=0.0)
+        look.model = Model3D(status="done", provider="library", file=mf, cost=0.0, source=aid)
         text = "Using a look from the shared library, with its 3D model, at no cost."
         look.chat.append(Message(role="system", text=text, images=[cf]))
 
@@ -188,7 +190,16 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             for i, look in art.looks.items()
             if i in ents and status(look, ents[i]) == "ok" and look.model and look.model.file
         }
-        return {"guide": art.guide.model_dump(mode="json") if art.guide else None, "models": models}
+        # Objects sharing a library look get a variant number, so the view tints and sizes each copy differently.
+        sharing: dict[str, int] = {}
+        variants = {}
+        for i, look in art.looks.items():
+            if i in models and look.model.source:
+                n = sharing[look.model.source] = sharing.get(look.model.source, -1) + 1
+                if n:
+                    variants[i] = n
+        guide = art.guide.model_dump(mode="json") if art.guide else None
+        return {"guide": guide, "models": models, "variants": variants}
 
     @app.post("/projects/{project_id}/art/style")
     async def art_style(project_id: Project, body: StyleRequest, request: Request) -> dict:
@@ -258,7 +269,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 base_id = body.pick or (look.concepts[-1] if turn.revise and look and look.concepts else None)
                 base = await r.art.file(project_id, base_id) if turn.revise and base_id else None
             if not base:
-                offered = await matches(r, guide.style, e, turn.look, LOOK_MATCH)
+                offered = await matches(r, guide, e, turn.look, LOOK_MATCH)
             prompt = concept_prompt(guide, e, turn.look, brief.setting)
             if base:
                 prompt = f"Revise this concept: {body.text}. Keep the subject, style, pose and framing otherwise.\n\n{prompt}"
@@ -298,7 +309,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             return []
         look = art.looks.get(entity_id)
         text = (look.description if look else "") or f"{e.name}. {e.description}"
-        found = await matches(r, art.guide.style, e, text)
+        found = await matches(r, art.guide, e, text)
         return [a.model_dump(include={"id", "description", "cost", "score"}) for a in found]
 
     @app.get("/projects/{project_id}/art/library/{asset_id}")
@@ -400,7 +411,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 offered: list[Asset] = []
                 if text:
                     async with gate:
-                        offered = await matches(r, guide.style, e, text, LOOK_MATCH)
+                        offered = await matches(r, guide, e, text, LOOK_MATCH)
                         if not offered:
                             prompt = concept_prompt(guide, e, text, brief.setting)
                             files = await draw_concepts(r.art, painter, pid, prompt, 1)
@@ -503,7 +514,9 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         if out.status == "done" and share and fid in drawn and r.library and art.guide:
             try:
                 about = art.looks[eid].description or f"{e.name}. {e.description}"
-                await r.library.add(kind_of(e.type), art.guide.style, about, (data, mime), glb, cost)
+                await r.library.add(
+                    kind_of(e.type), art.guide.style, about, (data, mime), glb, cost, art.guide.shader, item_of(e)
+                )
             except Exception:
                 log.warning("adding %s/%s to the library failed", pid, eid, exc_info=True)
         try:

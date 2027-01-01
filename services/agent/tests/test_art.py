@@ -163,6 +163,7 @@ def test_approved_looks_become_models_and_an_interrupted_one_can_be_remade():
         "file": tobias["look"]["model"]["file"],
         "error": None,
         "cost": 0.85,
+        "source": None,
     }
     assert made == [(True, 1.8)]
     played = client.get(f"/projects/{pid}/art/play").json()["models"]

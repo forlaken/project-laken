@@ -3,7 +3,9 @@ import time
 from fakes import ScriptedLLM
 from test_art import GUIDE, OPS, make
 
+from fakes import HashEmbedding
 from laken_agent.art import ArtTurn, StyleGuide, yours
+from laken_agent.library import InMemoryAssetLibrary
 from laken_agent.world.brief import CreativeBrief
 from laken_agent.world.schema import Entity, WorldPatch
 
@@ -56,8 +58,9 @@ def test_finished_looks_join_the_library_and_another_game_reuses_or_changes_them
     assert [row[0].description for row in rows.values()] == ["flour apron, round cheeks"]  # not story character
 
     second = new_game(client, "watercolor")
-    found = client.get(f"/projects/{second}/art/looks/tobias/library").json()
+    found = client.get(f"/projects/{second}/art/looks/baker/library").json()
     assert [a["description"] for a in found] == ["flour apron, round cheeks"] and found[0]["cost"] == 1.65
+    assert client.get(f"/projects/{second}/art/looks/tobias/library").json() == []  # a ferryman isn't a baker
     assert client.get(f"/projects/{second}/art/looks/inn/library").json() == []  # a building isn't a person
     asset = found[0]["id"]
     assert client.get(f"/projects/{second}/art/library/{asset}").content.startswith(b"img")
@@ -71,6 +74,8 @@ def test_finished_looks_join_the_library_and_another_game_reuses_or_changes_them
     assert used["look"]["model"]["cost"] == 0 and used["look"]["description"] == "flour apron, round cheeks"
     played = client.get(f"/projects/{second}/art/play").json()["models"]["baker"]
     assert client.get(played).content.startswith(b"glb:img")
+    client.post(f"/projects/{second}/art/looks/wren/library", json={"asset": asset})
+    assert client.get(f"/projects/{second}/art/play").json()["variants"] == {"wren": 1}  # a tinted copy
 
     changed = client.post(
         f"/projects/{second}/art/looks/tobias/chat", json={"text": "add a red scarf", "library": asset}
@@ -104,3 +109,15 @@ def test_an_older_concept_is_not_added_under_a_newer_description():
     model_for(client, pid, "baker", first["images"][0])
     assert len(client.app.state.rt.library.rows) == 0
     client.__exit__(None, None, None)
+
+
+async def test_search_needs_the_same_style_family_and_a_similar_item():
+    lib = InMemoryAssetLibrary(HashEmbedding())
+    look = (b"png", "image/png")
+    await lib.add("prop", "soft watercolor", "a tall pine tree", look, b"glb", 1.1, "painterly", "pine tree")
+    await lib.add("prop", "soft watercolor", "a split-rail fence", look, b"glb", 1.1, "painterly", "wooden fence")
+
+    found = await lib.search("prop", "soft watercolor", "a pine", family="painterly", item="pine tree")
+    assert [a.item for a in found] == ["pine tree"]
+    assert await lib.search("prop", "soft watercolor", "a pine", family="toon", item="pine tree") == []
+    assert [a.item for a in await lib.search("prop", "soft watercolor", "tree")] == ["pine tree", "wooden fence"]
