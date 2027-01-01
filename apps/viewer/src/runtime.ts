@@ -350,11 +350,14 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     }
     const you = shared.player?.object;
     if (you) solids.push({ id: "player", at: you.position, hx: 0.35, hz: 0.35, angle: 0, height: 1.8, round: true, moves: true });
-    // The hero's model stands in for the player's placeholder, unless the player's body is hidden (first person).
-    const hero = art && you ? Object.values(world.entities).find((e) => e.instance.type === "hero" && art.models[e.instance.id]) : undefined;
-    if (hero && you) {
-      hero.object.visible = you.children.some((c) => c.visible);
+    // The hero's model moves to the player in place of its placeholder, unless the player's body is hidden (first
+    // person). The hero's own object stays put: NPC routines may use it as a waypoint.
+    const heroId = art && you ? Object.keys(art.models).find((id) => world.entities[id]?.instance.type === "hero") : undefined;
+    const avatar = heroId && you ? world.entities[heroId].object.children[0] : undefined;
+    if (avatar && you) {
+      avatar.visible = you.children.some((c) => c.visible);
       you.children.forEach((c) => (c.visible = false));
+      you.add(avatar);
     }
     sharedState = shared;
     status.started = true;
@@ -385,10 +388,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       }
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
-      if (hero && you) {
-        hero.object.position.copy(you.position);
-        hero.object.rotation.y = (shared.player?.yaw ?? 0) + Math.PI; // the player looks down -Z at yaw 0
-      }
+      if (avatar) avatar.rotation.y = (shared.player?.yaw ?? 0) + Math.PI; // the player looks down -Z at yaw 0
       if (animateArt) animateArt(dt);
       else wireframe(scene);
       placeTags(world.tags, camera);

@@ -31,8 +31,8 @@ export function gait(speed: number, has: (name: string) => boolean): string | nu
   return null;
 }
 
-/** Plays a character's idle, walk and run clips to match how fast its object is moving. */
-function animate(object: THREE.Object3D, model: THREE.Object3D, clips: THREE.AnimationClip[]): (dt: number) => void {
+/** Plays a character's idle, walk and run clips to match how fast whatever holds `model` is moving. */
+function animate(model: THREE.Object3D, clips: THREE.AnimationClip[]): (dt: number) => void {
   const mixer = new THREE.AnimationMixer(model);
   if (clips.length === 1) {
     mixer.clipAction(clips[0]).play();
@@ -44,11 +44,13 @@ function animate(object: THREE.Object3D, model: THREE.Object3D, clips: THREE.Ani
     if (clip) actions.set(name, mixer.clipAction(clip));
   }
   if (!actions.size) actions.set("idle", mixer.clipAction(clips[0]));
-  const last = object.position.clone();
+  const at = () => model.parent!.parent!.position; // model -> its fitted wrapper -> the object carrying it
+  const last = at().clone();
   let playing: THREE.AnimationAction | null = null;
   return (dt) => {
-    const speed = dt > 0 ? Math.hypot(object.position.x - last.x, object.position.z - last.z) / dt : 0;
-    last.copy(object.position);
+    const now = at();
+    const speed = dt > 0 ? Math.hypot(now.x - last.x, now.z - last.z) / dt : 0;
+    last.copy(now);
     const name = gait(speed, (n) => actions.has(n));
     const next = name ? actions.get(name)! : null;
     if (next !== playing) {
@@ -95,7 +97,7 @@ export async function dress(scene: THREE.Scene, entities: Record<string, Placed>
       model.position.set(-centre.x * s, -box.min.y * s, -centre.z * s);
       e.object.remove(placeholder);
       e.object.add(model);
-      if (gltf.animations.length) tickers.push(animate(e.object, gltf.scene, gltf.animations));
+      if (gltf.animations.length) tickers.push(animate(gltf.scene, gltf.animations));
     } catch {
       placeholder.material = GREY;
     }
