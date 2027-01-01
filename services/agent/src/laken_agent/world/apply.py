@@ -62,6 +62,8 @@ def _merge(base: dict, changes: dict) -> dict:
 def _update(coll: dict, key: str, op: BaseModel, kind: str, id_field: str) -> None:
     current = _require(coll, key, kind)
     changes = op.model_dump(exclude={"op", id_field}, exclude_none=True, exclude_unset=True)
+    if "leads_to" in op.model_fields_set and getattr(op, "leads_to") is None:
+        changes["leads_to"] = None  # an explicit null unlinks a travel point
     if "near" in changes.get("placement", {}):
         changes["placement"]["position"] = None  # anchoring near something replaces fixed coordinates
     try:
@@ -196,6 +198,10 @@ def validate_world(state: WorldState) -> list[str]:
             errors.append(f"entity '{e.id}' is placed near unknown entity '{near}'")
         if e.dialogue_graph_id and e.dialogue_graph_id not in state.dialogues:
             errors.append(f"entity '{e.id}' references unknown dialogue '{e.dialogue_graph_id}'")
+        if e.leads_to and (e.leads_to not in state.zones or e.leads_to == e.zone_id):
+            errors.append(f"entity '{e.id}' leads to '{e.leads_to}', not another zone")
+        if e.leads_to and e.type in ("hero", "npc", "creature", "item"):
+            errors.append(f"entity '{e.id}' is a {e.type}; only landmarks, props and areas lead to other zones")
         if b := e.behavior:
             if e.type not in ("npc", "creature"):
                 errors.append(f"entity '{e.id}' is a {e.type}; only npcs and creatures have behavior")

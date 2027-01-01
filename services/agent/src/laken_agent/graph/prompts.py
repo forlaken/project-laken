@@ -187,7 +187,9 @@ PATCH_GUIDELINES = """Guidelines:
   creatures and landmarks, write a vivid visual description in asset_query for 3D generation.
 - A zone is one continuous walkable map (256 m across by default; walking 100 m takes 20 s). Each distinct place
   in it (a village, a resort, a lakeshore) is an "area" entity in that zone. Add another zone only for a separate
-  map the player travels to, such as a cave or an interior. To join separate zones into one map, give each place
+  map the player travels to, such as a cave or an interior, and join it with a travel point at each end: an
+  entity (a door, gate, cave mouth or road's end) whose leads_to is the other zone; E there takes the player
+  across. To join separate zones into one map, give each place
   one area in the zone you keep (move its existing area, or add one), move each other entity there with UPDATE_ENTITY (zone_id, placement near its area,
   position null), then REMOVE_ZONE the emptied zones.
 - Keep terrain walkable: height_scale 10-40 m for rolling ground, up to 60 m for dramatic mountains.
@@ -417,7 +419,8 @@ def scaffold_core_prompt(ctx: dict, brief: CreativeBrief, errors: list[str]) -> 
 
 The user approved the game plan and world draft below. This is step 1 of building it on the empty world; the
 places, people and quests of each area are added in later steps. Produce a WorldPatch with only:
-- ADD_ZONE for the game's map (add a second zone only for a separate map, a cave or an interior, the plan needs).
+- ADD_ZONE for the game's map (add a second zone only for a separate map, a cave or an interior, the plan needs, with a
+  travel point in each zone: an area or landmark whose leads_to is the other zone).
 - One "area" entity per area in the draft, named exactly as in the draft, with its description.
 - A "hero" entity for the player character, placed near the starting area.
 - SET_MECHANIC for each mechanic in the plan, and no others (walking, camera, talking and quests are built in),

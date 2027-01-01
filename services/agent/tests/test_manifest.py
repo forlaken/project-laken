@@ -162,3 +162,11 @@ def test_computed_positions_keep_clear_of_landmarks():
     others = [p for k, p in positions.items() if world.entities[k].type not in ("landmark", "area")]
     assert all(math.dist(h, o) >= LANDMARK_GAP for h in houses for o in others)
     assert all(math.dist(a, b) >= 2 * LANDMARK_GAP - 1 for i, a in enumerate(houses) for b in houses[i + 1 :])
+
+
+def test_travel_points_carry_into_the_manifest():
+    zones = {z: {"id": z, "name": z, "biome": "forest"} for z in ("town", "cave")}
+    door = {"id": "door", "zone_id": "town", "type": "landmark", "name": "Cave mouth", "leads_to": "cave"}
+    world = WorldState.model_validate({"zones": zones, "entities": {"door": door}})
+    [instance] = compile_manifest("proj_x", 1, world, {}).instances
+    assert instance.leads_to == "cave"

@@ -51,6 +51,9 @@ class Entity(BaseModel):
     asset_query: str | None = Field(default=None, description="Prop-library search text or 3D generation prompt")
     placement: Placement = Placement()
     dialogue_graph_id: Id | None = None
+    leads_to: Id | None = Field(
+        default=None, description="landmark, prop or area only: the zone this door, gate or path takes the player to"
+    )
     behavior: "Behavior | None" = Field(default=None, description="npc or creature only: how it moves and reacts")
 
 
@@ -304,6 +307,9 @@ class UpdateEntity(BaseModel):
     asset_query: str | None = None
     placement: Placement | None = None
     dialogue_graph_id: Id | None = None
+    leads_to: Id | None = Field(
+        default=None, description="landmark, prop or area only: the zone this door, gate or path takes the player to"
+    )
     behavior: Behavior | None = None
 
 

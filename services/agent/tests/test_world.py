@@ -325,3 +325,31 @@ def test_a_keeper_runs_one_shop():
     with pytest.raises(PatchError) as e:
         apply_patch(base(), patch(*GOODS, second))
     assert "'npc_smith' already runs shop 'tackle'; give shop 'bait' its own keeper" in e.value.errors
+
+
+def test_travel_points_lead_to_another_zone():
+    from laken_agent.world.apply import validate_world
+
+    def world(**door):
+        return WorldState.model_validate(
+            {
+                "zones": {z: {"id": z, "name": z, "biome": "forest"} for z in ("town", "cave")},
+                "entities": {"door": {"id": "door", "zone_id": "town", "type": "landmark", "name": "Cave mouth", **door}},
+            }
+        )
+
+    assert validate_world(world(leads_to="cave")) == []
+    assert validate_world(world(leads_to="town")) == ["entity 'door' leads to 'town', not another zone"]
+    assert validate_world(world(leads_to="moon")) == ["entity 'door' leads to 'moon', not another zone"]
+    assert "only landmarks, props and areas" in validate_world(world(leads_to="cave", type="npc"))[0]
+
+
+def test_a_travel_point_can_be_unlinked():
+    door = {"op": "ADD_ENTITY", "entity": {"id": "door", "zone_id": "cove", "type": "landmark", "name": "Gate"}}
+    cave = {"op": "ADD_ZONE", "zone": {"id": "cave", "name": "Cave", "biome": "cave"}}
+    linked = apply_patch(base(), patch(cave, door, {"op": "UPDATE_ENTITY", "entity_id": "door", "leads_to": "cave"}))
+    assert linked.entities["door"].leads_to == "cave"
+    renamed = apply_patch(linked, patch({"op": "UPDATE_ENTITY", "entity_id": "door", "name": "Old gate"}))
+    assert renamed.entities["door"].leads_to == "cave"
+    unlinked = apply_patch(linked, patch({"op": "UPDATE_ENTITY", "entity_id": "door", "leads_to": None}))
+    assert unlinked.entities["door"].leads_to is None

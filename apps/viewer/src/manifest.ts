@@ -62,6 +62,7 @@ export interface Instance {
   asset_query: string;
   dialogue_graph_id: string | null;
   behavior?: Behavior | null; // npc or creature: run by npcs.ts
+  leads_to?: string | null; // a travel point: E there takes the player to this zone
 }
 
 /** See Behavior in services/agent/src/laken_agent/world/schema.py. */
@@ -160,14 +161,34 @@ export interface Economy {
   start_money: number;
 }
 
-/** The map the viewer plays: the one asked for, else the hero's, else the first. The player starts at the hero's
- * spot on the hero's own map and at the map's spawn elsewhere. */
-export function mapOf(manifest: Manifest, id?: string | null): { zone: Zone; start: Point } {
-  const hero = manifest.instances.find((i) => i.type === "hero");
-  const zone =
-    manifest.zones.find((z) => z.id === id) ?? manifest.zones.find((z) => z.id === hero?.zone_id) ?? manifest.zones[0];
-  return { zone, start: hero && hero.zone_id === zone.id ? hero.position : zone.spawn };
+/** Where a save left the player. */
+export interface Whereabouts {
+  map?: string;
+  at?: Point;
 }
+
+/** The map the viewer plays: the one asked for, else the saved one, else the hero's, else the first. The player
+ * starts where the save left them on that map, else at the hero's spot on the hero's own map, else at its spawn. */
+export function mapOf(manifest: Manifest, id?: string | null, saved?: Whereabouts | null): { zone: Zone; start: Point } {
+  const hero = manifest.instances.find((i) => i.type === "hero");
+  const find = (z?: string | null) => manifest.zones.find((zone) => zone.id === z);
+  const zone = find(id) ?? find(saved?.map) ?? find(hero?.zone_id) ?? manifest.zones[0];
+  const start = saved?.at && saved.map === zone.id ? saved.at : hero && hero.zone_id === zone.id ? hero.position : zone.spawn;
+  return { zone, start };
+}
+
+const ARRIVE_M = 4; // in front of the way back, towards the map's middle
+
+/** Where travelling from map `from` puts the player on map `to`: by the travel point that leads back, else where
+ * the map starts. */
+export function arrival(manifest: Manifest, to: string, from: string): Point {
+  const back = manifest.instances.find((i) => i.zone_id === to && i.leads_to === from);
+  if (!back) return mapOf(manifest, to).start;
+  const [x, , z] = back.position;
+  const d = Math.hypot(x, z);
+  return d > ARRIVE_M ? [x - (x / d) * ARRIVE_M, 0, z - (z / d) * ARRIVE_M] : [x, 0, z + ARRIVE_M];
+}
+
 
 export interface Manifest {
   schema_version: number;

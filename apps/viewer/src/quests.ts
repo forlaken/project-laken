@@ -8,14 +8,15 @@
  * player returns to the giver (unless return_to_giver is false or the hero gave it), which completes it, sets
  * its flags and gives its reward. Dialogue choices can set flags, and flags pick what an NPC says.
  */
-import type { Dialogue, DialogueChoice, DialogueNode, Instance, Manifest, Quest, QuestStep } from "./manifest";
+import type { Dialogue, DialogueChoice, DialogueNode, Instance, Manifest, Quest, QuestStep, Whereabouts } from "./manifest";
 
 export interface QuestProgress {
   step: number; // index of the current step; steps.length once they're all done
   state: "active" | "returning" | "done";
   got: string[]; // items collected for the current step
 }
-export interface Progress {
+/** Quest progress, money and bag, and where the player is (saved on travel and now and then while walking). */
+export interface Progress extends Whereabouts {
   quests: Record<string, QuestProgress>; // started quests only
   flags: string[];
   money?: number; // unset until the first purchase or reward: the economy's start_money

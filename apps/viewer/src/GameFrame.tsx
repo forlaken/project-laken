@@ -22,6 +22,8 @@ function stored<T>(use: () => T): T | null {
 
 export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: Art | null }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  // the latest save, for restarts (travel, map picks) where the browser blocks storage
+  const live = useRef<{ key: string; progress: unknown } | null>(null);
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
   const [restarts, setRestarts] = useState(0);
@@ -42,12 +44,21 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       .catch((e) => setError(String(e)));
   }, []);
   const saveKey = `laken:story:${manifest.project_id}`;
+  const load = () =>
+    stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null")) ?? (live.current?.key === saveKey ? live.current.progress : null);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return;
-      if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
+      if (e.data?.type === "laken:save") {
+        // a spot-only save just moves the player in the stored save, so it keeps quests finished in another open view
+        const { progress, spot } = e.data;
+        const kept = spot ? { ...(load() ?? progress), map: progress.map, at: progress.at } : progress;
+        live.current = { key: saveKey, progress: kept };
+        stored(() => localStorage.setItem(saveKey, JSON.stringify(kept)));
+      }
+      if (e.data?.type === "laken:travel" && typeof e.data.map === "string") pickMap(e.data.map);
       if (e.data?.type !== "laken:ready") return;
-      const save = stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"));
+      const save = load();
       frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art, map }, "*");
       frame.current.focus();
     };
@@ -61,7 +72,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       <div className="hud">
         {modules ? `Game v${game?.version ?? 1} · ${game?.controls}` : "No game written yet: Generate writes one."} · click the game to play
         {manifest.zones.length > 1 ? (
-          <select value={mapOf(manifest, map).zone.id} onChange={(e) => pickMap(e.target.value)} title="Map to play">
+          <select value={mapOf(manifest, map, load()).zone.id} onChange={(e) => pickMap(e.target.value)} title="Map to play">
             {manifest.zones.map((z) => (
               <option key={z.id} value={z.id}>
                 {z.name}
@@ -70,7 +81,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
           </select>
         ) : null}
         {manifest.quests?.length ? (
-          <button onClick={() => (stored(() => localStorage.removeItem(saveKey)), setRestarts((n) => n + 1))}>Restart quests</button>
+          <button onClick={() => (stored(() => localStorage.removeItem(saveKey)), (live.current = null), setRestarts((n) => n + 1))}>Restart quests</button>
         ) : null}
         {game?.problem && <div className="note">The last Generate couldn't write the game: {game.problem}</div>}
         {Object.entries(game?.failed ?? {}).map(([request, why]) => (

@@ -60,6 +60,7 @@ class Instance(BaseModel):
     asset_query: str  # what a future 3D-generation stage should create
     dialogue_graph_id: str | None
     behavior: Behavior | None = None  # run by the viewer's NPC system (apps/viewer/src/npcs.ts)
+    leads_to: str | None = None  # a travel point: E there takes the player to this zone
 
 
 def _hex(colour: str) -> str:
@@ -395,6 +396,7 @@ def compile_manifest(project_id: str, version: int, world: WorldState, assets: d
             asset_query=_query(e),
             dialogue_graph_id=e.dialogue_graph_id,
             behavior=e.behavior,
+            leads_to=e.leads_to,
         )
         for e in sorted(world.entities.values(), key=lambda e: e.id)
     ]

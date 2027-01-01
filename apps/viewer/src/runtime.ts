@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { shapeFor } from "./look.ts";
 import { dress, type Art } from "./art.ts";
 import { Prompts } from "./prompts.ts";
-import { type Instance, type Manifest, mapOf } from "./manifest.ts";
+import { type Instance, type Manifest, mapOf, type Whereabouts } from "./manifest.ts";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
@@ -150,10 +150,10 @@ function wireframe(root: THREE.Object3D) {
   });
 }
 
-/** Builds one map (mapOf: the hero's unless another is asked for) from the world data only. The hero goes
+/** Builds one map (mapOf: the one asked for, else the saved one, else the hero's) from the world data only. The hero goes
  * wherever the player starts, so its model comes along to other maps. */
-function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement, map: string | null) {
-  const { zone, start } = mapOf(manifest, map);
+function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement, map: string | null, saved: Whereabouts | null) {
+  const { zone, start } = mapOf(manifest, map, saved);
   const ground = groundsOf(manifest)[zone.id];
   const height = (x: number, z: number) => heightAt(ground, x, z);
   scene.background = new THREE.Color("#0b1020");
@@ -307,7 +307,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     resize();
     addEventListener("resize", resize);
     const scene = new THREE.Scene();
-    const world = buildWorld(manifest, scene, document.getElementById("tags")!, map);
+    const world = buildWorld(manifest, scene, document.getElementById("tags")!, map, saved);
     const animateArt = art ? await dress(scene, world.entities, art, renderer) : null;
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
@@ -323,7 +323,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       sight: (from, to) => sight(from, to, solids, world.height),
       findPath: (from, to) => findPath(nav, from, to).map((p) => new THREE.Vector3(p.x, world.height(p.x, p.z), p.z)),
     };
-    story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress) => parent.postMessage({ type: "laken:save", progress }, "*"));
+    story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress, spot) => parent.postMessage({ type: "laken:save", progress, spot }, "*"), (to) => parent.postMessage({ type: "laken:travel", map: to }, "*"));
     npcs = startNpcs(shared, ui.ui("npcs"), () => story?.flags ?? [], () => story?.talking ?? null);
     // one game object for all, except that each module's ui is its own
     const view = (name: string) => {
