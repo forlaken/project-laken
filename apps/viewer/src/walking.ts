@@ -36,11 +36,12 @@ export function cameraOffset(p: CoreParams, yaw: number, pitch: number): { eye: 
 
 /**
  * The fixed default core (see runtime.ts): the player, walking on foot and the camera, with modes and settings
- * the director tunes. WASD move, Shift run, Space jump, mouse (click to capture) or arrow keys look around.
+ * the director tunes. The player collides with buildings, props and characters (collision.ts) and the camera
+ * stays in front of walls and hills. WASD move, Shift run, Space jump, mouse (click to capture) or arrow keys look around.
  */
 export function walking(game: Shared, given: Partial<CoreParams> = {}): Game {
   const p: CoreParams = { ...CORE_DEFAULTS, ...given };
-  const { THREE, scene, camera, heightAt, spawn, input } = game;
+  const { THREE, scene, camera, spawn, input } = game;
   const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.1, 4, 8), new THREE.MeshBasicMaterial({ color: "#3b82f6" }));
   const feet = new THREE.Group();
   feet.add(body);
@@ -71,7 +72,8 @@ export function walking(game: Shared, given: Partial<CoreParams> = {}): Game {
         const move = new THREE.Vector3(-Math.sin(yaw) * forward + Math.cos(yaw) * side, 0, -Math.cos(yaw) * forward - Math.sin(yaw) * side);
         const speed = p.can_run && held("ShiftLeft", "ShiftRight") ? p.run_speed : p.walk_speed;
         if (move.lengthSq() > 0) feet.position.addScaledVector(move.normalize(), speed * dt);
-        const floor = heightAt(feet.position.x, feet.position.z);
+        game.collide(feet.position, 0.35, "player");
+        const floor = game.floorAt(feet.position.x, feet.position.z, feet.position.y);
         velocity.y -= p.gravity * dt;
         feet.position.y += velocity.y * dt;
         pl.onGround = feet.position.y <= floor;
@@ -81,8 +83,16 @@ export function walking(game: Shared, given: Partial<CoreParams> = {}): Game {
         }
       }
       const { eye, look: at } = cameraOffset(p, pl.yaw, pitch);
+      const target = new THREE.Vector3(feet.position.x + at[0], feet.position.y + at[1], feet.position.z + at[2]);
       camera.position.set(feet.position.x + eye[0], feet.position.y + eye[1], feet.position.z + eye[2]);
-      camera.lookAt(feet.position.x + at[0], feet.position.y + at[1], feet.position.z + at[2]);
+      if (p.camera_mode !== 3) {
+        // in front of any wall or hill between the camera and the player
+        const head = feet.position.clone().setY(feet.position.y + p.camera_height);
+        const reach = camera.position.distanceTo(head);
+        const keep = Math.max(0.3, game.sight(head, camera.position) * reach - 0.3) / reach;
+        camera.position.lerpVectors(head, camera.position, Math.min(1, keep));
+      }
+      camera.lookAt(target);
     },
     state: () => ({ camera_mode: p.camera_mode }),
   };

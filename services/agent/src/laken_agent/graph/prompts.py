@@ -76,6 +76,15 @@ every frame calls each update(dt) in that order (dt in seconds, at most 0.05) an
 - npcs, fixed code you never write: characters with a behavior in the world data walk their routines on
   their own, so read entities[id].object.position each frame instead of assuming they stay put, and don't move
   them.
+- collision, fixed: buildings, landmarks, props, characters and the player are solid, at their placeholder's
+  size. core's player already collides and its camera stays in front of walls and hills. Whatever a mechanic
+  moves on the ground (the player while it has control, a vehicle, a rival) should too:
+  game.collide(position, radius, ownId) pushes a THREE.Vector3 out of every solid (returns true if it hit one),
+  game.floorAt(x, z, y) is the ground or the top of a solid that feet at height y stand on, and
+  game.sight(from, to) is how much of the line from one point to another is clear (0..1), e.g. for a camera.
+  game.findPath(from, to) returns THREE.Vector3 waypoints around buildings, props and water, for anything that
+  walks or drives somewhere. game.solids lists the solids ({id, at, hx, hz, angle, height, round, moves}: at is
+  the base centre, hx and hz half-sizes, angle about +Y), e.g. to give each a RAPIER collider.
 - Anything else a module shares goes on game under its name (game.lift = {...}); say so in its summary.
 
 """

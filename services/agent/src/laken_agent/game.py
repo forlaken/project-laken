@@ -65,7 +65,7 @@ CORE_PARAMS = [
 ]
 FIXED_CORE_NOTE = (
     "## core is the fixed default\nThe runtime's own controller runs core: the player capsule, walking, running and "
-    "jumping on the terrain, the camera (behind, over the shoulder, top-down or first person) and the controls "
+    "jumping on the terrain, colliding with buildings, props and characters, the camera kept in front of walls (behind, over the shoulder, top-down or first person) and the controls "
     "panel, all set by its settings above. It sets game.player = {object, velocity, onGround, yaw} and moves the "
     "camera every frame. Leave core out of your answer unless a request needs what those settings can't do; a core "
     "you write replaces the whole controller, so it must then do all of that itself.\n\n"

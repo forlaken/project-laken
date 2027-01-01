@@ -33,6 +33,8 @@ from .world.schema import (
 
 SCHEMA_VERSION = 1
 MIN_GAP = 2.0  # metres kept between computed positions in a zone
+# a landmark's placeholder is 3 m square (apps/viewer/src/look.ts) and solid: keep others clear of its corners
+LANDMARK_GAP = 3.0
 NEAR_RADIUS = 3.0  # distance from the anchor for "near X" placements
 EDGE_MARGIN = 0.8  # scattered entities stay inside this fraction of the zone's half-size
 MAX_TRIES = 64
@@ -236,7 +238,7 @@ def place_entities(world: WorldState) -> dict[str, Point]:
     Positions written in the world are kept as is. Areas are spread evenly on a ring around the
     zone centre (one area sits at the centre). "Near X" entities go on a ring around X, or anywhere
     within AREA_RADIUS when X is an area, and the rest are scattered inside their zone. Computed positions stay inside the zone and keep
-    MIN_GAP from everything else in it. Fixed positions go first, then the rest in id order, so the
+    MIN_GAP from everything else in it (LANDMARK_GAP from a landmark, which is solid). Fixed positions go first, then the rest in id order, so the
     layout is stable.
     """
     placed: dict[str, Point] = {}
@@ -256,11 +258,19 @@ def place_entities(world: WorldState) -> dict[str, Point]:
         angle = 2 * math.pi * (ring.index(entity.id) / len(ring) + _unit(entity.zone_id))
         return (round(radius * math.cos(angle), 2), 0.0, round(radius * math.sin(angle), 2))
 
-    def free(zone_id: str, x: float, z: float) -> bool:
+    def gap(a: Entity, b: Entity) -> float:
+        landmarks = (a.type == "landmark") + (b.type == "landmark")
+        return (
+            MIN_GAP
+            if a.type == "area" or b.type == "area"
+            else (MIN_GAP, LANDMARK_GAP, 2 * LANDMARK_GAP - 1)[landmarks]
+        )
+
+    def free(entity: Entity, x: float, z: float) -> bool:
         return all(
-            math.dist((x, z), (p[0], p[2])) >= MIN_GAP
+            math.dist((x, z), (p[0], p[2])) >= gap(entity, world.entities[eid])
             for eid, p in placed.items()
-            if world.entities[eid].zone_id == zone_id
+            if world.entities[eid].zone_id == entity.zone_id
         )
 
     def anchor_of(entity: Entity) -> Point | None:
@@ -294,7 +304,7 @@ def place_entities(world: WorldState) -> dict[str, Point]:
                 x, z = anchor[0] + radius * math.cos(angle), anchor[2] + radius * math.sin(angle)
             else:
                 x, z = (2 * _unit(key + ":x") - 1) * limit, (2 * _unit(key + ":z") - 1) * limit
-            if abs(x) <= limit and abs(z) <= limit and free(entity.zone_id, x, z):
+            if abs(x) <= limit and abs(z) <= limit and free(entity, x, z):
                 break
         resolving.discard(entity.id)
         x, z = min(max(x, -limit), limit), min(max(z, -limit), limit)

@@ -6,6 +6,7 @@ from fakes import HashEmbedding
 from laken_agent.jobs import InMemoryJobStore, run_job
 from laken_agent.manifest import (
     AREA_RADIUS,
+    LANDMARK_GAP,
     MIN_GAP,
     NEAR_RADIUS,
     ManifestError,
@@ -14,7 +15,7 @@ from laken_agent.manifest import (
     place_entities,
 )
 from laken_agent.memory.semantic import InMemorySemanticMemory, load_seed_props
-from laken_agent.world.schema import WorldState
+from laken_agent.world.schema import Entity, WorldState
 
 
 def entity(id, type, name, **extra):
@@ -149,3 +150,15 @@ def test_mechanics_carry_into_the_manifest():
         {**lift, "spec": ""},
         {"id": "snowboarding", "name": "snowboarding", "description": "", "spec": ""},
     ]
+
+
+def test_computed_positions_keep_clear_of_landmarks():
+    world = village()
+    for i in range(6):
+        world.entities[f"house_{i}"] = Entity.model_validate(entity(f"house_{i}", "landmark", f"House {i}"))
+        world.entities[f"crate_{i}"] = Entity.model_validate(entity(f"crate_{i}", "prop", f"Crate {i}"))
+    positions = place_entities(world)
+    houses = [p for k, p in positions.items() if k.startswith("house_")]
+    others = [p for k, p in positions.items() if world.entities[k].type not in ("landmark", "area")]
+    assert all(math.dist(h, o) >= LANDMARK_GAP for h in houses for o in others)
+    assert all(math.dist(a, b) >= 2 * LANDMARK_GAP - 1 for i, a in enumerate(houses) for b in houses[i + 1 :])
