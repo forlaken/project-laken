@@ -51,6 +51,24 @@ async def _worker() -> None:
         await rt.aclose()
 
 
+async def _eval_build(only: list[str], concurrency: int, out: str) -> None:
+    from pathlib import Path
+
+    from .build_eval import BRIEFS, report_json, run
+    from .config import Settings
+    from .memory.semantic import load_seed_props
+    from .runtime import build_memory_runtime, gemini_chat, gemini_models
+
+    settings = Settings()
+    llm, embeddings = gemini_models(settings)
+    rt = build_memory_runtime(llm, embeddings, settings.max_draft_attempts, gemini_chat(settings, settings.fast_model))
+    await rt.memory.upsert_props(load_seed_props())
+    cases = [b for b in BRIEFS if not only or b["name"] in only]
+    report = await run(rt, cases, concurrency)
+    Path(out).write_text(report_json(report), encoding="utf-8")
+    print(report_json(report["summary"]))
+
+
 async def _chat(project_id: str | None, name: str) -> None:
     from .config import Settings
     from .runtime import build_pg_runtime
@@ -119,6 +137,10 @@ def main() -> None:
     serve.add_argument("--port", type=int, default=8000)
     sub.add_parser("seed-props", help="load the starter prop library into pgvector")
     sub.add_parser("worker", help="run queued generation jobs")
+    ev = sub.add_parser("eval-build", help="plan and build a set of test games with Gemini and report how they did")
+    ev.add_argument("--only", nargs="*", default=[], help="brief names to run (default: all)")
+    ev.add_argument("--concurrency", type=int, default=3)
+    ev.add_argument("--out", default="build_eval.json")
     chat = sub.add_parser("chat", help="chat with the Creative Director in the terminal")
     chat.add_argument("--project", help="existing project id")
     chat.add_argument("--name", default="Untitled world")
@@ -130,5 +152,7 @@ def main() -> None:
         _run(_seed_props())
     elif args.cmd == "worker":
         _run(_worker())
+    elif args.cmd == "eval-build":
+        _run(_eval_build(args.only, args.concurrency, args.out))
     else:
         _run(_chat(args.project, args.name))

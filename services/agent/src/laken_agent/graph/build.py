@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -299,11 +300,16 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         msg = await deps.llm.ainvoke([SystemMessage(prompts.answer_prompt(state["context"])), *history(state)])
         return {"messages": [AIMessage(str(msg.text))]}
 
-    async def step(state: AgentState, world: WorldState, prompt: Callable[[dict, list[str]], str], check=None):
+    async def step(
+        state: AgentState, world: WorldState, prompt: Callable[[dict, list[str]], str], check=None, name="step"
+    ):
         """One step of building the world: a patch drafted against `world`, redrafted with its errors."""
         errors: list[str] = []
         patch = None
-        for _ in range(deps.max_draft_attempts):
+        started = time.monotonic()
+        for attempt in range(1, deps.max_draft_attempts + 1):
+            if errors:
+                log.info("build %s: attempt %d failed", name, attempt - 1, extra={"build_step": name, "errors": errors})
             ctx = {**state["context"], "world": prompts.dump_world(world)}
             try:
                 patch = await structured(deps.llm, WorldPatch).ainvoke(
@@ -318,7 +324,9 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             except ValueError as e:  # output JSON can't read at all, e.g. a runaway number thousands of digits long
                 errors = [f"output was not valid JSON: {str(e)[:200]}"]
             if not errors:
+                log.info("build %s: done in %.0fs, %d attempts", name, time.monotonic() - started, attempt)
                 return patch, after
+        log.info("build %s: attempt %d failed", name, attempt, extra={"build_step": name, "errors": errors})
         unset: set[str] = set()
         dangling: set[tuple[str, str]] = set()
         while patch is not None and errors and all(SOFT_LOCK.match(e) or DANGLING.match(e) for e in errors):
@@ -335,7 +343,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             try:
                 after = apply_patch(world, patch)
                 if not (errors := check(after) if check else []):
-                    log.warning("build step dropped flags nothing sets %s and missing dialogues %s", unset, dangling)
+                    log.warning(
+                        "build %s dropped flags nothing sets %s and missing dialogues %s",
+                        name,
+                        unset,
+                        dangling,
+                        extra={"build_step": name, "repaired": sorted(unset) + sorted(d for _, d in dangling)},
+                    )
                     return patch, after
             except PatchError as e:
                 errors = e.errors
@@ -358,13 +372,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             errors += [f"no SET_MECHANIC for '{m.name}'" for m in draft.mechanics if m.name.lower() not in mechanics]
             return errors
 
-        core, world = await step(state, world, lambda c, e: prompts.scaffold_core_prompt(c, brief, e), has_hero)
+        core, world = await step(state, world, lambda c, e: prompts.scaffold_core_prompt(c, brief, e), has_hero, "core")
         areas = [op.entity for op in core.ops if isinstance(op, AddEntity) and op.entity.type == "area"]
 
         async def area(a, w):
             props = await search_props(f"{a.name} {a.description}")
             prompt = lambda c, e: prompts.scaffold_area_prompt({**c, "props": props}, brief, a.model_dump(), e)
-            return await step({**state, "context": {**state["context"], "props": props}}, w, prompt)
+            return await step({**state, "context": {**state["context"], "props": props}}, w, prompt, name=a.id)
 
         patches = [core]
         for a, (patch, _) in zip(areas, await asyncio.gather(*(area(a, world) for a in areas))):
@@ -390,7 +404,9 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 if q.giver in w.entities and q.giver not in speakers
             ]
 
-        quests, world = await step(state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest)
+        quests, world = await step(
+            state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest, "quests"
+        )
         patches.append(quests)
         return WorldPatch(summary=core.summary, ops=[op for p in patches for op in p.ops])
 
