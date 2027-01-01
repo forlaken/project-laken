@@ -558,6 +558,14 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         return {"draft": dump_draft(patch), "attempts": attempts, "errors": []}
 
     async def validate(state: AgentState) -> dict:
+        result = await final_checks(state)
+        if state.get("mode") == "build" and result.get("errors"):
+            # the steps kept for a retry made a world these checks reject: a retry builds them again
+            brief = await deps.repo.get_brief(state["project_id"])
+            await deps.repo.save_brief(state["project_id"], brief.model_copy(update={"built_steps": {}}))
+        return result
+
+    async def final_checks(state: AgentState) -> dict:
         if state.get("draft") is None:
             return {}
         _, world = await deps.repo.get_state(state["project_id"])
