@@ -264,11 +264,14 @@ _BUILT_IN_WORDS = (
     "or with the of"
 )
 BUILT_IN = set(_BUILT_IN_WORDS.split())
+CLOCK = {"clock", "day", "night", "cycle"}
 
 
 def built_in(name: str) -> bool:
     """Whether a mechanic named `name` is one of the fixed systems, e.g. 'Buying items' or 'Saving/loading'."""
     words = _words(name)
+    if CLOCK & set(words):  # 'time' is the clock only beside clock words: 'Day/night time cycle', not 'Time travel'
+        words = [w for w in words if w != "time"]
     return bool(words) and all(w in BUILT_IN for w in words)
 
 
