@@ -11,6 +11,8 @@ const RUNTIME = new URL("../../services/agent/src/laken_agent/static/play/runtim
 const START_MS = 15000; // for start() to finish
 const IDLE = { name: "idle", steps: [{ keys: [], seconds: 3 }], expect: "the game shows the world and the player", still: true };
 const MOVED_M = 1; // further than this with no key pressed: the game moves the player by itself
+const START_M = 3; // further than this from the map's start point when play begins: the game moved the player on load
+const SAMPLE_MS = 250;
 
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
@@ -23,6 +25,10 @@ const MAPS = (manifest.zones ?? [])
   .filter((z) => z.id !== home)
   .slice(0, 4)
   .map((z) => ({ ...IDLE, name: `map ${z.name}`, map: z.id, expect: `the ${z.name} map shows with the player in it` }));
+const startOf = (map) => {
+  const zone = manifest.zones?.find((z) => z.id === (map ?? home));
+  return zone && (hero && hero.zone_id === zone.id ? hero.position : zone.spawn);
+};
 const browser = await chromium.launch({
   executablePath: process.env.LAKEN_CHROME || undefined,
   chromiumSandbox: true, // drafts are untrusted until reviewed
@@ -54,12 +60,17 @@ for (const scenario of [IDLE, ...MAPS, ...(scenarios ?? []).slice(0, 8)]) {
   }
   const { frames: before, state: first } = await page.evaluate(() => window.laken.status());
   let seconds = 0;
+  const track = [];
   for (const step of scenario.steps ?? []) {
     const keys = step.keys ?? [];
     for (const key of keys) await page.keyboard.down(key).catch((e) => problems.push(`${scenario.name}: ${e.message}`));
     if (step.click) await page.mouse.click(320, 180);
     const wait = Math.min(Math.max(step.seconds ?? 1, 0.1), 10);
-    await page.waitForTimeout(wait * 1000);
+    if (!scenario.still) await page.waitForTimeout(wait * 1000);
+    for (const end = Date.now() + wait * 1000; scenario.still && Date.now() < end; ) {
+      await page.waitForTimeout(Math.max(0, Math.min(SAMPLE_MS, end - Date.now())));
+      track.push(await page.evaluate(() => window.laken.status().state?.player));
+    }
     seconds += wait;
     for (const key of keys) await page.keyboard.up(key).catch(() => {});
   }
@@ -68,11 +79,16 @@ for (const scenario of [IDLE, ...MAPS, ...(scenarios ?? []).slice(0, 8)]) {
   const fps = (status.frames - before) / Math.max(seconds, 0.1);
   const errs = [...new Set([...status.errors, ...errors])].slice(0, 3);
   for (const e of errs) problems.push(`${scenario.name}: ${e.split("\n").slice(0, 3).join(" | ")}`);
-  const [from, to] = [first?.player, status.state?.player];
-  if (scenario.still && from && to) {
-    const moved = Math.hypot(to[0] - from[0], to[2] - from[2]);
+  const from = first?.player;
+  const start = startOf(scenario.map);
+  if (scenario.still && from) {
+    const away = start ? Math.hypot(from[0] - start[0], from[2] - start[2]) : 0;
+    if (away > START_M) problems.push(`${scenario.name}: the player started ${away.toFixed(1)} m from the map's start point`);
+    const seen = [...track, status.state?.player].filter(Boolean);
+    const moved = Math.max(0, ...seen.map((p) => Math.hypot(p[0] - from[0], p[2] - from[2])));
+    const fell = Math.max(0, ...seen.map((p) => from[1] - p[1]));
     if (moved > MOVED_M) problems.push(`${scenario.name}: the player moved ${moved.toFixed(1)} m by itself with no key pressed`);
-    if (to[1] < from[1] - 2) problems.push(`${scenario.name}: the player fell ${(from[1] - to[1]).toFixed(1)} m by itself`);
+    if (fell > 2) problems.push(`${scenario.name}: the player fell ${fell.toFixed(1)} m by itself`);
   }
   if (fps < 5) problems.push(`${scenario.name}: the game froze (${fps.toFixed(1)} frames per second)`);
   const screenshot = (await page.screenshot({ type: "jpeg", quality: 60 })).toString("base64");
