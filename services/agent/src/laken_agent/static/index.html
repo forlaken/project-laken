@@ -721,14 +721,16 @@ async function drawWaiting() {
   if (!ids.length) return;
   const typing = add("system", "Drawing concepts for " + ids.length + " waiting look" + (ids.length > 1 ? "s" : "") + "… (about 15 seconds each)"); typing.classList.add("typing");
   const failed = [];
+  let built = false;
   for (const id of ids) {
     try {
       const res = await api("/projects/" + pid + "/art/looks/" + id + "/chat", {text: waiting[id]});
-      if (res.build) await api("/projects/" + pid + "/chat", {message: res.build, thread_id: res.topic});
+      if (res.build) { await api("/projects/" + pid + "/chat", {message: res.build, thread_id: res.topic}); built = true; }
     } catch (e) { failed.push(id + ": " + e.message); }
   }
   typing.remove();
   if (state.pid !== pid) return;
+  if (built) await refresh();
   await refreshArt(true);
   if (phase() === "art") await loadChat();
   failed.forEach(f => add("system", "Error: " + f));
