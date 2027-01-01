@@ -497,3 +497,24 @@ def test_a_mechanic_named_its_own_way_counts_but_a_lookalike_does_not():
     assert not has_mechanic(world, "钓鱼") and has_mechanic(world, "骑马")
     world = WorldState(mechanics={"race": Mechanic(id="race", name="Fast 2 player race", spec="s")})
     assert has_mechanic(world, "2 player race")
+
+
+async def test_a_build_whose_people_keep_walking_to_a_place_not_built_keeps_them_where_they_are():
+    walks = {"activity": "patrol", "route": ["area_village", "area_market"]}
+    walks["schedule"] = [{"from_hour": 8, "activity": "idle", "at": "area_market"}]
+    person = {**AREA["ops"][0]["entity"], "behavior": walks}
+    broken = {**AREA, "ops": [{**AREA["ops"][0], "entity": person}]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, broken, broken, broken, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    behavior = (await rt.repo.get_state(pid))[1].entities["area_village_bram"].behavior
+    assert behavior.activity == "idle" and behavior.route == [] and behavior.schedule[0].at is None

@@ -149,6 +149,41 @@ def without_dialogue_refs(patch: WorldPatch, refs: set[tuple[str, str]]) -> Worl
     return WorldPatch.model_validate(clean(patch.model_dump(mode="json", exclude_unset=True)))
 
 
+STRAY = re.compile(r"entity '([^']+)' behavior goes to '([^']+)', not an entity in its zone$")
+
+
+def without_stops(patch: WorldPatch, stops: set[tuple[str, str]]) -> WorldPatch:
+    """The patch without routine stops at places outside the person's zone or not built, e.g. in a town drafted
+    beside theirs: they stay where they are instead, and a patrol left with under 2 stops idles."""
+
+    def fix(routine: dict, who: str) -> dict:
+        out = {**routine}
+        if (who, out.get("at")) in stops:
+            del out["at"]
+        if "route" in out:
+            out["route"] = [p for p in out["route"] if (who, p) not in stops]
+            if out.get("activity") == "patrol" and len(out["route"]) < 2:
+                out["activity"], out["route"] = "idle", []
+        return out
+
+    def clean(v):
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if not isinstance(v, dict):
+            return v
+        out = {k: clean(x) for k, x in v.items()}
+        who = out.get("id") or out.get("entity_id")
+        if isinstance(b := out.get("behavior"), dict) and who:
+            b = fix(b, who)
+            for key in ("schedule", "reactions"):
+                if key in b:
+                    b[key] = [fix(r, who) for r in b[key]]
+            out["behavior"] = b
+        return out
+
+    return WorldPatch.model_validate(clean(patch.model_dump(mode="json", exclude_unset=True)))
+
+
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
 
 
@@ -382,17 +417,24 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         log.info("build %s: attempt %d failed", name, attempt, extra={"build_step": name, "errors": errors})
         unset: set[str] = set()
         dangling: set[tuple[str, str]] = set()
-        while patch is not None and errors and all(SOFT_LOCK.match(e) or DANGLING.match(e) for e in errors):
+        stray: set[tuple[str, str]] = set()
+        while (
+            patch is not None
+            and errors
+            and all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) for e in errors)
+        ):
             # Lines and reactions waiting on a flag nothing sets could never show, and a person pointing at a
             # dialogue that wasn't written has nothing to say: drop those, not the whole build. Dropping lines can
             # leave others nothing leads to, whose flags then go unset too: repeat until it settles.
             flags = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
             refs = {(m[1], m[2]) for m in map(DANGLING.match, errors) if m}
-            if flags <= unset and refs <= dangling:
+            stops = {(m[1], m[2]) for m in map(STRAY.match, errors) if m}
+            if flags <= unset and refs <= dangling and stops <= stray:
                 break
             unset |= flags
             dangling |= refs
-            patch = without_dialogue_refs(without_requirements(patch, unset), dangling)
+            stray |= stops
+            patch = without_stops(without_dialogue_refs(without_requirements(patch, unset), dangling), stray)
             try:
                 after = apply_patch(world, patch)
                 if not (errors := check(after) if check else []):
@@ -401,7 +443,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                         name,
                         unset,
                         dangling,
-                        extra={"build_step": name, "repaired": sorted(unset) + sorted(d for _, d in dangling)},
+                        extra={
+                            "build_step": name,
+                            "repaired": sorted(unset) + sorted(d for _, d in dangling) + sorted(p for _, p in stray),
+                        },
                     )
                     return patch, after
             except PatchError as e:
