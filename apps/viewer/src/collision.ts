@@ -216,7 +216,7 @@ export function findPath(g: NavGrid, from: XZ, to: XZ): XZ[] {
   const end = g.blocked[cellOf(g, to)] ? centreOf(g, goal) : { x: to.x, z: to.z };
   if (clearLine(g, from, end)) return [end];
   const start = nearestOpen(g, cellOf(g, from));
-  if (start < 0) return [end];
+  if (start < 0 || start === goal) return [end];
   const cost = new Map<number, number>([[start, 0]]);
   const came = new Map<number, number>();
   const heap: [number, number][] = [];

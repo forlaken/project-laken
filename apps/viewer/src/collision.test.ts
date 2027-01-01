@@ -83,3 +83,10 @@ test("straight stretches of a path keep clear of a crate that only covers the ed
     here = p;
   }
 });
+
+test("a goal in the same open cell still gets a waypoint when a crate corner is in the way", () => {
+  const crate = box("crate", 0.45, 0.45, 0.5, 0.5, 1);
+  const g = navGrid(32, [crate]);
+  const from = { x: 1.05, z: 1.45 }, to = { x: 1.45, z: 1.05 };
+  assert.deepEqual(findPath(g, from, to), [to]);
+});
