@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Feature, Manifest } from "./manifest.ts";
-import { colourAt, groundsOf, heightAt } from "./terrain.ts";
+import * as THREE from "three";
+import { colourAt, groundsOf, heightAt, surfaceAt, terrainGeometry } from "./terrain.ts";
 
 const world = (features: Feature[]): Manifest =>
   ({
@@ -24,4 +25,20 @@ test("a lake is a basin under a water surface, coloured as water", () => {
   assert.ok(Math.abs(g.levels[0] - h - 6) < 1e-9);
   assert.equal(colourAt(g, 100, 0, h), g.look.water);
   assert.equal(colourAt(g, 0, 150, heightAt(g, 0, 150)), g.look.ground);
+});
+
+test("things stand on the drawn ground, not between its corners", () => {
+  const g = groundsOf(world([feature("peak", 60, 50), feature("lake", -80, 6), feature("river", 0, 4)])).vale;
+  const mesh = new THREE.Mesh(terrainGeometry(g), new THREE.MeshBasicMaterial());
+  const ray = new THREE.Raycaster();
+  let apart = 0;
+  for (let i = 0; i < 300; i++) {
+    const x = ((i * 37.3) % 380) - 190;
+    const z = ((i * 91.7) % 380) - 190;
+    ray.set(new THREE.Vector3(x, 1000, z), new THREE.Vector3(0, -1, 0));
+    const drawn = ray.intersectObject(mesh)[0].point.y;
+    assert.ok(Math.abs(surfaceAt(g, x, z) - drawn) < 1e-3, `at ${x}, ${z}: ${surfaceAt(g, x, z)} vs ${drawn}`);
+    apart = Math.max(apart, Math.abs(heightAt(g, x, z) - drawn));
+  }
+  assert.ok(apart > 0.05); // the exact height alone floats or sinks
 });
