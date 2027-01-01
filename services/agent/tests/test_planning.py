@@ -680,7 +680,7 @@ async def test_a_quest_that_stays_an_errand_after_every_try_is_built_as_it_is():
 def test_mechanics_the_fixed_systems_run_are_built_in():
     for name in ["Buying items", "Saving/loading", "Daily routines", "Talking", "Shop", "Day/night clock"]:
         assert built_in(name), name
-    for name in ["Fishing from the dock", "Combat encounter", "Time trial", "Fishing shop"]:
+    for name in ["Fishing from the dock", "Combat encounter", "Time trial", "Time travel", "Fishing shop"]:
         assert not built_in(name), name
 
 

@@ -260,7 +260,7 @@ _BUILT_IN_WORDS = (
     "walk walking run running talk talking dialogue dialog conversation conversations chat chatting "
     "quest quests questing daily routine routines schedule schedules npc npcs shop shops shopping buy "
     "buying sell selling trade trading item items good goods inventory money currency coin coins economy "
-    "save saving load loading progress travel travelling traveling fast clock time day night cycle and "
+    "save saving load loading progress travel travelling traveling fast clock day night cycle and "
     "or with the of"
 )
 BUILT_IN = set(_BUILT_IN_WORDS.split())
