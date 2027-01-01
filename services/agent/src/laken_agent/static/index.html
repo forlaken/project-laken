@@ -671,6 +671,45 @@ function renderArtHead() {
   head.append(t, el("div", "desc", o.look && o.look.description ? o.look.description : "No look yet."));
   if (o.look && o.look.model) head.append(facts([["3D model", {waiting_key: "waiting for a 3D generator key", running: "being made by " + o.look.model.provider + " (1–5 min)", done: "made by " + o.look.model.provider + (o.look.model.cost != null ? " for $" + o.look.model.cost.toFixed(2) : ""), failed: "failed: " + o.look.model.error}[o.look.model.status]]]));
 }
+let libPick = null; // a shared library look picked to change
+function libThumb(o, id, info, live) {
+  const c = el("div", "thumb"), img = el("img");
+  img.src = project("/art/library/" + id); img.dataset.lib = id;
+  img.title = info ? info.description : "From the shared library";
+  if (libPick === id) img.classList.add("pick");
+  c.append(img);
+  if (live) {
+    const use = el("span", "link", "Use as is (free)"); use.onclick = () => useLibrary(o, id);
+    const chg = el("span", "link", "Change it");
+    chg.onclick = () => {
+      libPick = libPick === id ? null : id; pick = null;
+      document.querySelectorAll(".thumb img").forEach(i => i.classList.toggle("pick", !!libPick && i.dataset.lib === libPick));
+      $("input").placeholder = libPick ? "What should change in this library look? (Enter to send)" : "Describe how it should look, or what to change... (Enter to send)";
+      $("input").focus();
+    };
+    c.append(use, chg);
+  }
+  return c;
+}
+async function useLibrary(o, id) {
+  await api(project("/art/looks/" + o.id + "/library"), {asset: id});
+  await refreshArt(true); await loadChat();
+}
+async function drawNew(o, b) {
+  b.disabled = true;
+  const t = add("system", "Drawing concepts... (about 15 seconds)"); t.classList.add("typing");
+  try { await api(project("/art/looks/" + o.id + "/draw"), {}); } catch (e) { t.remove(); add("system", "Error: " + e.message); return; }
+  t.remove(); await refreshArt(true); await loadChat();
+}
+async function showLibrary(o) {
+  const chat = state.chat;
+  let found;
+  try { found = await api(project("/art/looks/" + o.id + "/library")); } catch (e) { return; }
+  if (!found.length || state.chat !== chat || phase() !== "art") return;
+  const th = el("div", "thumbs");
+  found.forEach(a => th.append(libThumb(o, a.id, a, true)));
+  add("director", "From the shared library: " + found.length + " look" + (found.length > 1 ? "s" : "") + " in your style, closest first, each with its 3D model. Use one as is for free, or click Change it and tell me what to change.", th);
+}
 function artMsg(m, o) {
   const box = el("div");
   if (m.images.length) {
@@ -680,7 +719,7 @@ function artMsg(m, o) {
       img.src = fileUrl(f); img.title = "Click to pick this one for the next change";
       if (o && o.look && o.look.approved === f) img.classList.add("ok");
       if (pick === f) img.classList.add("pick");
-      img.onclick = () => { pick = pick === f ? null : f; document.querySelectorAll(".thumb img").forEach(i => i.classList.toggle("pick", i.src.endsWith("/" + pick))); };
+      img.onclick = () => { pick = pick === f ? null : f; libPick = null; document.querySelectorAll(".thumb img").forEach(i => i.classList.toggle("pick", i.src.endsWith("/" + pick))); };
       c.append(img);
       if (o && m.role !== "system" && (!o.look || o.look.approved !== f)) {
         const a = el("span", "link", "Approve"); a.onclick = () => approveLook(o, f); c.append(a);
@@ -689,11 +728,20 @@ function artMsg(m, o) {
     });
     box.append(th);
   }
-  add(m.role === "system" ? "system" : m.role, m.text, m.images.length ? box : undefined);
+  const lib = (o && m.library) || [];
+  if (lib.length) {
+    const th = el("div", "thumbs"), live = !!o.look && lib.length === o.look.suggested.length && lib.every(id => o.look.suggested.includes(id)); // the offer still open
+    lib.forEach(id => th.append(libThumb(o, id, undefined, live)));
+    if (live) {
+      const b = el("button", "secondary small", "Draw new concepts instead"); b.onclick = () => drawNew(o, b); th.append(b);
+    }
+    box.append(th);
+  }
+  add(m.role === "system" ? "system" : m.role, m.text, m.images.length || lib.length ? box : undefined);
 }
 async function loadArtChat() {
   $("input").placeholder = state.chat ? "Describe how it should look, or what to change… (Enter to send)" : "Describe your art style, or what to change in the guide… (Enter to send)";
-  $("log").replaceChildren(); actionBar = null; pending = null; pick = null;
+  $("log").replaceChildren(); actionBar = null; pending = null; pick = null; libPick = null;
   if (!art) await refreshArt(true);
   const o = artObj(state.chat);
   if (!o) {
@@ -710,6 +758,8 @@ async function loadArtChat() {
   const chat = o.look ? o.look.chat : [];
   if (!chat.length) add("director", o.yours ? o.name + " is from your story, so the look is yours to describe. How should " + o.name + " look?" : o.name + " has no look yet. Describe it, or use \u201cDraft looks for the rest\u201d in the Art panel and review the draft.");
   chat.forEach(m => artMsg(m, o));
+  const last = chat[chat.length - 1];
+  if ((!o.look || !o.look.approved) && !(last && last.library && last.library.length)) showLibrary(o);
   if (o.look && o.look.model && o.look.model.status === "running") add("system", "Making the 3D model…").classList.add("typing");
 }
 // Looks asked for before the style guide is approved wait here (game -> object -> description), and are drawn
@@ -776,7 +826,7 @@ async function artSubmit(v) {
       const go = /^(go|ok|okay|yes|sure)\W*$/i.test(v);
       await api(project("/art/style"), art.style ? {feedback: go ? null : v} : {style: v});
     } else {
-      const res = await api(project("/art/looks/" + o.id + "/chat"), {text: v, pick});
+      const res = await api(project("/art/looks/" + o.id + "/chat"), {text: v, pick, library: libPick}); libPick = null;
       if (res.build) { await api(project("/chat"), {message: res.build, thread_id: res.topic}); await refresh(); }
     }
   } catch (e) { failed = e; }
@@ -811,7 +861,7 @@ function renderArtSide() {
   draft.disabled = !g || !g.approved || !!art.batch || !rest;
   draft.title = "The director drafts looks for townsfolk, buildings and props, not your story characters";
   draft.onclick = async () => { await api(project("/art/drafts"), {}); refreshArt(true); };
-  const drafts = art.objects.filter(o => o.look && o.look.by === "director" && o.look.concepts.length && !o.look.approved);
+  const drafts = art.objects.filter(o => o.look && o.look.by === "director" && (o.look.concepts.length || o.look.suggested.length) && !o.look.approved);
   const okAll = el("button", "secondary small", "Approve all drafts (" + drafts.length + ")");
   okAll.disabled = !drafts.length;
   okAll.onclick = async () => { await api(project("/art/drafts/approve"), {}); refreshArt(true); };
@@ -826,7 +876,7 @@ function renderArtSide() {
   if (drafts.length) {
     side.append(el("h2", "", "Drafts to review"));
     drafts.forEach(o => {
-      const r = el("div", "ver"), img = el("img", "mini"); img.src = fileUrl(o.look.concepts[o.look.concepts.length - 1]);
+      const r = el("div", "ver"), img = el("img", "mini"); img.src = o.look.concepts.length ? fileUrl(o.look.concepts[o.look.concepts.length - 1]) : project("/art/library/" + o.look.suggested[0]);
       const x = el("span", "x link", o.name); x.onclick = () => openChat(o.topic);
       r.append(img, x); side.append(r);
     });

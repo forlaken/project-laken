@@ -226,3 +226,15 @@ async def test_core_is_the_fixed_controller_until_a_request_needs_more(monkeypat
     game = (await build_game(manifest([tune]), built.model_dump(mode="json"), "plan", ScriptedLLM(), None)).game
     assert next(p.value for p in game.modules[0].params if p.name == "camera_distance") == 12
     assert game.modules[0].code == "" and game.last_build["kind"] == "tune"
+
+
+def test_node_errors_keep_their_message_whatever_the_code_page(tmp_path, monkeypatch):
+    import pytest
+
+    from laken_agent import node
+
+    script = 'process.stderr.write("══ browser missing"); process.exit(1);'
+    (tmp_path / "fails.mjs").write_text(script, encoding="utf-8")
+    monkeypatch.setattr(node, "VIEWER", tmp_path)
+    with pytest.raises(node.NodeError, match="browser missing"):
+        node.run_node("fails.mjs", "{}")

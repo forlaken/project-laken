@@ -22,6 +22,8 @@ def run_node(script: str, payload: str, timeout: float = TIMEOUT_SECONDS) -> Any
             input=payload,
             capture_output=True,
             text=True,
+            encoding="utf-8",  # Node writes UTF-8; the Windows default code page can fail to decode it
+            errors="replace",
             timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as e:

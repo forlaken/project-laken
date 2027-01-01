@@ -47,6 +47,7 @@ class Message(BaseModel):
     role: Literal["user", "director", "system"]
     text: str
     images: list[str] = []
+    library: list[str] = []  # shared library looks offered here
 
 
 class Model3D(BaseModel):
@@ -66,6 +67,7 @@ class Look(BaseModel):
     fit: str | None = None  # the entity type when the concept was approved; a change flags the look for review
     model: Model3D | None = None
     chat: list[Message] = []
+    suggested: list[str] = []  # shared library looks matching the description, offered instead of drawing
 
 
 class ArtState(BaseModel):
@@ -263,9 +265,14 @@ def yours(brief: CreativeBrief, e: Entity) -> bool:
         return True
     if e.type not in CHARACTERS or not e.name:
         return False
-    first = e.name.lower().split()[0]
+    first = words(e.name)[:1]
     names = brief.key_characters + ([brief.player_character] if brief.player_character else [])
-    return any(first in n.lower().replace(",", " ").split() for n in names)
+    return bool(first) and any(first[0] in words(n) for n in names)
+
+
+def words(text: str) -> list[str]:
+    spaced = "".join(c if c.isalnum() or c in "-'" else " " for c in text.lower())
+    return [w for w in (w.strip("-'") for w in spaced.split()) if w]
 
 
 def artable(world: WorldState) -> dict[str, Entity]:
@@ -282,7 +289,7 @@ def status(look: Look | None, e: Entity) -> str:
         return "ok"
     if look.approved:
         return "approved"
-    return "concept" if look.concepts else "drafted"
+    return "concept" if look.concepts or look.suggested else "drafted"
 
 
 def size_text(e: Entity) -> str:

@@ -25,6 +25,7 @@ from .art import (
     yours,
 )
 from .config import Settings
+from .library import LOOK_MATCH, Asset, kind_of
 from .tripo import Tripo
 from .world.brief import CreativeBrief
 
@@ -40,6 +41,11 @@ class StyleRequest(BaseModel):
 class LookChat(BaseModel):
     text: str
     pick: str | None = None
+    library: str | None = None  # a shared library look to change instead of drawing from scratch
+
+
+class UseAsset(BaseModel):
+    asset: str
 
 
 class Approve(BaseModel):
@@ -100,6 +106,37 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
 
     def url(pid: str, fid: str | None) -> str | None:
         return f"/projects/{pid}/art/files/{fid}" if fid else None
+
+    async def matches(r, style: str, e, text: str, least: float = 0.0) -> list[Asset]:
+        """Shared library looks of this kind of object in a similar style, closest to the text first."""
+        if r.library is None:
+            return []
+        try:
+            return await r.library.search(kind_of(e.type), style, text, least=least)
+        except Exception:  # the library only saves money; a failed search must not stop a drawing
+            log.warning("library search failed", exc_info=True)
+            return []
+
+    async def adopt(r, pid: str, look: Look, e, aid: str) -> None:
+        """Gives the look a shared library look as its approved concept and finished model, at no cost."""
+        a, concept, glb = await r.library.asset(aid), await r.library.concept(aid), await r.library.model(aid)
+        if a is None or concept is None or glb is None:
+            raise HTTPException(404, "no such library look")
+        look.description = a.description
+        cf = await r.art.put_file(pid, concept[0], concept[1])
+        mf = await r.art.put_file(pid, glb, "model/gltf-binary")
+        look.concepts.append(cf)
+        look.approved, look.fit, look.suggested = cf, e.type, []
+        look.model = Model3D(status="done", provider="library", file=mf, cost=0.0)
+        text = "Using a look from the shared library, with its 3D model, at no cost."
+        look.chat.append(Message(role="system", text=text, images=[cf]))
+
+    def offer(n: int) -> str:
+        looks = "1 look" if n == 1 else f"{n} looks"
+        return (
+            f"The shared library already has {looks} like this in your style, each with a finished 3D model. "
+            "Use one as is for free, pick one and tell me what to change, or draw new concepts."
+        )
 
     @app.get("/projects/{project_id}/art")
     async def get_art(project_id: Project, request: Request) -> dict:
@@ -206,15 +243,27 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         guide = approved_guide(art)
         painter = artist(request)
         look = art.looks.get(entity_id)
+        chosen = await r.library.asset(body.library) if body.library and r.library else None
+        if body.library and chosen is None:
+            raise HTTPException(404, "no such library look")
+        if chosen:  # changes are to the library look, so the director reads its description
+            look = (look or Look(entity_id=entity_id)).model_copy(update={"description": chosen.description})
         turn = await painter.turn(e, look, body.text)
         files: list[str] = []
+        offered: list[Asset] = []
         if turn.look:
-            base_id = body.pick or (look.concepts[-1] if turn.revise and look and look.concepts else None)
-            base = await r.art.file(project_id, base_id) if turn.revise and base_id else None
+            if chosen:
+                base = await r.library.concept(chosen.id)
+            else:
+                base_id = body.pick or (look.concepts[-1] if turn.revise and look and look.concepts else None)
+                base = await r.art.file(project_id, base_id) if turn.revise and base_id else None
+            if not base:
+                offered = await matches(r, guide.style, e, turn.look, LOOK_MATCH)
             prompt = concept_prompt(guide, e, turn.look, brief.setting)
             if base:
                 prompt = f"Revise this concept: {body.text}. Keep the subject, style, pose and framing otherwise.\n\n{prompt}"
-            files = await draw_concepts(r.art, painter, project_id, prompt, 1 if base else 3, base)
+            if not offered:
+                files = await draw_concepts(r.art, painter, project_id, prompt, 1 if base else 3, base)
         async with lock(project_id):
             art = await r.art.get(project_id)
             look = art.looks.setdefault(entity_id, Look(entity_id=entity_id))
@@ -222,12 +271,83 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             if turn.look:
                 look.description, look.by = turn.look, "user"
                 look.concepts += files
-            reply = turn.reply if files or not turn.look else turn.reply + " (The drawing failed; try again.)"
-            look.chat.append(Message(role="director", text=reply, images=files))
+                look.suggested = [a.id for a in offered]
+            if offered:
+                reply = offer(len(offered))
+            else:
+                reply = turn.reply if files or not turn.look else turn.reply + " (The drawing failed; try again.)"
+            look.chat.append(Message(role="director", text=reply, images=files, library=[a.id for a in offered]))
             if turn.build:
                 look.chat.append(Message(role="system", text=f"Sent to the Build chat: {turn.build}"))
             await r.art.save(project_id, art)
-        return {"reply": reply, "images": files, "build": turn.build, "topic": f"entity-{entity_id}"}
+        return {
+            "reply": reply,
+            "images": files,
+            "library": [a.id for a in offered],
+            "build": turn.build,
+            "topic": f"entity-{entity_id}",
+        }
+
+    @app.get("/projects/{project_id}/art/looks/{entity_id}/library")
+    async def library_for(project_id: Project, entity_id: str, request: Request) -> list[dict]:
+        """The shared library's looks for this object in the game's style, closest to its description first."""
+        r, _, world = await context(request, project_id)
+        e = entity(world, entity_id)
+        art = await r.art.get(project_id)
+        if not art.guide or not art.guide.approved:
+            return []
+        look = art.looks.get(entity_id)
+        text = (look.description if look else "") or f"{e.name}. {e.description}"
+        found = await matches(r, art.guide.style, e, text)
+        return [a.model_dump(include={"id", "description", "cost", "score"}) for a in found]
+
+    @app.get("/projects/{project_id}/art/library/{asset_id}")
+    async def library_image(project_id: Project, asset_id: str, request: Request) -> Response:
+        r = rt(request)
+        found = await r.library.concept(asset_id) if r.library else None
+        if not found:
+            raise HTTPException(404, "no such library look")
+        tag = '"' + asset_id + '"'
+        headers = {"Cache-Control": "private, no-cache", "ETag": tag}
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers=headers)
+        return Response(found[0], media_type=found[1], headers=headers)
+
+    @app.post("/projects/{project_id}/art/looks/{entity_id}/library")
+    async def use_library(project_id: Project, entity_id: str, body: UseAsset, request: Request) -> dict:
+        r, _, world = await context(request, project_id)
+        e = entity(world, entity_id)
+        if r.library is None:
+            raise HTTPException(404, "no such library look")
+        async with lock(project_id):
+            art = await r.art.get(project_id)
+            approved_guide(art)
+            look = art.looks.setdefault(entity_id, Look(entity_id=entity_id))
+            await adopt(r, project_id, look, e, body.asset)
+            await r.art.save(project_id, art, f"{e.name}: look from the library")
+        return {"version": art.version}
+
+    @app.post("/projects/{project_id}/art/looks/{entity_id}/draw")
+    async def draw_new(project_id: Project, entity_id: str, request: Request) -> dict:
+        """Draws new concepts from the look's description instead of using the library looks offered for it."""
+        r, brief, world = await context(request, project_id)
+        e = entity(world, entity_id)
+        art = await r.art.get(project_id)
+        guide = approved_guide(art)
+        look = art.looks.get(entity_id)
+        if not look or not look.description:
+            raise HTTPException(409, "describe it first")
+        prompt = concept_prompt(guide, e, look.description, brief.setting)
+        files = await draw_concepts(r.art, artist(request), project_id, prompt, 3)
+        async with lock(project_id):
+            art = await r.art.get(project_id)
+            look = art.looks.setdefault(entity_id, Look(entity_id=entity_id))
+            look.concepts += files
+            look.suggested = []
+            said = "New concepts." if files else "The drawing failed; try again."
+            look.chat.append(Message(role="director", text=said, images=files))
+            await r.art.save(project_id, art)
+        return {"images": files}
 
     @app.post("/projects/{project_id}/art/looks/{entity_id}/approve")
     async def approve_look(project_id: Project, entity_id: str, body: Approve, request: Request) -> dict:
@@ -277,16 +397,21 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 nonlocal made
                 text = texts.get(e.id)
                 files: list[str] = []
+                offered: list[Asset] = []
                 if text:
                     async with gate:
-                        prompt = concept_prompt(guide, e, text, brief.setting)
-                        files = await draw_concepts(r.art, painter, pid, prompt, 1)
+                        offered = await matches(r, guide.style, e, text, LOOK_MATCH)
+                        if not offered:
+                            prompt = concept_prompt(guide, e, text, brief.setting)
+                            files = await draw_concepts(r.art, painter, pid, prompt, 1)
                 async with lock(pid):
                     art = await r.art.get(pid)
                     if text and status(art.looks.get(e.id), e) == "empty":
                         look = art.looks.setdefault(e.id, Look(entity_id=e.id))
                         look.description, look.by, look.concepts = text, "director", files
-                        look.chat.append(Message(role="director", text=f"Draft look: {text}", images=files))
+                        look.suggested = [a.id for a in offered]
+                        said = f"Draft look: {text}" + (" " + offer(len(offered)) if offered else "")
+                        look.chat.append(Message(role="director", text=said, images=files, library=look.suggested))
                         made += 1
                     if art.batch:
                         art.batch["done"] += 1
@@ -310,9 +435,14 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             art = await r.art.get(project_id)
             done = 0
             for i, look in art.looks.items():
-                if i in ents and look.by == "director" and look.concepts and not look.approved:
+                if i not in ents or look.by != "director" or look.approved:
+                    continue
+                if look.concepts:
                     look.approved, look.fit, look.model = look.concepts[-1], ents[i].type, None
                     look.chat.append(Message(role="system", text="Draft approved.", images=[look.approved]))
+                    done += 1
+                elif look.suggested and r.library:  # the closest library look, model included
+                    await adopt(r, project_id, look, ents[i], look.suggested[0])
                     done += 1
             if done:
                 await r.art.save(project_id, art, f"Approved {done} drafted looks")
@@ -321,7 +451,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
     @app.post("/projects/{project_id}/art/models")
     async def make_models(project_id: Project, body: MakeModels, request: Request) -> dict:
         """Sends approved concepts without a model to the 3D generator."""
-        r, _, world = await context(request, project_id)
+        r, brief, world = await context(request, project_id)
         ents = artable(world)
         maker = artist(request).maker
         async with lock(project_id):
@@ -351,10 +481,11 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         if maker:
             for i in todo:
                 modelling[(project_id, i)] = art.looks[i].approved
-                spawn(run_model(r, maker, project_id, i, ents[i]))
+                spawn(run_model(r, maker, project_id, i, ents[i], not yours(brief, ents[i])))
         return {"queued": len(todo), "waiting_key": maker is None}
 
-    async def run_model(r, maker, pid: str, eid: str, e) -> None:
+    async def run_model(r, maker, pid: str, eid: str, e, share: bool) -> None:
+        """Makes the approved concept's model; one not from the user's story then joins the shared library."""
         art = await r.art.get(pid)
         fid = art.looks[eid].approved
         try:
@@ -365,6 +496,16 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         except Exception as ex:
             log.warning("3D model failed for %s/%s", pid, eid, exc_info=True)
             out = Model3D(status="failed", provider=maker.name, error=str(ex)[:300])
+        # only a concept drawn for the look's current description is indexed under it
+        drawn = next(
+            (m.images for m in reversed(art.looks[eid].chat) if m.role == "director" and (m.images or m.library)), []
+        )
+        if out.status == "done" and share and fid in drawn and r.library and art.guide:
+            try:
+                about = art.looks[eid].description or f"{e.name}. {e.description}"
+                await r.library.add(kind_of(e.type), art.guide.style, about, (data, mime), glb, cost)
+            except Exception:
+                log.warning("adding %s/%s to the library failed", pid, eid, exc_info=True)
         try:
             await save_model(r, pid, eid, e, fid, out)
         finally:

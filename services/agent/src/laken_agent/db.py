@@ -4,6 +4,7 @@ from sqlalchemy import (
     Column,
     Computed,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     LargeBinary,
@@ -118,6 +119,22 @@ class Tables:
             Column("project_id", Text, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
             Column("mime", Text, nullable=False),
             Column("data", LargeBinary, nullable=False),
+            Column("created_at", DateTime(timezone=True), server_default=func.now()),
+        )
+        # Not tied to a project: the shared asset library outlives the game a look was first made for.
+        self.library_assets = Table(
+            "library_assets",
+            md,
+            Column("id", Text, primary_key=True),
+            Column("kind", Text, nullable=False, index=True),
+            Column("style", Text, nullable=False),
+            Column("description", Text, nullable=False),
+            Column("cost", Float),
+            Column("style_embedding", Vector(embedding_dim), nullable=False),
+            Column("embedding", Vector(embedding_dim), nullable=False),
+            Column("concept", LargeBinary, nullable=False),
+            Column("concept_mime", Text, nullable=False),
+            Column("model", LargeBinary, nullable=False),
             Column("created_at", DateTime(timezone=True), server_default=func.now()),
         )
         self.props = Table(
