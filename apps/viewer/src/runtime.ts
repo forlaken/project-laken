@@ -434,12 +434,15 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
           const solid = solids.find((s) => s.id === focus);
           // just outside the range that reaches or picks it up: showing it mustn't play a quest step
           const reach = Math.max((solid ? Math.max(solid.hx, solid.hz) : 0.5) + 1.5, (target.instance.type === "area" ? AREA : NEAR) + 1);
-          const away = new THREE.Vector3(you.position.x - at.x, 0, you.position.z - at.z);
-          if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
-          away.normalize().multiplyScalar(reach);
           const edge = world.zone.terrain.size / 2 - 1; // stay on the map, beside an area at its edge too
           const clamp = (v: number) => Math.min(edge, Math.max(-edge, v));
-          you.position.set(clamp(at.x + away.x), at.y, clamp(at.z + away.z));
+          // from the player's side, or from the map's middle when that side is off the map and in range
+          const spots = [[you.position.x - at.x, you.position.z - at.z], [-at.x, -at.z], [0, 1]].map(([x, z]) => {
+            const d = Math.hypot(x, z) || 1;
+            return new THREE.Vector3(clamp(at.x + (x / d) * reach), at.y, clamp(at.z + (z / d) * reach));
+          });
+          you.position.copy(spots.find((v) => Math.hypot(v.x - at.x, v.z - at.z) >= reach - 0.01) ?? spots[0]);
+          const away = new THREE.Vector3(you.position.x - at.x, 0, you.position.z - at.z);
           shared.collide(you.position, 0.35, "player");
           you.position.y = shared.floorAt(you.position.x, you.position.z, world.height(you.position.x, you.position.z) + 0.5);
           pl.velocity.set(0, 0, 0);
