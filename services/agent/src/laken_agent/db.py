@@ -23,6 +23,7 @@ PROJECTION_TABLES = ("zones", "entities", "quests", "dialogues", "rules")
 
 class Tables:
     def __init__(self, embedding_dim: int):
+        self.embedding_dim = embedding_dim
         md = self.metadata = MetaData()
         self.projects = Table(
             "projects",
@@ -132,6 +133,9 @@ class Tables:
             Column("cost", Float),
             Column("style_embedding", Vector(embedding_dim), nullable=False),
             Column("embedding", Vector(embedding_dim), nullable=False),
+            Column("family", Text),
+            Column("item", Text),
+            Column("item_embedding", Vector(embedding_dim)),
             Column("concept", LargeBinary, nullable=False),
             Column("concept_mime", Text, nullable=False),
             Column("model", LargeBinary, nullable=False),
@@ -165,4 +169,6 @@ class Tables:
                 )
             )
             await conn.execute(text("ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_id TEXT"))
+            for column in ("family TEXT", "item TEXT", f"item_embedding vector({self.embedding_dim})"):
+                await conn.execute(text(f"ALTER TABLE library_assets ADD COLUMN IF NOT EXISTS {column}"))
             await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_projects_owner_id ON projects (owner_id)"))
