@@ -706,10 +706,31 @@ async function loadArtChat() {
     }
     return;
   }
-  if (!art.guide || !art.guide.approved) { add("system", "Approve the style guide in Art direction first, so every concept follows your art style."); return; }
+  if (!art.guide || !art.guide.approved) { guideGate(o); return; }
   const chat = o.look ? o.look.chat : [];
   if (!chat.length) add("director", o.yours ? o.name + " is from your story, so the look is yours to describe. How should " + o.name + " look?" : o.name + " has no look yet. Describe it, or use \u201cDraft looks for the rest\u201d in the Art panel and review the draft.");
   chat.forEach(m => artMsg(m, o));
+}
+// A look asked for before the style guide is approved waits here, and is drawn once the guide is approved.
+let waitingLook = null;
+function guideGate(o) {
+  if (!art.style) { add("director", "Your plan has no art style yet, and nothing gets a default one. Choose one in Art direction first, then describe " + o.name + " here."); return; }
+  const waiting = waitingLook && waitingLook.id === o.id ? waitingLook.text : null;
+  if (waiting) add("user", waiting);
+  if (!art.guide) {
+    add("director", "Every concept follows a style guide made from your plan's art style (“" + art.style + "”). Describe how " + o.name + " should look, and I'll write the guide for you to approve, then draw.");
+    return;
+  }
+  const bar = el("div", "actions"), ok = el("button", "", waiting ? "Approve style guide and draw" : "Approve style guide");
+  ok.onclick = async () => {
+    ok.disabled = true;
+    await api(project("/art/style"), {approve: true});
+    await refreshArt(true);
+    loadChat();
+    if (waitingLook && waitingLook.id === o.id) { const v = waitingLook.text; waitingLook = null; artSubmit(v); }
+  };
+  bar.append(ok);
+  add("director", "Style guide: " + art.guide.shader + ", palette " + art.guide.palette.join(" ") + ". " + art.guide.notes + " Approve it" + (waiting ? " and I'll draw " + o.name + " from your description" : " to start on looks") + ", or change it in Art direction.", bar);
 }
 async function approveLook(o, f) {
   await api(project("/art/looks/" + o.id + "/approve"), {file: f});
@@ -719,20 +740,27 @@ async function artSubmit(v) {
   $("send").disabled = true;
   add("user", v);
   const o = artObj(state.chat), chat = state.chat;
-  const typing = add("system", o ? "Drawing concepts… (about 15 seconds)" : "Writing the style guide…"); typing.classList.add("typing");
+  const gated = o && (!art.guide || !art.guide.approved);
+  const typing = add("system", o && !gated ? "Drawing concepts… (about 15 seconds)" : "Writing the style guide…"); typing.classList.add("typing");
+  let failed = null;
   try {
-    if (!o) {
+    if (gated) {
+      if (!art.style) throw new Error("choose an art style in Art direction first");
+      waitingLook = {id: o.id, text: v};
+      if (!art.guide) await api(project("/art/style"), {feedback: null});
+    } else if (!o) {
       const go = /^(go|ok|okay|yes|sure)\W*$/i.test(v);
       await api(project("/art/style"), art.style ? {feedback: go ? null : v} : {style: v});
     } else {
       const res = await api(project("/art/looks/" + o.id + "/chat"), {text: v, pick});
       if (res.build) { await api(project("/chat"), {message: res.build, thread_id: res.topic}); await refresh(); }
     }
-  } catch (e) { add("system", "Error: " + e.message); }
+  } catch (e) { failed = e; }
   typing.remove();
   $("send").disabled = false;
   await refreshArt(true);
-  if (state.chat === chat && phase() === "art") loadChat();
+  if (state.chat === chat && phase() === "art") await loadChat();
+  if (failed) add("system", "Error: " + failed.message);
 }
 function renderArtSide() {
   const side = $("artside");
