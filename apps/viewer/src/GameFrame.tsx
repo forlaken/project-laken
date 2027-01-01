@@ -69,7 +69,10 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       <div className="hud">
         {modules ? `Game v${game?.version ?? 1} · ${game?.controls}` : "No game written yet: Generate writes one."} · click the game to play
         {manifest.zones.length > 1 ? (
-          <select value={mapOf(manifest, map, stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"))).zone.id} onChange={(e) => pickMap(e.target.value)} title="Map to play">
+          <select value={mapOf(manifest, map, stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"))).zone.id} onChange={(e) => {
+            focus.current = null; // the player picked a map: stop showing the entity from elsewhere
+            pickMap(e.target.value);
+          }} title="Map to play">
             {manifest.zones.map((z) => (
               <option key={z.id} value={z.id}>
                 {z.name}
