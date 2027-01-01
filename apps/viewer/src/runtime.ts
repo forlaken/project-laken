@@ -437,7 +437,9 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
           const away = new THREE.Vector3(you.position.x - at.x, 0, you.position.z - at.z);
           if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
           away.normalize().multiplyScalar(reach);
-          you.position.set(at.x + away.x, at.y, at.z + away.z);
+          const edge = world.zone.terrain.size / 2 - 1; // stay on the map, beside an area at its edge too
+          const clamp = (v: number) => Math.min(edge, Math.max(-edge, v));
+          you.position.set(clamp(at.x + away.x), at.y, clamp(at.z + away.z));
           shared.collide(you.position, 0.35, "player");
           you.position.y = shared.floorAt(you.position.x, you.position.z, world.height(you.position.x, you.position.z) + 0.5);
           pl.velocity.set(0, 0, 0);
