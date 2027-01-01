@@ -384,7 +384,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         for a, (patch, _) in zip(areas, await asyncio.gather(*(area(a, world) for a in areas))):
             try:
                 world = apply_patch(world, patch)
-            except PatchError:  # clashes with an area drafted beside it: draft it again on top of them
+            except PatchError as e:  # clashes with an area drafted beside it: draft it again on top of them
+                log.info(
+                    "build %s: clashes with the areas beside it", a.id, extra={"build_step": a.id, "errors": e.errors}
+                )
                 patch, world = await area(a, world)
             patches.append(patch)
 
