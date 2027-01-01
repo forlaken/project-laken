@@ -156,3 +156,5 @@ def test_a_world_edit_after_a_build_is_published_live_with_that_build():
         assert live["live"] and live["world_version"] == 3 and live["game"]["version"] == 4
         assert spots["well"] == [9.0, 0.0, 9.0] and "fence" in spots and spots["fence"] != [9.0, 0.0, 9.0]
         assert [(g["world_version"], g["version"]) for g in client.get(f"/projects/{pid}/games").json()] == [(2, 4)]
+        client.portal.call(rt.jobs.create, pid, 3)
+        assert client.portal.call(rt.jobs.publish, pid, 3, live, True) is None  # not while a Generate runs

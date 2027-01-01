@@ -89,8 +89,11 @@ class JobStore(Protocol):
     async def manifest_at(self, project_id: str, world_version: int) -> dict | None:
         """The manifest of the newest finished job for `world_version`, else for the newest version before it."""
 
-    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
-        """A finished job for `world_version` with `manifest`, without running anything (a rollback)."""
+    async def publish(
+        self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
+    ) -> Job | None:
+        """A finished job for `world_version` with `manifest`, without running anything (a rollback or live edit);
+        None with `unless_busy` while a job is queued or running."""
 
     async def game_history(self, project_id: str) -> list[GameVersion]:
         """Each finished job's game, oldest first."""
@@ -124,7 +127,8 @@ async def publish_live(repo: WorldRepo, jobs: JobStore, search: PropSearch, proj
         moved |= more  # what stands near a moved thing moves with it
     manifest = restore_manifest(world, project_id, version, await match_assets(world, search), older, moved)
     manifest = await asyncio.to_thread(check_quests, manifest)
-    return await jobs.publish(project_id, version, manifest.model_copy(update={"live": True}).model_dump(mode="json"))
+    live = manifest.model_copy(update={"live": True}).model_dump(mode="json")
+    return await jobs.publish(project_id, version, live, unless_busy=True)  # a Generate may have started meanwhile
 
 
 def _republished(manifest: dict, world_version: int) -> dict:
@@ -259,7 +263,11 @@ class InMemoryJobStore:
         done = [j for j in self._done(project_id) if j.world_version <= world_version]
         return self._manifests.get(max(done, key=lambda j: (j.world_version, j.created_at)).id) if done else None
 
-    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+    async def publish(
+        self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
+    ) -> Job | None:
+        if unless_busy and (busy := await self.latest(project_id)) and busy.status in ACTIVE:
+            return None
         job = _new_job(project_id, world_version).model_copy(
             update={"status": "done", "finished_at": datetime.now(UTC)}
         )
@@ -375,10 +383,17 @@ class PgJobStore:
         async with self.engine.connect() as conn:
             return (await conn.execute(query)).scalar_one_or_none()
 
-    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+    async def publish(
+        self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
+    ) -> Job | None:
         now = datetime.now(UTC)
         job = _new_job(project_id, world_version).model_copy(update={"status": "done", "finished_at": now})
         async with self.engine.begin() as conn:
+            if unless_busy:  # locks the project row as `create` does, so a Generate can't start in between
+                j, p = self.t.generation_jobs, self.t.projects
+                await conn.execute(select(p.c.id).where(p.c.id == project_id).with_for_update())
+                if (await conn.execute(select(j.c.id).where(j.c.project_id == project_id, j.c.status.in_(ACTIVE)))).first():
+                    return None
             values = job.model_dump() | {"manifest": _republished(manifest, world_version)}
             await conn.execute(insert(self.t.generation_jobs).values(**values))
         return job
