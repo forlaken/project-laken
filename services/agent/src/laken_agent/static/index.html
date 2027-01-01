@@ -693,6 +693,7 @@ function removePart(p) {
   const walk = (t) => parts.filter(c => c.parent === t).forEach(c => { under.push(c.name); gone.add(c.topic); walk(c.topic); });
   walk(p.topic);
   parts.filter(c => c.of && gone.has(c.of)).forEach(c => under.push(c.name));
+  const stocked = p.kind === "Good" ? parts.filter(s => (s.sells || []).includes(p.topic)).map(s => s.name) : [];
   modal((box, close) => {
     const ok = el("button", "danger", "Remove"), cancel = el("button", "secondary", "Cancel");
     cancel.onclick = close;
@@ -706,6 +707,7 @@ function removePart(p) {
     const bar = el("div", "actions"); bar.append(ok, cancel);
     box.append(el("h3", "", "Remove " + p.name + "?"),
       el("div", "", under.length ? "This also removes: " + under.join(", ") + "." : "Only this " + p.kind.toLowerCase() + " is removed."),
+      ...(stocked.length ? [el("div", "", "Every shop that sells it stops selling it: " + stocked.join(", ") + ".")] : []),
       el("div", "note", "This saves a new version, so you can roll back to bring it back. Its chat stays under Removed, and the view drops it right away."), bar);
   });
 }
