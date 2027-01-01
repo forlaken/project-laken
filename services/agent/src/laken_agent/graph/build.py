@@ -294,6 +294,11 @@ def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
 SOFT = re.compile(r"^(the draft's |quest '[^']+' is only talking and walking)")
 
 
+def fixable(errors: list[str]) -> bool:
+    """Errors a step can end with: repaired, filled or lived with by code."""
+    return all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or SOFT.match(e) for e in errors)
+
+
 def _people(before: WorldState, after: WorldState, area: DraftArea) -> list[tuple[Any, Entity | None]]:
     """The area's people in the draft, each with the npc the step added for them, or None if it left them out."""
     npcs = [e for i, e in after.entities.items() if e.type == "npc" and i not in before.entities]
@@ -518,12 +523,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         msg = await deps.llm.ainvoke([SystemMessage(prompts.answer_prompt(state["context"])), *history(state)])
         return {"messages": [AIMessage(str(msg.text))]}
 
-    def fixable(errors: list[str]) -> bool:
-    """Errors a step can end with: repaired, filled or lived with by code."""
-    return all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or SOFT.match(e) for e in errors)
-
-
-async def step(
+    async def step(
         state: AgentState,
         world: WorldState,
         prompt: Callable[[dict, list[str]], str],
