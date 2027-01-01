@@ -16,7 +16,7 @@ from .art_api import add_art_routes
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import ChatHistory, TurnResult
-from .jobs import GameVersion, Job
+from .jobs import GameVersion, Job, publish_live
 from .manifest import GameModule, match_assets, restore_manifest
 from .modules import parts
 from .runtime import Runtime, build_pg_runtime
@@ -88,6 +88,18 @@ def create_app(
 
     def rt(request: Request) -> Runtime:
         return request.app.state.rt
+
+    async def shown_live(r: Runtime, project_id: str) -> bool:
+        """Publishes the saved world to the view right away; False when only a Generate can show it."""
+        try:
+            return await publish_live(r.repo, r.jobs, r.memory.search_props, project_id) is not None
+        except Exception:  # the edit is saved either way, and the next Generate shows it
+            log.warning("live publish failed for %s", project_id, exc_info=True)
+            return False
+
+    async def live(project_id: str, result: TurnResult, r: Runtime) -> None:
+        if result.outcome and result.outcome.get("status") == "committed":
+            result.outcome["live"] = await shown_live(r, project_id)
 
     def current_user(request: Request) -> User:
         if not client_id:
@@ -200,6 +212,7 @@ def create_app(
             result = await r.runner.send(project_id, body.message, body.thread_id)
         result.tokens = tokens
         log.info("director turn on %s used %s", project_id, tokens)
+        await live(project_id, result, r)
         title = " ".join(body.message.split())
         await r.repo.save_chat(project_id, result.thread_id, title[:60] + ("…" if len(title) > 60 else ""))
         return result
@@ -217,6 +230,7 @@ def create_app(
         with counting() as tokens:
             result = await rt(request).runner.resume(project_id, thread_id, body.value)
         result.tokens = tokens
+        await live(project_id, result, rt(request))
         log.info("director turn on %s used %s", project_id, tokens)
         return result
 
@@ -280,9 +294,10 @@ def create_app(
             name = topic.id
         patch = WorldPatch.model_validate({"summary": f"Removed {name}", "ops": ops, "source": "ui"})
         try:
-            return {"version": await r.repo.commit_patch(project_id, patch)}
+            version = await r.repo.commit_patch(project_id, patch)
         except PatchError as e:
             raise HTTPException(409, "; ".join(e.errors))
+        return {"version": version, "live": await shown_live(r, project_id)}
 
     @app.get("/projects/{project_id}/games")
     async def game_history(project_id: Project, request: Request) -> list[GameVersion]:

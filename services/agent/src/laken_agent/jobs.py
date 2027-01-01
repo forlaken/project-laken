@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .db import Tables
 from .game import build_game
-from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets
+from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets, restore_manifest
 from .quests import check_quests
 from .translation import translate
 from .usage import counting
@@ -52,6 +52,7 @@ class GameVersion(BaseModel):
     tokens: dict[str, dict[str, int]] = Field(
         default_factory=dict, description="Gemini tokens per model its Generate used"
     )
+    live: bool = False  # a live edit: the last Generate's game shown with a newer world
 
 
 def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
@@ -64,6 +65,7 @@ def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
         version=game.get("version", 0),
         changes=game.get("changes", []),
         created_at=job.created_at,
+        live=bool((manifest or {}).get("live")),
         tokens=(game.get("last_build") or {}).get("tokens") or {},
     )
 
@@ -89,8 +91,11 @@ class JobStore(Protocol):
     async def manifest_at(self, project_id: str, world_version: int) -> dict | None:
         """The manifest of the newest finished job for `world_version`, else for the newest version before it."""
 
-    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
-        """A finished job for `world_version` with `manifest`, without running anything (a rollback)."""
+    async def publish(
+        self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
+    ) -> Job | None:
+        """A finished job for `world_version` with `manifest`, without running anything (a rollback or live edit);
+        None with `unless_busy` while a job is queued or running."""
 
     async def game_history(self, project_id: str) -> list[GameVersion]:
         """Each finished job's game, oldest first."""
@@ -102,6 +107,30 @@ class JobStore(Protocol):
 async def current_game(jobs: JobStore, project_id: str) -> GameModule | None:
     manifest = await jobs.last_manifest(project_id)
     return WorldManifest.model_validate(manifest).game if manifest else None
+
+
+async def publish_live(repo: WorldRepo, jobs: JobStore, search: PropSearch, project_id: str) -> Job | None:
+    """Shows a world edit right away: the current world compiled with the last build's game and viewer settings,
+    published as a live build. None while there's no build yet or a Generate is running."""
+    older = await jobs.last_manifest(project_id)
+    latest = await jobs.latest(project_id)
+    if older is None or (latest and latest.status in ACTIVE):
+        return None
+    version, world = await repo.get_state(project_id)
+    if not world.zones:
+        return None
+    before = await repo.get_version(project_id, older["world_version"])
+    moved = {
+        e.id
+        for e in world.entities.values()
+        if (o := before.entities.get(e.id)) is None or o.zone_id != e.zone_id or o.placement != e.placement
+    }
+    while more := {e.id for e in world.entities.values() if e.placement.near in moved} - moved:
+        moved |= more  # what stands near a moved thing moves with it
+    manifest = restore_manifest(world, project_id, version, await match_assets(world, search), older, moved)
+    manifest = await asyncio.to_thread(check_quests, manifest)
+    live = manifest.model_copy(update={"live": True}).model_dump(mode="json")
+    return await jobs.publish(project_id, version, live, unless_busy=True)  # a Generate may have started meanwhile
 
 
 def _republished(manifest: dict, world_version: int) -> dict:
@@ -236,7 +265,11 @@ class InMemoryJobStore:
         done = [j for j in self._done(project_id) if j.world_version <= world_version]
         return self._manifests.get(max(done, key=lambda j: (j.world_version, j.created_at)).id) if done else None
 
-    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+    async def publish(
+        self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
+    ) -> Job | None:
+        if unless_busy and any(j.project_id == project_id and j.status in ACTIVE for j in self._jobs.values()):
+            return None
         job = _new_job(project_id, world_version).model_copy(
             update={"status": "done", "finished_at": datetime.now(UTC)}
         )
@@ -352,10 +385,17 @@ class PgJobStore:
         async with self.engine.connect() as conn:
             return (await conn.execute(query)).scalar_one_or_none()
 
-    async def publish(self, project_id: str, world_version: int, manifest: dict) -> Job:
+    async def publish(
+        self, project_id: str, world_version: int, manifest: dict, unless_busy: bool = False
+    ) -> Job | None:
         now = datetime.now(UTC)
         job = _new_job(project_id, world_version).model_copy(update={"status": "done", "finished_at": now})
         async with self.engine.begin() as conn:
+            if unless_busy:  # locks the project row as `create` does, so a Generate can't start in between
+                j, p = self.t.generation_jobs, self.t.projects
+                await conn.execute(select(p.c.id).where(p.c.id == project_id).with_for_update())
+                if (await conn.execute(select(j.c.id).where(j.c.project_id == project_id, j.c.status.in_(ACTIVE)))).first():
+                    return None
             values = job.model_dump() | {"manifest": _republished(manifest, world_version)}
             await conn.execute(insert(self.t.generation_jobs).values(**values))
         return job
@@ -370,6 +410,7 @@ class PgJobStore:
                 game["version"].label("game_version"),
                 game["changes"].label("changes"),
                 game["last_build"]["tokens"].label("tokens"),
+                j.c.manifest["live"].label("live"),
             )
             .where(j.c.project_id == project_id, j.c.status == "done")
             .order_by(j.c.created_at)
@@ -382,7 +423,7 @@ class PgJobStore:
             job = Job(**{f: m[f] for f in Job.model_fields})
             game_data = {"modules": m["modules"], "version": m["game_version"], "changes": m["changes"] or []}
             game_data["last_build"] = {"tokens": m["tokens"] or {}}
-            found.append(_game_version(job, {"game": game_data}))
+            found.append(_game_version(job, {"game": game_data, "live": m["live"]}))
         return [g for g in found if g]
 
     async def current_game(self, project_id: str) -> GameModule | None:

@@ -124,7 +124,7 @@
   </aside>
   <section id="chat">
     <div id="view" hidden>
-      <div class="bar"><span id="viewname"></span><span class="grow"></span>
+      <div class="bar"><span id="viewname"></span><span id="viewstale" style="color:#fbbf24;margin-left:10px"></span><span class="grow"></span>
         <span class="seg"><button data-v="wire">Wireframe</button><button data-v="textured">Textured</button></span>
         <a id="viewtab" target="_blank">Open in a new tab</a><span class="link" id="viewhide">Hide view</span></div>
       <iframe id="viewframe" title="Game view"></iframe>
@@ -401,7 +401,7 @@ async function refresh() {
   // the Whole game chat is the first main chat, also when this browser hasn't opened it before
   const main = chats.find(c => !isPart(c.thread_id));
   if (!state.thread && main) { state.thread = main.thread_id; save(); if (!state.chat) loadChat(); }
-  renderPhases(); renderTree(); renderHead(); renderSide(builds, world.version);
+  renderPhases(); renderTree(); renderHead(); renderSide(builds.filter(b => !b.live), world.version);  // live edits aren't builds to roll back to
   if (brief.status === "built") refreshArt(true).catch(() => {});
   refreshJob();
 }
@@ -499,7 +499,7 @@ function removePart(p) {
     const bar = el("div", "actions"); bar.append(ok, cancel);
     box.append(el("h3", "", "Remove " + p.name + "?"),
       el("div", "", under.length ? "This also removes: " + under.join(", ") + "." : "Only this " + p.kind.toLowerCase() + " is removed."),
-      el("div", "note", "This saves a new version, so you can roll back to bring it back. Its chat stays under Removed, and the game changes on the next Generate."), bar);
+      el("div", "note", "This saves a new version, so you can roll back to bring it back. Its chat stays under Removed, and the view drops it right away."), bar);
   });
 }
 
@@ -508,7 +508,11 @@ function show(result) {
   for (const r of result.replies) add("director", r);
   if (result.outcome && result.outcome.ops) {
     const ops = el("div", "ops", result.outcome.ops);
-    add("system", "Saved version " + result.outcome.version + ". Changed parts list it in their chats; Generate builds it.", ops);
+    const o = result.outcome, code = (o.requests || []).map(q => '"' + q.text + '"');
+    const busy = lastJob && (lastJob.status === "queued" || lastJob.status === "running");
+    const seen = o.live ? "The view shows it now." : busy ? "A Generate is running, so Generate again to see it." : "Generate builds it.";
+    add("system", "Saved version " + o.version + ". " + seen + (code.length ? " " + code.join(", ") + " changes the game's code, so it needs a Generate before the view shows it." : ""), ops);
+    refresh();
   }
   pending = result.interrupt;
   renderPending();
@@ -622,6 +626,8 @@ function renderView() {
   const src = "/play/?" + new URLSearchParams(q) + (look === "textured" && art ? "&art=" + art.version : "");
   const next = jobActive ? " · building the next version…"
     : lastJob && lastJob.status === "failed" ? " · the last Generate failed, so this is the last good build" : "";
+  const code = (parts || []).flatMap(p => p.requests.filter(q => q.status === "waiting"));
+  $("viewstale").textContent = code.length ? "Not up to date: " + code.length + (code.length > 1 ? " changes need" : " change needs") + " a Generate" : "";
   $("viewname").textContent = "Playing build " + shown.version + " · " + (look === "textured" ? "textured" : "wireframe") + next;
   $("viewtab").href = src;
   if ($("viewframe").dataset.src !== src) { $("viewframe").dataset.src = src; $("viewframe").src = src; }
