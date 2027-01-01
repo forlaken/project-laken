@@ -119,9 +119,10 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
 
     async def adopt(r, pid: str, look: Look, e, aid: str) -> None:
         """Gives the look a shared library look as its approved concept and finished model, at no cost."""
-        concept, glb = await r.library.concept(aid), await r.library.model(aid)
-        if concept is None or glb is None:
+        a, concept, glb = await r.library.asset(aid), await r.library.concept(aid), await r.library.model(aid)
+        if a is None or concept is None or glb is None:
             raise HTTPException(404, "no such library look")
+        look.description = a.description
         cf = await r.art.put_file(pid, concept[0], concept[1])
         mf = await r.art.put_file(pid, glb, "model/gltf-binary")
         look.concepts.append(cf)
@@ -242,12 +243,17 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         guide = approved_guide(art)
         painter = artist(request)
         look = art.looks.get(entity_id)
+        chosen = await r.library.asset(body.library) if body.library and r.library else None
+        if body.library and chosen is None:
+            raise HTTPException(404, "no such library look")
+        if chosen:  # changes are to the library look, so the director reads its description
+            look = (look or Look(entity_id=entity_id)).model_copy(update={"description": chosen.description})
         turn = await painter.turn(e, look, body.text)
         files: list[str] = []
         offered: list[Asset] = []
         if turn.look:
-            if body.library and r.library:
-                base = await r.library.concept(body.library)
+            if chosen:
+                base = await r.library.concept(chosen.id)
             else:
                 base_id = body.pick or (look.concepts[-1] if turn.revise and look and look.concepts else None)
                 base = await r.art.file(project_id, base_id) if turn.revise and base_id else None

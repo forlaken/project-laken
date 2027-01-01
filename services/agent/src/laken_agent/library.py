@@ -44,6 +44,7 @@ class AssetLibrary(Protocol):
     async def concept(self, asset_id: str) -> tuple[bytes, str] | None: ...
 
     async def model(self, asset_id: str) -> bytes | None: ...
+    async def asset(self, asset_id: str) -> Asset | None: ...
 
 
 class _Embedded:
@@ -83,6 +84,10 @@ class InMemoryAssetLibrary(_Embedded):
         row = self.rows.get(asset_id)
         return row[4] if row else None
 
+    async def asset(self, asset_id: str) -> Asset | None:
+        row = self.rows.get(asset_id)
+        return row[0] if row else None
+
 
 class PgAssetLibrary(_Embedded):
     def __init__(self, engine: AsyncEngine, tables: Tables, embeddings: Embeddings):
@@ -116,6 +121,13 @@ class PgAssetLibrary(_Embedded):
         )
         async with self.engine.connect() as conn:
             return [Asset(**r._mapping) for r in await conn.execute(query)]
+
+    async def asset(self, asset_id: str) -> Asset | None:
+        t = self.t
+        query = select(t.c.id, t.c.kind, t.c.style, t.c.description, t.c.cost).where(t.c.id == asset_id)
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(query)).first()
+        return Asset(**row._mapping) if row else None
 
     async def concept(self, asset_id: str) -> tuple[bytes, str] | None:
         query = select(self.t.c.concept, self.t.c.concept_mime).where(self.t.c.id == asset_id)
