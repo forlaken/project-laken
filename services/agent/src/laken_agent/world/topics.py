@@ -3,7 +3,7 @@
 Its thread id names the part: "entity-<id>", "mechanic-<id>", "quest-<id>", "dialogue-<id>", "shop-<id>",
 "good-<id>", "routine-<entity id>" (a character's routine) or "game" (the game
 as a whole: player, camera, controls, HUD), plus "~<suffix>" for an earlier extra chat on the same part. Any other
-thread id (main chats use hex ids) is the Whole game chat. Any chat can change any part; each changed part's chat
+thread id (main chats use hex ids) is the Director chat. Any chat can change any part; each changed part's chat
 lists the change (see modules.py).
 """
 

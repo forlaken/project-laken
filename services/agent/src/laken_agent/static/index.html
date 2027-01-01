@@ -215,15 +215,15 @@ function add(role, text, extra) {
   return m;
 }
 function when(t) { return new Date(t).toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"}); }
-// The open chat: a part's chat (its thread id names the part, see world/topics.py) or the Whole game chat.
+// The open chat: a part's chat (its thread id names the part, see world/topics.py) or the Director chat.
 function currentThread() { return state.chat || state.thread; }
 function baseOf(id) { return (id || "").split("~")[0]; }
 function isPart(id) { return /^(entity|mechanic|quest|dialogue|shop|good|routine)-/.test(baseOf(id)) || baseOf(id) === "game"; }
 function partOf(id) { return parts.find(p => p.topic === baseOf(id)); }
-// What a chat is called wherever it's linked from: its part's name, or the Whole game chat.
+// What a chat is called wherever it's linked from: its part's name, or the Director chat.
 function chatName(id) {
   if (id === "ui") return "the sidebar";
-  if (!isPart(id)) return "Whole game";
+  if (!isPart(id)) return "Director";
   const p = partOf(id);
   return p ? p.name : baseOf(id).split("-").slice(1).join("-") + " (removed)";
 }
@@ -257,7 +257,7 @@ async function newGame() {
   save(); start();
 }
 
-// Sidebar: the Whole game chat, then each group's parts as a tree that folds: places nest under what they're
+// Sidebar: the Director chat, then each group's parts as a tree that folds: places nest under what they're
 // placed near (under their map when there are several), Cast & items is split by type, and each character holds its
 // dialogue, routine and shop, a shop the goods it sells. Rows show their type, and + adds something there.
 const SECTIONS = [
@@ -327,7 +327,7 @@ function renderTree() {
     tree.appendChild(r);
     if (expanded) n.kids.forEach(k => draw(k, depth + 1));
   };
-  draw({key: "whole", label: "Whole game", active: !state.chat && !state.board, kids: [], open: () => openChat(null)}, 0);
+  draw({key: "whole", label: "Director", active: !state.chat && !state.board, kids: [], open: () => openChat(null)}, 0);
   for (const [group, title] of GROUPS) {
     const mine = parts.filter(p => p.group === group), ids = new Set(mine.map(p => p.topic));
     let nodes = mine.filter(p => !ids.has(p.parent) && p.kind !== "Good").map(p => node(p, mine));
@@ -397,7 +397,7 @@ function showInGame(p) {
   };
   $("view").scrollIntoView({block: "nearest"});
 }
-// The main story's storyboard above the Whole game chat: change the story by chatting, and see it here.
+// The main story's storyboard above the Director chat: change the story by chatting, and see it here.
 // Chapters are the user's folders: make, rename or remove them, and drag quests between them.
 function openBoard() {
   state.chat = null; state.board = true; save();
@@ -480,7 +480,7 @@ function renderHead() {
   const others = chats.filter(c => c.thread_id !== id && (isPart(id) ? baseOf(c.thread_id) === baseOf(id) && c.thread_id !== baseOf(id) : !isPart(c.thread_id) && c.thread_id !== state.thread));
   if (!isPart(id) || !partOf(id)) {
     const removed = isPart(id);
-    head.append(el("div", "kind", removed ? "Removed part" : "Whole game"));
+    head.append(el("div", "kind", removed ? "Removed part" : "Director chat"));
     const t = el("div", "title"); t.append(el("b", "", removed ? chatName(id) : brief.title || state.name || "Untitled game"), el("span", "pill " + (brief.status === "built" ? "built" : "planning"), removed ? "removed" : brief.status === "built" ? "plan approved" : "planning"));
     head.append(t, el("div", "desc", removed ? "This part was removed; its chat is kept. Roll back to a build that had it to bring it back." : brief.premise || "Plan the game here: the director interviews you, summarizes a plan, and builds only once you approve it. Ask for changes to any part here too."));
     if (!removed) head.append(facts([["Genre", brief.genre_tone], ["Art style", brief.art_style], ["Setting", brief.setting]].filter(f => f[1])));
@@ -587,7 +587,7 @@ async function refresh() {
   zones = world.world.zones || {};
   hasWorld = Object.keys(zones).length > 0;
   $("gamename").textContent = brief.title || state.name || "Untitled game";
-  // the Whole game chat is the first main chat, also when this browser hasn't opened it before
+  // the Director chat is the first main chat, also when this browser hasn't opened it before
   const main = chats.find(c => !isPart(c.thread_id));
   if (!state.thread && main) { state.thread = main.thread_id; save(); if (!state.chat) loadChat(); }
   renderPhases(); renderTree(); renderHead(); renderSide(builds.filter(b => !b.live), world.version);  // live edits aren't builds to roll back to
@@ -644,7 +644,7 @@ function modal(build) {
   $("modal").hidden = false;
   return close;
 }
-// Adding a part: the director plans it in the Whole game chat, asking for anything missing, then it appears here.
+// Adding a part: the director plans it in the Director chat, asking for anything missing, then it appears here.
 function addPart(group) {
   const noun = {mechanic: "mechanic", world: "place", cast: "character or item", story: "quest"}[group];
   addThing(ADD_HINT[group][0], [[noun, "a new " + noun, ADD_HINT[group][1]]]);
@@ -783,7 +783,7 @@ async function loadChat() {
   pending = past.interrupt;
   renderPending();
 }
-// Opens a part's chat (its topic), an earlier chat by thread id, or the Whole game chat (null).
+// Opens a part's chat (its topic), an earlier chat by thread id, or the Director chat (null).
 function openChat(chat) {
   state.board = false;
   state.chat = chat === state.thread ? null : chat; save();
