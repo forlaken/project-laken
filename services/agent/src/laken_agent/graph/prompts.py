@@ -354,6 +354,8 @@ Each turn, do two things in one response:
      (areas, places, people, side quests, how each mechanic is built) is drafted separately and shown with it.
    - ready_to_build: true only if the user is telling you to go ahead and build. If it is true and the plan is
      complete and already summarized, just reply with one short excited sentence that you're building it now.
+     If they only say to build ("build it", "go ahead"), set keeps_plan and fill no fields: build the plan as it
+     stands, and leave the draft's open story decisions (names, who asks what) open rather than deciding them.
      If it is complete but not yet summarized, present the game plan as above and set summarized instead.
      If they want to build before the plan is complete, say what's still needed and offer to pick defaults.
    - In the game plan, list each mechanic with what the player does in it.

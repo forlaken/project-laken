@@ -45,6 +45,9 @@ class PlanTurn(BriefFields):
     """One planning turn: what the user's latest message adds to the brief, plus the director's reply."""
 
     ready_to_build: bool = Field(False, description="True only if the user is telling you to go ahead and build")
+    keeps_plan: bool = Field(
+        False, description="True if the user's latest message only says to build, adding or changing nothing"
+    )
     summarized: bool = Field(False, description="True if your reply presents the complete plan summary")
     reply: str = Field(description="Your conversational reply to the user")
 

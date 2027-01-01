@@ -361,3 +361,20 @@ def test_dropping_flag_conditions_keeps_what_sets_flags_and_every_update():
     assert dialogue.dialogue.nodes[0].choices[0].sets == ["job_taken"]
     assert [w.node for w in dialogue.dialogue.start_when] == ["hello"]
     assert [n.id for n in dialogue.dialogue.nodes] == ["hello"]
+
+
+async def test_a_plain_go_ahead_builds_the_plan_as_shown_even_if_the_model_rewords_it():
+    reworded = PlanTurn(ready_to_build=True, keeps_plan=True, player_character="Arthur, a knight", reply="Building!")
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), reworded],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    assert (await rt.repo.get_brief(pid)).player_character == FULL["player_character"]

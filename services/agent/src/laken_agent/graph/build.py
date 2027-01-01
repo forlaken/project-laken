@@ -217,6 +217,16 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
         )
         summary_shown = brief.status == "review"
+
+        async def build(brief: CreativeBrief) -> dict:
+            await deps.repo.save_brief(pid, brief)
+            context = {**state["context"], "props": await search_props(brief.render())}
+            return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
+
+        # A plain go-ahead builds the plan and draft as shown, not the model's rewording of them, which would
+        # count as a change and redraw the draft instead of building.
+        if turn.ready_to_build and turn.keeps_plan and summary_shown and brief.draft and not brief.missing():
+            return await build(brief)
         before = brief.render()
         brief = brief.merge(turn)
         complete = not brief.missing()
@@ -225,9 +235,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         changed = brief.render() != before
         seen = summary_shown and brief.draft and not turn.summarized and not changed
         if complete and turn.ready_to_build and seen:
-            await deps.repo.save_brief(pid, brief)
-            context = {**state["context"], "props": await search_props(brief.render())}
-            return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
+            return await build(brief)
         reply = turn.reply
         # When the user asks to build too early, the model's reply would claim a build that isn't happening.
         if turn.ready_to_build and not complete:
