@@ -518,7 +518,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         msg = await deps.llm.ainvoke([SystemMessage(prompts.answer_prompt(state["context"])), *history(state)])
         return {"messages": [AIMessage(str(msg.text))]}
 
-    async def step(
+    def fixable(errors: list[str]) -> bool:
+    """Errors a step can end with: repaired, filled or lived with by code."""
+    return all(SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or SOFT.match(e) for e in errors)
+
+
+async def step(
         state: AgentState,
         world: WorldState,
         prompt: Callable[[dict, list[str]], str],
@@ -530,7 +535,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         errors: list[str] = []
         patch = None
         previous: str | None = None  # the last readable patch: a retry fixes it, not redrafts
-        buildable = None  # the last patch whose only errors are gaps code can fill or live with
+        buildable = None  # the last patch whose only errors code can repair, fill or live with
         started = time.monotonic()
         for attempt in range(1, deps.max_draft_attempts + 1):
             if errors:
@@ -554,12 +559,10 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             if not errors:
                 log.info("build %s: done in %.0fs, %d attempts", name, time.monotonic() - started, attempt)
                 return patch, after
-            if patch is not None and all(SOFT.match(e) for e in errors):
+            if patch is not None and fixable(errors):
                 buildable = (patch, errors)
         log.info("build %s: attempt %d failed", name, attempt, extra={"build_step": name, "errors": errors})
-        if buildable and not all(
-            SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or SOFT.match(e) for e in errors
-        ):  # a retry for a gap broke the patch: build the one before it
+        if buildable and not fixable(errors):  # a retry for a gap broke the patch: build the one before it
             patch, errors = buildable
         unset: set[str] = set()
         dangling: set[tuple[str, str]] = set()
