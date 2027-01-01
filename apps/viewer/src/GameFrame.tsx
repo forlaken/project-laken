@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Art } from "./art";
-import type { Manifest } from "./manifest";
+import { type Manifest, mapOf } from "./manifest";
 import { runtimePage } from "./runtimePage";
 
 const CONTRACT = 3; // see runtime.ts and CONTRACT in game.py
@@ -25,6 +25,14 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
   const [restarts, setRestarts] = useState(0);
+  const [map, setMap] = useState(() => new URLSearchParams(location.search).get("map"));
+  const pickMap = (id: string) => {
+    const url = new URL(location.href);
+    url.searchParams.set("map", id);
+    stored(() => history.replaceState(null, "", url));
+    setMap(id);
+    setRestarts((n) => n + 1);
+  };
   const game = manifest.game;
   const modules = game?.contract === CONTRACT && game.modules?.length ? game.modules : null;
   useEffect(() => {
@@ -40,18 +48,27 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
       if (e.data?.type !== "laken:ready") return;
       const save = stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"));
-      frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art }, "*");
+      frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art, map }, "*");
       frame.current.focus();
     };
     addEventListener("message", onMessage);
     return () => removeEventListener("message", onMessage);
-  }, [manifest, modules, saveKey, art]);
+  }, [manifest, modules, saveKey, art, map]);
   if (error) return <div className="msg">Couldn't load the game player ({error}).</div>;
   return (
     <>
       {page && <iframe key={restarts} ref={frame} className="game" srcDoc={page} sandbox="allow-scripts allow-pointer-lock" title="Game" />}
       <div className="hud">
         {modules ? `Game v${game?.version ?? 1} · ${game?.controls}` : "No game written yet: Generate writes one."} · click the game to play
+        {manifest.zones.length > 1 ? (
+          <select value={mapOf(manifest, map).zone.id} onChange={(e) => pickMap(e.target.value)} title="Map to play">
+            {manifest.zones.map((z) => (
+              <option key={z.id} value={z.id}>
+                {z.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
         {manifest.quests?.length ? (
           <button onClick={() => (stored(() => localStorage.removeItem(saveKey)), setRestarts((n) => n + 1))}>Restart quests</button>
         ) : null}

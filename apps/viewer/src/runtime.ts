@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { shapeFor } from "./look.ts";
 import { dress, type Art } from "./art.ts";
 import { Prompts } from "./prompts.ts";
-import type { Instance, Manifest } from "./manifest";
+import { type Instance, type Manifest, mapOf } from "./manifest.ts";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
@@ -150,10 +150,10 @@ function wireframe(root: THREE.Object3D) {
   });
 }
 
-/** Builds the zone the player starts in, from the world data only. */
-function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement) {
-  const hero = manifest.instances.find((i) => i.type === "hero");
-  const zone = manifest.zones.find((z) => z.id === hero?.zone_id) ?? manifest.zones[0];
+/** Builds one map (mapOf: the hero's unless another is asked for) from the world data only. The hero goes
+ * wherever the player starts, so its model comes along to other maps. */
+function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement, map: string | null) {
+  const { zone, start } = mapOf(manifest, map);
   const ground = groundsOf(manifest)[zone.id];
   const height = (x: number, z: number) => heightAt(ground, x, z);
   scene.background = new THREE.Color("#0b1020");
@@ -167,8 +167,8 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement)
   });
   const entities: Record<string, Entity> = {};
   const tags: Tag[] = [];
-  for (const instance of manifest.instances.filter((i) => i.zone_id === zone.id)) {
-    const [x, , z] = instance.position;
+  for (const instance of manifest.instances.filter((i) => i.zone_id === zone.id || i.type === "hero")) {
+    const [x, , z] = instance.type === "hero" ? start : instance.position;
     const object = new THREE.Group();
     object.name = instance.id;
     object.position.set(x, height(x, z), z);
@@ -193,7 +193,7 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement)
     tag.textContent = instance.name;
     tags.push([object, instance.type === "area" ? 8 : size.height + 0.4, tag, instance.type === "area"]);
   }
-  const [sx, , sz] = hero?.position ?? zone.spawn;
+  const [sx, , sz] = start;
   const spawn = new THREE.Vector3(sx, height(sx, sz), sz);
   const lakes = ground.features.flatMap((f, i) => (f.kind === "lake" ? [{ f, level: ground.levels[i] }] : []));
   const water = (x: number, z: number) => lakes.some(({ f, level }) => Math.hypot(x - f.points[0].x, z - f.points[0].z) < f.width && height(x, z) < level);
@@ -292,7 +292,7 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
-async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null) {
+async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null, map: string | null = null) {
   try {
     await RAPIER.init();
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -307,7 +307,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     resize();
     addEventListener("resize", resize);
     const scene = new THREE.Scene();
-    const world = buildWorld(manifest, scene, document.getElementById("tags")!);
+    const world = buildWorld(manifest, scene, document.getElementById("tags")!, map);
     const animateArt = art ? await dress(scene, world.entities, art, renderer) : null;
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
@@ -432,6 +432,6 @@ Object.assign(window, { laken: { run, status: snapshot } });
 // other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
-    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null);
+    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null, e.data.map ?? null);
 });
 parent.postMessage({ type: "laken:ready" }, "*");
