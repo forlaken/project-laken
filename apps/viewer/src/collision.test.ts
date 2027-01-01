@@ -41,6 +41,9 @@ test("characters are round, and one who left the world isn't solid", () => {
   const q = { x: 0.3, y: 0, z: 0 };
   assert.ok(!pushOut(q, 0.35, [npc]));
   assert.ok(!pushOut({ x: 0.3, y: 0, z: 0 }, 0.35, [{ ...npc, active: undefined }], "jo"), "a body never bumps into itself");
+  const you = { x: 4, y: 0, z: 4 };
+  assert.ok(!pushOut(you, 0.38, [{ ...npc, id: "player", at: you, active: undefined }]), "a body passed by position never bumps into itself either");
+  assert.deepEqual(you, { x: 4, y: 0, z: 4 });
 });
 
 test("the camera stops in front of a wall between it and the player", () => {

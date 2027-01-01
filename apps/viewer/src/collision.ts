@@ -66,7 +66,7 @@ export function pushOut(p: At, radius: number, solids: Solid[], skip = "", heigh
   let hit = false;
   for (let pass = 0; pass < 2; pass++) {
     for (const s of solids) {
-      if (s.id === skip || !on(s) || p.y >= s.at.y + s.height - STEP || p.y + height <= s.at.y) continue;
+      if (s.id === skip || s.at === p || !on(s) || p.y >= s.at.y + s.height - STEP || p.y + height <= s.at.y) continue;
       if (s.round) {
         const dx = p.x - s.at.x, dz = p.z - s.at.z, d = Math.hypot(dx, dz), min = s.hx + radius;
         if (d >= min) continue;
