@@ -55,6 +55,12 @@
   .item .k { font-size:11px; color:var(--muted); text-transform:uppercase; white-space:nowrap; }
   .item.built .k { color:var(--ok); } .item.waiting .k { color:var(--warn); } .item.failed .k { color:var(--bad); }
   .why { color:var(--bad); font-size:12px; margin-left:4px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .board { display:flex; gap:10px; overflow:auto; max-height:46vh; margin-top:8px; align-items:flex-start; }
+  .chap { min-width:210px; max-width:240px; border:1px solid var(--line); border-radius:8px; padding:8px; display:flex; flex-direction:column; gap:6px; }
+  .chap.over { border-color:var(--accent); } .chap .hd { display:flex; gap:6px; align-items:baseline; } .chap .hd b { flex:1; }
+  .qcard { border:1px solid var(--line); border-radius:6px; padding:6px 8px; cursor:grab; font-size:12.5px; }
+  .qcard:hover { border-color:var(--accent); } .qcard .m { color:var(--muted); font-size:11.5px; }
+  .warn { color:var(--warn); font-size:12px; }
   .link { color:var(--accent); cursor:pointer; white-space:nowrap; font-size:12px; } .link:hover { text-decoration:underline; }
   #log { flex:1; overflow-y:auto; padding:20px; display:flex; flex-direction:column; gap:12px; }
   .msg { max-width:75%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
@@ -179,6 +185,7 @@ let chats = [];      // this game's saved chats, oldest first
 let parts = [];      // the game's parts (see modules.py), each with its chat topic
 let gameInfo = {requests: []};
 let brief = {};
+let story = {chapters: [], loose: [], warnings: []}; // the main story's storyboard (see world/index.py)
 
 async function api(path, body) {
   const opts = body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)};
@@ -256,7 +263,7 @@ function renderTree() {
     return r;
   };
   const cur = currentThread();
-  row("Whole game", () => openChat(null), !state.chat, 0, null, 0);
+  row("Whole game", () => openChat(null), !state.chat && !state.board, 0, null, 0);
   for (const [group, title] of GROUPS) {
     const h = el("h2", "", title);
     if (ADD_HINT[group] && hasWorld) {
@@ -265,6 +272,7 @@ function renderTree() {
       h.append(b);
     }
     tree.appendChild(h);
+    if (group === "story" && hasWorld) row("Main story", openBoard, !!state.board && !state.chat, 0, null, 0);
     const mine = parts.filter(p => p.group === group);
     if (!mine.length) { tree.appendChild(el("div", "note", group === "game" ? "Set up after the plan is approved." : "None yet")).style.padding = "0 6px"; continue; }
     const ids = new Set(mine.map(p => p.topic));
@@ -307,6 +315,69 @@ function showInGame(p) {
   };
   $("view").scrollIntoView({block: "nearest"});
 }
+// The main story's storyboard above the Whole game chat: change the story by chatting, and see it here.
+// Chapters are the user's folders: make, rename or remove them, and drag quests between them.
+function openBoard() {
+  state.chat = null; state.board = true; save();
+  loadChat().catch((e) => add("system", "Error: " + e.message));
+  renderTree(); renderHead();
+}
+function renderBoard() {
+  const head = $("head");
+  head.replaceChildren();
+  head.append(el("div", "kind", "Main story"));
+  const t = el("div", "title"); t.append(el("b", "", brief.title || state.name || "Main story"));
+  const addCh = el("button", "secondary small", "+ Chapter");
+  addCh.onclick = () => {
+    const name = prompt("Name the chapter");
+    if (name && name.trim()) saveChapters([...chapterIds(), {id: "ch_" + Date.now().toString(36), name: name.trim(), quests: []}], "Added chapter " + name.trim());
+  };
+  t.append(addCh);
+  head.append(t, el("div", "desc", "Change the story by chatting below; the board updates after each change. Make chapters and drag quests into them to organize it."));
+  story.warnings.forEach(w => head.append(el("div", "warn", w)));
+  const board = el("div", "board");
+  const column = (c) => {
+    const box = el("div", "chap"), hd = el("div", "hd");
+    hd.append(el("b", "", c ? c.name : "Not in a chapter"), el("span", "note", String(c ? c.quests.length : story.loose.length)));
+    if (c) {
+      const rn = el("span", "link", "Rename"), rm = el("span", "link", "Remove");
+      rn.onclick = () => { const n = prompt("Rename the chapter", c.name); if (n && n.trim()) saveChapters(chapterIds().map(x => x.id === c.id ? {...x, name: n.trim()} : x), "Renamed chapter " + c.name + " to " + n.trim()); };
+      rm.onclick = () => saveChapters(chapterIds().filter(x => x.id !== c.id), "Removed chapter " + c.name + "; its quests are kept");
+      hd.append(rn, rm);
+    }
+    box.append(hd);
+    (c ? c.quests : story.loose).forEach(q => box.append(questCard(q)));
+    box.ondragover = (e) => { e.preventDefault(); box.classList.add("over"); };
+    box.ondragleave = () => box.classList.remove("over");
+    box.ondrop = (e) => {
+      e.preventDefault(); box.classList.remove("over");
+      const id = e.dataTransfer.getData("text/plain");
+      const moved = chapterIds().map(x => ({...x, quests: x.quests.filter(q => q !== id)}));
+      if (c) moved.find(x => x.id === c.id).quests.push(id);
+      saveChapters(moved, "Moved a quest " + (c ? "into " + c.name : "out of its chapter"));
+    };
+    return box;
+  };
+  story.chapters.forEach(c => board.append(column(c)));
+  if (story.loose.length || !story.chapters.length) board.append(column(null));
+  head.append(board);
+}
+function questCard(q) {
+  const c = el("div", "qcard");
+  c.draggable = true;
+  c.ondragstart = (e) => e.dataTransfer.setData("text/plain", q.topic.replace(/^quest-/, ""));
+  c.onclick = () => openChat(q.topic);
+  c.append(el("b", "", q.title), el("div", "m", "From " + q.giver + (q.area ? " · " + q.area : "")));
+  if (q.after.length) c.append(el("div", "m", "After " + q.after.join(", ")));
+  if (q.cast.length > 1) c.append(el("div", "m", "With " + q.cast.slice(1).join(", ")));
+  c.title = q.steps.map((s, i) => i + 1 + ". " + s).join("\n");
+  return c;
+}
+function chapterIds() { return story.chapters.map(c => ({id: c.id, name: c.name, quests: c.quests.map(q => q.topic.replace(/^quest-/, ""))})); }
+async function saveChapters(chapters, summary) {
+  try { await api(project("/story/chapters"), {chapters, summary}); } catch (e) { add("system", "Couldn't save the chapters: " + e.message); }
+  refresh();
+}
 function facts(list) {
   const f = el("div", "facts");
   list.forEach(([k, v]) => { const s = el("div"); s.append(el("span", "", k + ": "), document.createTextNode(v)); f.append(s); });
@@ -320,6 +391,7 @@ function section(title, items) {
 // The open chat's header card: what the part is and its status, settings, requests, and changes from other chats.
 function renderHead() {
   if (phase() === "art") return renderArtHead();
+  if (state.board && !state.chat) return renderBoard();
   const head = $("head");
   head.replaceChildren();
   const id = currentThread();
@@ -420,10 +492,11 @@ function renderSide(builds, worldVersion) {
 async function refresh() {
   if (!state.pid) return;
   const pid = state.pid;
-  const [b, world, saved, game, list, builds] = await Promise.all([
+  const [b, world, saved, game, list, builds, board] = await Promise.all([
     api(project("/brief")), api(project("/world")), api(project("/chats")), api(project("/game")),
-    api(project("/parts")), api(project("/games")),
+    api(project("/parts")), api(project("/games")), api(project("/story")),
   ]);
+  story = board;
   if (pid !== state.pid) return;
   brief = b; chats = saved; gameInfo = game; parts = list;
   latestBuild = builds.reduce((a, x) => (!a || a.created_at < x.created_at ? x : a), null);
@@ -606,6 +679,7 @@ async function loadChat() {
 }
 // Opens a part's chat (its topic), an earlier chat by thread id, or the Whole game chat (null).
 function openChat(chat) {
+  state.board = false;
   state.chat = chat === state.thread ? null : chat; save();
   loadChat().catch((e) => add("system", "Error: " + e.message));
   renderTree(); renderHead();

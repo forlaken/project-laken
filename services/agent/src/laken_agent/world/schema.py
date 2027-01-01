@@ -243,6 +243,14 @@ class Economy(BaseModel):
     start_money: int = Field(default=20, description="What the player starts with")
 
 
+class Chapter(BaseModel):
+    """A folder the user makes in the main story and drags quests into. Organization only: play doesn't change."""
+
+    id: Id
+    name: str
+    quests: list[Id] = []
+
+
 class WorldState(BaseModel):
     zones: dict[str, Zone] = {}
     entities: dict[str, Entity] = {}
@@ -254,6 +262,7 @@ class WorldState(BaseModel):
     shops: dict[str, Shop] = {}
     economy: Economy | None = None  # None: the game has no money
     requests: list[Request] = []  # oldest first
+    chapters: list[Chapter] = []  # the main story's chapters, in order
 
     @model_validator(mode="before")
     @classmethod
@@ -397,6 +406,13 @@ class RemoveShop(BaseModel):
     shop_id: Id
 
 
+class SetChapters(BaseModel):
+    """Replace the main story's chapters (in order). Only when the user asks; use the names they give."""
+
+    op: Literal["SET_CHAPTERS"]
+    chapters: list[Chapter]
+
+
 class SetEconomy(BaseModel):
     op: Literal["SET_ECONOMY"]
     economy: Economy
@@ -432,6 +448,7 @@ PatchOp = Annotated[
     | SetShop
     | RemoveShop
     | SetEconomy
+    | SetChapters
     | AddRequest,
     Field(discriminator="op"),
 ]
