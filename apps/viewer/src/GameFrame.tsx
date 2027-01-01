@@ -52,7 +52,11 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
         frame.current?.focus(); // the keys play the game again, not the studio's button
       }
       if (e.source !== frame.current?.contentWindow) return;
-      if (e.data?.type === "laken:shown") focus.current = null;
+      if (e.data?.type === "laken:shown") {
+        focus.current = null;
+        frame.current?.blur(); // focus again once the player is placed: a first focus can land before the game takes keys
+        frame.current?.focus();
+      }
       if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
       if (e.data?.type === "laken:travel" && typeof e.data.map === "string") pickMap(e.data.map);
       if (e.data?.type !== "laken:ready") return;
