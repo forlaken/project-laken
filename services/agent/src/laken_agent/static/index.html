@@ -672,13 +672,13 @@ function renderArtHead() {
   if (o.look && o.look.model) head.append(facts([["3D model", {waiting_key: "waiting for a 3D generator key", running: "being made by " + o.look.model.provider + " (1–5 min)", done: "made by " + o.look.model.provider + (o.look.model.cost != null ? " for $" + o.look.model.cost.toFixed(2) : ""), failed: "failed: " + o.look.model.error}[o.look.model.status]]]));
 }
 let libPick = null; // a shared library look picked to change
-function libThumb(o, id, info) {
+function libThumb(o, id, info, live) {
   const c = el("div", "thumb"), img = el("img");
   img.src = project("/art/library/" + id); img.dataset.lib = id;
   img.title = info ? info.description : "From the shared library";
   if (libPick === id) img.classList.add("pick");
   c.append(img);
-  if (!o.look || !o.look.approved) {
+  if (live) {
     const use = el("span", "link", "Use as is (free)"); use.onclick = () => useLibrary(o, id);
     const chg = el("span", "link", "Change it");
     chg.onclick = () => {
@@ -707,7 +707,7 @@ async function showLibrary(o) {
   try { found = await api(project("/art/looks/" + o.id + "/library")); } catch (e) { return; }
   if (!found.length || state.chat !== chat || phase() !== "art") return;
   const th = el("div", "thumbs");
-  found.forEach(a => th.append(libThumb(o, a.id, a)));
+  found.forEach(a => th.append(libThumb(o, a.id, a, true)));
   add("director", "From the shared library: " + found.length + " look" + (found.length > 1 ? "s" : "") + " in your style, closest first, each with its 3D model. Use one as is for free, or click Change it and tell me what to change.", th);
 }
 function artMsg(m, o) {
@@ -730,9 +730,9 @@ function artMsg(m, o) {
   }
   const lib = (o && m.library) || [];
   if (lib.length) {
-    const th = el("div", "thumbs");
-    lib.forEach(id => th.append(libThumb(o, id)));
-    if (!o.look || !o.look.approved) {
+    const th = el("div", "thumbs"), live = !!o.look && lib.some(id => o.look.suggested.includes(id)); // the offer still open
+    lib.forEach(id => th.append(libThumb(o, id, undefined, live)));
+    if (live) {
       const b = el("button", "secondary small", "Draw new concepts instead"); b.onclick = () => drawNew(o, b); th.append(b);
     }
     box.append(th);
