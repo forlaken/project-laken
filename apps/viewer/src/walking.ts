@@ -93,8 +93,8 @@ export function walking(game: Shared, given: Partial<CoreParams> = {}): Game {
       if (p.camera_mode !== 3) {
         // in front of any wall or hill between the camera and the player
         const head = feet.position.clone().setY(feet.position.y + p.camera_height);
-        const reach = camera.position.distanceTo(head);
-        const keep = Math.max(0.3, game.sight(head, camera.position) * reach - 0.3) / reach;
+        const reach = Math.max(1e-3, camera.position.distanceTo(head));
+        const keep = Math.max(0, game.sight(head, camera.position) * reach - 0.3) / reach;
         camera.position.lerpVectors(head, camera.position, Math.min(1, keep));
       }
       camera.lookAt(target);
