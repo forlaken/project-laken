@@ -63,6 +63,9 @@ async def _eval_build(only: list[str], concurrency: int, out: str) -> None:
     llm, embeddings = gemini_models(settings)
     rt = build_memory_runtime(llm, embeddings, settings.max_draft_attempts, gemini_chat(settings, settings.fast_model))
     await rt.memory.upsert_props(load_seed_props())
+    names = [b["name"] for b in BRIEFS]
+    if unknown := sorted(set(only or []) - set(names)):
+        raise SystemExit(f"unknown brief {unknown}: choose from {names}")
     cases = [b for b in BRIEFS if not only or b["name"] in only]
     report = await run(rt, cases, concurrency)
     Path(out).write_text(report_json(report), encoding="utf-8")
