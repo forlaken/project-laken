@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from langchain_core.messages import AIMessage, HumanMessage
@@ -20,6 +21,7 @@ class TurnResult(BaseModel):
 class ChatMessage(BaseModel):
     role: str  # "user" or "director"
     text: str
+    at: str | None = None  # when the user sent it; older messages have no time
 
 
 class ChatHistory(BaseModel):
@@ -58,7 +60,7 @@ class AgentRunner:
         topic = topic_of(thread_id)
         payload = {
             "project_id": project_id,
-            "messages": [("user", message)],
+            "messages": [HumanMessage(message, additional_kwargs={"at": datetime.now(UTC).isoformat()})],
             "topic": topic and topic.model_dump(),
             "thread_id": thread_id,
         }
@@ -73,7 +75,12 @@ class AgentRunner:
         said = [m for m in (state.values or {}).get("messages", []) if isinstance(m, HumanMessage | AIMessage)]
         return ChatHistory(
             messages=[
-                ChatMessage(role="user" if isinstance(m, HumanMessage) else "director", text=m.text) for m in said
+                ChatMessage(
+                    role="user" if isinstance(m, HumanMessage) else "director",
+                    text=m.text,
+                    at=m.additional_kwargs.get("at"),
+                )
+                for m in said
             ],
             interrupt=state.interrupts[0].value if state.interrupts else None,
         )

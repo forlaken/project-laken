@@ -52,9 +52,11 @@ def parts(
     history: list[WorldVersion],
     generated: int | None,
     positions: dict[str, list[float]] | None = None,
+    changes: dict[str, list[dict]] | None = None,
 ) -> list[dict]:
-    """Each part with its chat topic; `generated` is the world version the current game was built from and
-    `positions` where the latest build placed each entity."""
+    """Each part with its chat topic; `generated` is the world version the current game was built from,
+    `positions` where the latest build placed each entity and `changes` what each part's chat shows changed in it
+    from other chats (see part_changes)."""
     ents = world.entities
     names = display_names(world)
     name = lambda eid: names.get(eid, eid)
@@ -152,7 +154,8 @@ def parts(
                     )
                     for i, s in enumerate(q.plan())
                 ]
-                + ([("Reward", q.reward)] if q.reward else []),
+                + ([("Reward", q.reward)] if q.reward else [])
+                + [("Chapter", c.name) for c in world.chapters if q.id in c.quests][:1],
             )
         )
     for d in world.dialogues.values():
@@ -188,10 +191,9 @@ def parts(
                 asked_in[op["classified"]["id"]] = source
             for t in op_topics(op):
                 changed[t] = v.version
-                if t in by_topic and source and source != t:
-                    entry = {"version": v.version, "from": source, "summary": v.summary}
-                    if entry not in by_topic[t]["activity"]:
-                        by_topic[t]["activity"].append(entry)
+    for t, entries in (changes or {}).items():
+        if t in by_topic:
+            by_topic[t]["activity"] = entries
 
     built, failed = set(game.built), game.failed
     for q in world.requests:
@@ -224,3 +226,55 @@ def _add_request(p: dict, q, built: set[str], failed: dict[str, str], asked_in: 
             "from": source if source != p["topic"] else None,
         }
     )
+
+
+def _short(text: str, size: int = 90) -> str:
+    return text if len(text) <= size else text[: size - 1] + "…"
+
+
+def _view(p: dict) -> dict[str, str]:
+    """What a part's page says about it, label by label, to spot what a change did to it."""
+    w = p.get("where") or {}
+    out = {"Name": p["name"], "Description": p["description"], **dict(p["facts"])}
+    out["Where"] = " · ".join(x for x in (w.get("area"), w.get("near") and "near " + w["near"], w.get("zone")) if x)
+    out |= {f"In “{i['title']}”": "; ".join(i["parts"]) for i in p.get("involved", [])}
+    out |= {f"Says ({when.lower()})": said for when, said in p.get("talk", [])}
+    return {k: v for k, v in out.items() if v}
+
+
+def _diff(old: dict[str, str] | None, new: dict[str, str] | None) -> list[str]:
+    if old is None:
+        return ["Added"]
+    if new is None:
+        return ["Removed"]
+    lines = []
+    for k in dict.fromkeys([*old, *new]):
+        a, b = old.get(k), new.get(k)
+        if a == b:
+            continue
+        if k == "Description":
+            lines.append(f"New description: {_short(b)}" if b else "Description removed")
+        elif a is None:
+            lines.append(f"{k}: {_short(b)}")
+        elif b is None:
+            lines.append(f"{k}: no longer (was {_short(a)})")
+        else:
+            lines.append(f"{k}: {_short(a, 60)} → {_short(b, 60)}")
+    return lines
+
+
+def part_changes(history: list[WorldVersion], states: list[WorldState]) -> dict[str, list[dict]]:
+    """Each part's changes made from other chats, oldest first: the version, the chat it was asked in (None for a
+    rollback), its summary, when, and what changed in that part in plain lines. `states` is each version's world."""
+    out: dict[str, list[dict]] = {}
+    before: dict[str, dict[str, str]] = {}
+    for v, world in zip(history, states, strict=True):
+        now = {p["topic"]: _view(p) for p in parts(world, GameModule(), [], None)}
+        source = ((v.patch or {}).get("source") or "").split("~")[0] or None
+        for t in dict.fromkeys([*before, *now]) if v.version else ():
+            lines = _diff(before.get(t), now.get(t))
+            if lines and source != t:
+                entry = {"version": v.version, "from": source, "summary": v.summary, "at": v.created_at.isoformat()}
+                out.setdefault(t, []).append(entry | {"lines": lines})
+        before = now
+    return out

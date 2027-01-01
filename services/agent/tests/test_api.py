@@ -122,8 +122,16 @@ def test_parts_list_changes_from_other_chats_and_can_be_removed():
         client.portal.call(rt.repo.commit_patch, pid, WorldPatch.model_validate(jo | {"source": "entity-dock~x1"}))
         found = {p["topic"]: p for p in client.get(f"/projects/{pid}/parts").json()}
         assert found["entity-jo"]["parent"] == "entity-dock" and found["entity-jo"]["status"] == "none"
-        assert found["entity-jo"]["activity"][-1] == {"version": 2, "from": "entity-dock", "summary": "Jo waves"}
-        assert found["entity-dock"]["activity"] == [{"version": 1, "from": "abc123", "summary": "seed"}]
+        jo_v2 = found["entity-jo"]["activity"][-1]
+        assert {k: jo_v2[k] for k in ("version", "from", "summary", "lines")} == {
+            "version": 2,
+            "from": "entity-dock",
+            "summary": "Jo waves",
+            "lines": ["New description: waves"],
+        }
+        assert [(a["version"], a["from"], a["lines"]) for a in found["entity-dock"]["activity"]] == [
+            (1, "abc123", ["Added"])
+        ]
         assert found["game"]["group"] == "game" and found["dialogue-hi"]["of"] == "entity-jo"
         shop = {
             "op": "SET_SHOP",
@@ -209,3 +217,27 @@ def test_build_progress_is_empty_when_no_build_runs():
     with make_client() as client:
         pid = client.post("/projects", json={"name": "demo"}).json()["project_id"]
         assert client.get(f"/projects/{pid}/build").json() == []
+
+
+def test_a_quest_added_in_another_chat_shows_in_its_giver_chat():
+    from datetime import UTC, datetime
+
+    from laken_agent.modules import part_changes
+    from laken_agent.world.apply import apply_patch
+    from laken_agent.world.repo import WorldVersion
+    from laken_agent.world.schema import WorldPatch, WorldState
+
+    thing = lambda eid, kind: {"op": "ADD_ENTITY", "entity": {"id": eid, "zone_id": "cove", "type": kind, "name": eid}}
+    seed = {"summary": "seed", "source": "abc123", "ops": [ZONE, thing("jo", "npc"), thing("lure", "item")]}
+    find = {"id": "find", "title": "Find the lure", "giver": "jo", "target_entity": "lure"}
+    quest = {"summary": "Jo asks for the lure", "source": "abc123~x1", "ops": [{"op": "ADD_QUEST", "quest": find}]}
+    states = [WorldState()]
+    history = [WorldVersion(version=0, summary="new", patch=None, created_at=datetime.now(UTC))]
+    for i, raw in enumerate((seed, quest), 1):
+        patch = WorldPatch.model_validate(raw)
+        states.append(apply_patch(states[-1], patch))
+        history.append(WorldVersion(version=i, summary=raw["summary"], patch=raw, created_at=datetime.now(UTC)))
+    jo = part_changes(history, states)["entity-jo"][-1]
+    assert jo["version"] == 2 and jo["from"] == "abc123" and jo["summary"] == "Jo asks for the lure"
+    assert "In “Find the lure”: Gives this quest: the player gets it by talking to them" in jo["lines"]
+    assert "Says (quest offer): Find the lure" in jo["lines"]

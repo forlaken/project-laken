@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from starlette.middleware.sessions import SessionMiddleware
 
 from .art_api import add_art_routes
@@ -19,14 +19,14 @@ from .graph import progress
 from .graph.runner import ChatHistory, TurnResult
 from .jobs import GameVersion, Job, publish_live
 from .manifest import GameModule, match_assets, restore_manifest
-from .modules import parts
+from .modules import part_changes, parts
 from .runtime import Runtime, build_pg_runtime
 from .usage import counting
-from .world.apply import PatchError
+from .world.apply import PatchError, replay
 from .world.brief import CreativeBrief
 from .world.index import storyboard
 from .world.repo import ChatInfo, ProjectNotFound, VersionNotFound, WorldVersion
-from .world.schema import Chapter, WorldPatch
+from .world.schema import Chapter, WorldPatch, WorldState
 from .world.topics import members, topic_of
 
 log = logging.getLogger(__name__)
@@ -284,7 +284,28 @@ def create_app(
         generated = max(builds, key=lambda b: b.created_at).world_version if builds else None
         manifest = await r.jobs.last_manifest(project_id) or {}
         positions = {i["id"]: i["position"] for i in manifest.get("instances", []) if i.get("position")}
-        return parts(world, game, await r.repo.history(project_id), generated, positions)
+        history = await r.repo.history(project_id)
+        return parts(world, game, history, generated, positions, await changes_of(r, project_id, history))
+
+    # versions are only ever appended, so each game's replayed worlds and changes stay valid as it grows
+    worlds: dict[str, list[WorldState]] = {}
+    changes: dict[str, tuple[int, dict]] = {}
+
+    async def changes_of(r: Runtime, project_id: str, history: list[WorldVersion]) -> dict:
+        if changes.get(project_id, (None,))[0] == len(history):
+            return changes[project_id][1]
+        done = worlds.get(project_id, [])[: len(history)]
+        for v in history[len(done) :]:
+            try:  # replaying a patch is fast; a rollback (no patch) or an old patch that no longer fits is read back
+                if not (v.patch and done):
+                    raise PatchError(["no patch to replay"])
+                done.append(replay(done[-1], WorldPatch.model_validate(v.patch)))
+            except (PatchError, ValidationError):
+                done.append(await r.repo.get_version(project_id, v.version))
+        worlds[project_id] = done
+        found = await run_in_threadpool(part_changes, history, done)
+        changes[project_id] = (len(history), found)
+        return found
 
     @app.post("/projects/{project_id}/parts/remove")
     async def remove_part(project_id: Project, body: RemovePart, request: Request) -> dict:

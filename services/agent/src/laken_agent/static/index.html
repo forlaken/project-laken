@@ -74,6 +74,9 @@
   .msg { max-width:75%; padding:10px 14px; border-radius:14px; white-space:pre-wrap; }
   .user { align-self:flex-end; background:#2a3550; border-bottom-right-radius:4px; }
   .director { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .change { align-self:center; max-width:85%; background:transparent; border:1px dashed var(--line); font-size:13px; color:var(--muted); white-space:normal; }
+  .change b { color:var(--text); font-weight:600; }
+  .change ul { margin:6px 0 0; padding-left:18px; }
   .system { align-self:center; color:var(--muted); font-size:13px; text-align:center; }
   .ops { font-family:ui-monospace, Consolas, monospace; font-size:12px; color:var(--muted); margin-top:6px; }
   .actions { display:flex; gap:8px; margin-top:8px; align-items:center; }
@@ -511,12 +514,6 @@ function renderHead() {
       if (q.reason) { const w = el("div", "why", q.reason); w.title = q.reason; box.append(w); }
       return box;
     })));
-    if (p.activity.length) head.append(section("Changed from other chats", p.activity.slice().reverse().map(a => {
-      const r = el("div", "item");
-      r.append(el("span", "k", "v" + a.version), el("span", "x", a.summary));
-      const f = el("span", "note", "from "); f.append(chatLink(a.from)); r.append(f);
-      return r;
-    })));
   }
   if (others.length) head.append(section("Earlier chats", others.map(c => { const r = el("div", "item"); const a = el("span", "link", c.title); a.onclick = () => openChat(c.thread_id); r.append(a, el("span", "note", when(c.created_at))); return r; })));
 }
@@ -779,9 +776,27 @@ async function loadChat() {
   if (currentThread() !== id) return;
   if (!past.messages.length)
     add("director", isPart(id) ? "This is " + chatName(id) + "'s chat. What would you like to change? You can ask for changes to other parts here too, and they'll show up in those parts' chats." : GREETING);
-  past.messages.forEach(m => add(m.role, m.text));
+  // changes made to this part from other chats, in time order between the messages (older messages have no time)
+  const notes = (isPart(id) && partOf(id) || {activity: []}).activity.slice();
+  const flush = (t) => { while (notes.length && (!t || new Date(notes[0].at) < new Date(t))) changeNote(notes.shift()); };
+  const started = chats.find(c => c.thread_id === id);
+  if (started && past.messages.length) flush(started.created_at);
+  past.messages.forEach(m => { if (m.at) flush(m.at); add(m.role, m.text); });
+  flush(null);
   pending = past.interrupt;
   renderPending();
+}
+// A change made to the open part from another chat: which version, where it was asked, and what it changed here.
+function changeNote(a) {
+  const m = el("div", "msg change"), top = el("div");
+  top.append(el("b", "", "Changed in v" + a.version), " · " + when(a.at) + " · ");
+  if (a.from) { top.append("from "); top.append(chatLink(a.from)); top.append(": " + a.summary); }
+  else top.append(a.summary);
+  const list = el("ul");
+  a.lines.forEach(l => list.append(el("li", "", l)));
+  m.append(top, list);
+  $("log").appendChild(m);
+  $("log").scrollTop = $("log").scrollHeight;
 }
 // Opens a part's chat (its topic), an earlier chat by thread id, or the Director chat (null).
 function openChat(chat) {
