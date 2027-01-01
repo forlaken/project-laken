@@ -37,7 +37,7 @@ class Asset(BaseModel):
     style: str
     description: str
     family: str | None = None  # the style guide's shader family: toon, painterly, flat, realistic or pixel
-    item: str = ""  # what the thing is, e.g. "pine tree", "inn", "fisherman"
+    item: str | None = None  # what the thing is, e.g. "pine tree", "inn"; null for looks from before items
     cost: float | None = None  # what generating it cost, so what reusing it saves
     score: float = 0.0  # how close it is to what was asked for
 
