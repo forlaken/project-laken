@@ -360,6 +360,8 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             old, cur = await r.art.at(project_id, body.version), await r.art.get(project_id)
             if old is None:
                 raise HTTPException(404, f"no art version {body.version}")
+            if cur.batch:
+                raise HTTPException(409, "The director is still drafting looks; roll back when it's done")
             for i, look in cur.looks.items():
                 old.looks.setdefault(i, Look(entity_id=i)).chat = look.chat
             old.guide_chat, old.batch = cur.guide_chat, None
