@@ -289,13 +289,13 @@ function whereRow(p) {
   const w = p.where, r = el("div", "item");
   const at = [w.area, w.near && "near " + w.near, w.zone].filter(Boolean).join(" · ");
   r.append(el("span", "x", at));
-  if (!$("view").hidden && w.position) {
+  if (w.position) { // a position means a finished build, so the game view is there (or about to be)
     const xz = el("span", "link", "x " + w.position[0] + ", z " + w.position[1]);
     xz.title = "Show in game"; xz.onclick = () => showInGame(p);
     const b = el("button", "secondary small", "Show in game");
     b.onclick = () => showInGame(p);
     r.append(xz, b);
-  } else if (w.position) r.append(el("span", "note", "x " + w.position[0] + ", z " + w.position[1]));
+  }
   return r;
 }
 function showInGame(p) {
