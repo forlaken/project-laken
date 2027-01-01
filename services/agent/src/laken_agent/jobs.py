@@ -52,11 +52,12 @@ class GameVersion(BaseModel):
     tokens: dict[str, dict[str, int]] = Field(
         default_factory=dict, description="Gemini tokens per model its Generate used"
     )
+    live: bool = False  # a live edit: the last Generate's game shown with a newer world
 
 
 def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
     game = (manifest or {}).get("game") or {}
-    if not game.get("modules") or (manifest or {}).get("live"):  # a live edit isn't a build of the game
+    if not game.get("modules"):
         return None
     return GameVersion(
         job_id=job.id,
@@ -64,6 +65,7 @@ def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
         version=game.get("version", 0),
         changes=game.get("changes", []),
         created_at=job.created_at,
+        live=bool((manifest or {}).get("live")),
         tokens=(game.get("last_build") or {}).get("tokens") or {},
     )
 

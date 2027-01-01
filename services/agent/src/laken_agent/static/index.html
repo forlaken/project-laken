@@ -401,7 +401,7 @@ async function refresh() {
   // the Whole game chat is the first main chat, also when this browser hasn't opened it before
   const main = chats.find(c => !isPart(c.thread_id));
   if (!state.thread && main) { state.thread = main.thread_id; save(); if (!state.chat) loadChat(); }
-  renderPhases(); renderTree(); renderHead(); renderSide(builds, world.version);
+  renderPhases(); renderTree(); renderHead(); renderSide(builds.filter(b => !b.live), world.version);  // live edits aren't builds to roll back to
   if (brief.status === "built") refreshArt(true).catch(() => {});
   refreshJob();
 }
