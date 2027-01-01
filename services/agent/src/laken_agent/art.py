@@ -325,11 +325,8 @@ class Artist:
             "their style exactly; only make it concrete enough that every concept image and 3D model matches.\n"
             f"Art style: {style}\nGenre and tone: {brief.genre_tone or '-'}\nSetting: {brief.setting or '-'}\n"
             f"Mood: {brief.mood or '-'}\n"
-            + (
-                f"Current guide: {old.model_dump_json(exclude={'approved'})}\nUser's feedback: {feedback}\n"
-                if old and feedback
-                else ""
-            )
+            + (f"Current guide: {old.model_dump_json(exclude={'approved'})}\n" if old and feedback else "")
+            + (f"User's feedback: {feedback}\n" if feedback else "")
         )
         g = await structured(self.llm, StyleGuide).ainvoke([("user", msg)])
         g.style, g.approved = style, False
