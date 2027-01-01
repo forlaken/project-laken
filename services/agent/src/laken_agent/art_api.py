@@ -238,7 +238,8 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             look = art.looks.get(entity_id)
             if not look or body.file not in look.concepts:
                 raise HTTPException(400, "approve one of this object's concepts")
-            look.approved, look.fit, look.model = body.file, e.type, None
+            if (look.approved, look.fit) != (body.file, e.type):
+                look.approved, look.fit, look.model = body.file, e.type, None
             look.chat.append(Message(role="system", text="Concept approved.", images=[body.file]))
             await r.art.save(project_id, art, f"{e.name}: concept approved")
         return {"version": art.version}
