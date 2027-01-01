@@ -20,7 +20,7 @@ import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
 import { START_HOUR, startNpcs } from "./npcs";
 import { type Solid, findPath, floorAt, navGrid, pushOut, sight, solidsOf } from "./collision.ts";
-import { type Story, startStory } from "./story";
+import { AREA, NEAR, type Story, startStory } from "./story";
 
 /** An entity from the world data and the wireframe placeholder standing for it (hidden for the hero). */
 export interface Entity {
@@ -432,11 +432,14 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
         const pl = shared.player;
         if (pl && you && target.instance.type !== "hero") {
           const solid = solids.find((s) => s.id === focus);
-          const reach = (solid ? Math.max(solid.hx, solid.hz) : 0.5) + 1.5;
+          // just outside the range that reaches or picks it up: showing it mustn't play a quest step
+          const reach = Math.max((solid ? Math.max(solid.hx, solid.hz) : 0.5) + 1.5, (target.instance.type === "area" ? AREA : NEAR) + 1);
           const away = new THREE.Vector3(you.position.x - at.x, 0, you.position.z - at.z);
           if (away.lengthSq() < 1e-6) away.set(0, 0, 1);
           away.normalize().multiplyScalar(reach);
-          you.position.set(at.x + away.x, at.y, at.z + away.z);
+          const edge = world.zone.terrain.size / 2 - 1; // stay on the map, beside an area at its edge too
+          const clamp = (v: number) => Math.min(edge, Math.max(-edge, v));
+          you.position.set(clamp(at.x + away.x), at.y, clamp(at.z + away.z));
           shared.collide(you.position, 0.35, "player");
           you.position.y = shared.floorAt(you.position.x, you.position.z, world.height(you.position.x, you.position.z) + 0.5);
           pl.velocity.set(0, 0, 0);

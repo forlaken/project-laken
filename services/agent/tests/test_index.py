@@ -1,6 +1,6 @@
 from laken_agent.world.apply import apply_patch, validate_world
 from laken_agent.world.index import display_names, involvement, story_order, storyboard, talk_order, where
-from laken_agent.world.schema import Chapter, Reaction, WorldPatch, WorldState
+from laken_agent.world.schema import Chapter, Entity, Quest, Reaction, WorldPatch, WorldState
 
 WORLD = WorldState.model_validate(
     {
@@ -164,3 +164,19 @@ def test_chapters_must_hold_known_quests_once_and_lose_removed_ones():
         world, WorldPatch.model_validate({"summary": "x", "ops": [{"op": "REMOVE_QUEST", "quest_id": "pier"}]})
     )
     assert after.chapters[0].quests == ["report"]
+
+
+def test_involvement_gives_unlocks_as_the_game_checks_them():
+    world = WORLD.model_copy(deep=True)
+    world.entities["hero"] = Entity(id="hero", zone_id="valley", type="hero", name="Hero")
+    world.quests["intro"] = Quest(id="intro", title="Arrival", giver="hero", sets=["report_done"])
+    world.entities["keeper_3"].behavior.reactions = [
+        Reaction(activity="follow", requires=["report_done", "storm_over"], line="Let's go.")
+    ]
+    assert involvement(world, "hero") == [
+        {"topic": "quest-intro", "title": "Arrival", "parts": ["Gives this quest: it starts on its own once it's open"]}
+    ]
+    changes = {q["title"]: q["parts"] for q in involvement(world, "keeper_3")}
+    follows = "follows the player and says \u201cLet's go.\u201d in passing"
+    assert f"Once it's done (and \u2018storm_over\u2019 is set): {follows}" in changes["Guard Report"]
+    assert f"Once it's done (and \u2018storm_over\u2019 is set): {follows}" in changes["Arrival"]
