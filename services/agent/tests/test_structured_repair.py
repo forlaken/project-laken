@@ -74,4 +74,4 @@ async def test_a_readable_reply_that_cant_be_fixed_is_kept_for_the_retry():
 
     with pytest.raises(OutputParserException) as e:
         await structured(LLM(), WorldPatch).ainvoke([])
-    assert json.loads(e.value.llm_output) == reply
+    assert json.loads(e.value.reply) == reply

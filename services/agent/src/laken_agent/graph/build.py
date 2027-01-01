@@ -321,7 +321,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 errors = check(after) if check else []
             except (OutputParserException, ValidationError) as e:
                 errors = [f"output did not match the WorldPatch schema: {e}"]
-                previous = getattr(e, "llm_output", None)  # the reply as it came, when it could be read
+                previous = getattr(e, "reply", None)  # set only when the reply parsed
             except PatchError as e:
                 errors = e.errors
             except ValueError as e:  # output JSON can't read at all, e.g. a runaway number thousands of digits long

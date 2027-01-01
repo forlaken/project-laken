@@ -68,6 +68,14 @@ _LIMITS = {"greater_than", "greater_than_equal", "less_than", "less_than_equal"}
 _RUNAWAY = re.compile(r"(?<![\w.\"])-?\d{20,}(?:\.\d+)?(?:[eE][-+]?\d+)?")
 
 
+class UnfitReply(OutputParserException):
+    """A reply that parsed but doesn't fit the model; `reply` is its JSON, for a retry to fix."""
+
+    def __init__(self, error: ValidationError, reply: str):
+        super().__init__(str(error), llm_output=reply)
+        self.reply = reply
+
+
 def _slug(s: str) -> str:
     s = re.sub(r"[^a-z0-9_]+", "_", s.lower()).strip("_")
     if not s[:1].isalpha():
@@ -182,6 +190,6 @@ def structured[M: BaseModel](llm: Any, model: type[M], loose: bool = False) -> R
         try:
             return validate(model, data)
         except ValidationError as e:  # readable but wrong: keep the reply, so a retry can fix it
-            raise OutputParserException(str(e), llm_output=json.dumps(data, default=str)) from e
+            raise UnfitReply(e, json.dumps(data, default=str)) from e
 
     return raw | RunnableLambda(check)
