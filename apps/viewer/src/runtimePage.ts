@@ -9,6 +9,7 @@ const POLICY = [
   "script-src 'unsafe-inline' 'unsafe-eval' blob:", // the game module is imported from a blob; Rapier compiles wasm
   "style-src 'unsafe-inline'",
   "img-src data: blob:",
+  "connect-src data: blob:", // GLTFLoader fetches a model's embedded textures from blob URLs
   "media-src data: blob:",
   "font-src data:",
 ].join("; ");
