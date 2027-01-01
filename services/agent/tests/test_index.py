@@ -1,0 +1,105 @@
+from laken_agent.world.index import display_names, involvement, talk_order, where
+from laken_agent.world.schema import WorldState
+
+WORLD = WorldState.model_validate(
+    {
+        "zones": {"valley": {"id": "valley", "name": "Coastal Valley", "biome": "coast"}},
+        "entities": {
+            "town_2": {"id": "town_2", "zone_id": "valley", "type": "area", "name": "Town 2"},
+            "town_3": {"id": "town_3", "zone_id": "valley", "type": "area", "name": "Town 3"},
+            "inn_3": {
+                "id": "inn_3",
+                "zone_id": "valley",
+                "type": "landmark",
+                "name": "Cliffside Inn",
+                "placement": {"near": "town_3"},
+            },
+            "keeper_2": {
+                "id": "keeper_2",
+                "zone_id": "valley",
+                "type": "npc",
+                "name": "Innkeeper",
+                "placement": {"near": "town_2"},
+            },
+            "keeper_3": {
+                "id": "keeper_3",
+                "zone_id": "valley",
+                "type": "npc",
+                "name": "Innkeeper",
+                "dialogue_graph_id": "keeper_3_talk",
+                "behavior": {"activity": "wander", "at": "inn_3", "lines": ["Careful near the edge."]},
+            },
+            "guard": {
+                "id": "guard",
+                "zone_id": "valley",
+                "type": "npc",
+                "name": "Guard",
+                "placement": {"near": "town_2"},
+            },
+        },
+        "quests": {
+            "report": {
+                "id": "report",
+                "title": "Guard Report",
+                "giver": "guard",
+                "sets": ["report_done"],
+                "steps": [{"kind": "talk", "target": "keeper_3"}],
+            },
+            "pier": {
+                "id": "pier",
+                "title": "Pier Check",
+                "giver": "keeper_3",
+                "requires": ["report_done"],
+                "steps": [{"kind": "reach", "target": "inn_3"}],
+            },
+        },
+        "dialogues": {
+            "keeper_3_talk": {
+                "id": "keeper_3_talk",
+                "entity_id": "keeper_3",
+                "start_node": "hi",
+                "nodes": [
+                    {"id": "hi", "speaker": "Innkeeper", "text": "Welcome."},
+                    {"id": "after", "speaker": "Innkeeper", "text": "The guard sent you? Check the pier."},
+                ],
+                "start_when": [{"requires": ["report_done"], "node": "after"}],
+            }
+        },
+    }
+)
+
+
+def test_characters_sharing_a_name_are_told_apart_by_their_area():
+    names = display_names(WORLD)
+    assert names["keeper_2"] == "Innkeeper (Town 2)"
+    assert names["keeper_3"] == "Innkeeper (Town 3)"
+    assert names["guard"] == "Guard"
+
+
+def test_where_follows_the_routine_to_the_area_and_keeps_the_built_position():
+    e = WORLD.entities["keeper_3"]
+    assert where(WORLD, e, display_names(WORLD), [12.4, 0, -30.6]) == {
+        "zone": "Coastal Valley",
+        "map": "valley",
+        "area": "Town 3",
+        "near": "Cliffside Inn",
+        "position": [12, -31],
+    }
+    assert where(WORLD, WORLD.entities["guard"], display_names(WORLD), None)["position"] is None
+
+
+def test_involvement_lists_quests_given_aimed_at_and_changed_by():
+    assert involvement(WORLD, "keeper_3") == [
+        ["Goal of a step in", "quest-report", "Guard Report"],
+        ["Gives", "quest-pier", "Pier Check"],
+        ["Changes after", "quest-report", "Guard Report"],
+    ]
+
+
+def test_talk_order_puts_story_lines_first_then_the_quest_then_the_rest():
+    assert talk_order(WORLD, WORLD.entities["keeper_3"]) == [
+        ["After Guard Report", "The guard sent you? Check the pier."],
+        ["Quest offer", "Pier Check"],
+        ["Otherwise", "Welcome."],
+        ["In passing", "Careful near the edge."],
+    ]

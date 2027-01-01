@@ -2,6 +2,7 @@
 to it from other chats. Built from the world, the current game and the world's history, with no model calls."""
 
 from .manifest import GameModule
+from .world.index import CAST, display_names, involvement, talk_order, where
 from .world.repo import WorldVersion
 from .world.schema import GAME, WorldState
 from .world.topics import op_topics, request_topic
@@ -36,10 +37,18 @@ def _part(topic: str, group: str, kind: str, name: str, description: str, parent
     }
 
 
-def parts(world: WorldState, game: GameModule, history: list[WorldVersion], generated: int | None) -> list[dict]:
-    """Each part with its chat topic; `generated` is the world version the current game was built from."""
+def parts(
+    world: WorldState,
+    game: GameModule,
+    history: list[WorldVersion],
+    generated: int | None,
+    positions: dict[str, list[float]] | None = None,
+) -> list[dict]:
+    """Each part with its chat topic; `generated` is the world version the current game was built from and
+    `positions` where the latest build placed each entity."""
     ents = world.entities
-    name = lambda eid: ents[eid].name if eid in ents else eid
+    names = display_names(world)
+    name = lambda eid: names.get(eid, eid)
     found = [
         _part(
             GAME,
@@ -58,7 +67,13 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
         parent = f"entity-{e.placement.near}" if e.placement.near in ents else None
         kind = {"hero": "Player character", "npc": "Character"}.get(e.type, e.type.capitalize())
         facts = [("Routine", _routine(e.behavior, name))] if e.behavior else []
-        found.append(_part(f"entity-{e.id}", "world", kind, e.name, e.description, parent, facts))
+        part = _part(
+            f"entity-{e.id}", "cast" if e.type in CAST else "world", kind, names[e.id], e.description, parent, facts
+        )
+        part["where"] = where(world, e, names, (positions or {}).get(e.id))
+        part["involved"] = involvement(world, e.id)
+        part["talk"] = talk_order(world, e) if e.type in ("npc", "creature") else []
+        found.append(part)
     for q in world.quests.values():
         found.append(
             _part(
@@ -82,13 +97,13 @@ def parts(world: WorldState, game: GameModule, history: list[WorldVersion], gene
         found.append(
             _part(
                 f"dialogue-{d.id}",
-                "story",
+                "cast",
                 "Dialogue",
                 f"{name(d.entity_id)}'s dialogue",
                 f"What {name(d.entity_id)} says.",
                 facts=[("Lines", str(len(d.nodes)))],
             )
-            | {"of": f"entity-{d.entity_id}"}  # removing the character removes it too
+            | {"of": f"entity-{d.entity_id}", "parent": f"entity-{d.entity_id}"}  # removed with the character
         )
     by_topic = {p["topic"]: p for p in found}
 

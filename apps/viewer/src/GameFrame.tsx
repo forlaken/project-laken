@@ -27,6 +27,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
   const [restarts, setRestarts] = useState(0);
+  const focus = useRef<unknown>(null); // the studio's Show in game request, sent again when the game restarts
   const [map, setMap] = useState(() => new URLSearchParams(location.search).get("map"));
   const pickMap = (id: string) => {
     const url = new URL(location.href);
@@ -48,6 +49,11 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
     stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null")) ?? (live.current?.key === saveKey ? live.current.progress : null);
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
+      // the studio showing an entity in the game: passed on to the sandboxed game
+      if (e.source === parent && parent !== window && e.data?.type === "laken:focus") {
+        focus.current = e.data.id ? e.data : null;
+        frame.current?.contentWindow?.postMessage(e.data, "*");
+      }
       if (e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === "laken:save") {
         // a spot-only save just moves the player in the stored save, so it keeps quests finished in another open view
@@ -60,6 +66,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       if (e.data?.type !== "laken:ready") return;
       const save = load();
       frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art, map }, "*");
+      if (focus.current) frame.current.contentWindow!.postMessage(focus.current, "*");
       frame.current.focus();
     };
     addEventListener("message", onMessage);

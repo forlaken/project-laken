@@ -126,7 +126,7 @@
     <div id="view" hidden>
       <div class="bar"><span id="viewname"></span><span id="viewstale" style="color:#fbbf24;margin-left:10px"></span><span class="grow"></span>
         <span class="seg"><button data-v="wire">Wireframe</button><button data-v="textured">Textured</button></span>
-        <a id="viewtab" target="_blank">Open in a new tab</a><span class="link" id="viewhide">Hide view</span></div>
+        <a id="viewtab" target="_blank">Open in a new tab</a><span class="link" id="viewhide">Hide view</span><button class="secondary small" id="viewback" hidden></button></div>
       <iframe id="viewframe" title="Game view"></iframe>
     </div>
     <div id="head"></div>
@@ -163,11 +163,12 @@ const FIELDS = [
   ["inspirations","Inspirations"],["mood","Mood"],["scope","Scope"],["notes","Notes"],
 ];
 const GREETING = "Hi! Before we build anything, let's plan your game together. What's the idea? Tell me about the world you picture and what the player does there.";
-const GROUPS = [["game", "Game"], ["mechanic", "Mechanics"], ["world", "World"], ["story", "Story"]];
+const GROUPS = [["game", "Game"], ["mechanic", "Mechanics"], ["story", "Story"], ["world", "Places"], ["cast", "Cast & items"]];
 const ADD_HINT = {
   mechanic: ["Add a mechanic", "What does the player do, which key or control starts it, where can they do it, and how should it feel?"],
-  world: ["Add to the world", "What is it (an area, building, character or prop), where does it go, and what is it like?"],
-  story: ["Add to the story", "Describe the quest or dialogue: who gives it or says it, what the player must do, and the reward."],
+  world: ["Add a place", "What is it (an area, building or prop), where does it go, and what is it like?"],
+  cast: ["Add a character or item", "Who or what is it, where is it, and what does it do?"],
+  story: ["Add to the story", "Describe the quest: who gives it, what the player must do, and the reward."],
 };
 const STATUS = {built: "Built", waiting: "Changes waiting", failed: "Last change failed", none: "Not built yet", generating: "Generating"};
 const $ = (id) => document.getElementById(id);
@@ -281,6 +282,31 @@ function renderTree() {
   }
 }
 
+// Where an entity is, with a button that turns the game view to it; the view bar then offers the way back.
+function whereRow(p) {
+  const w = p.where, r = el("div", "item");
+  const at = [w.area, w.near && "near " + w.near, w.zone].filter(Boolean).join(" · ") + (w.position ? " · x " + w.position[0] + ", z " + w.position[1] : "");
+  r.append(el("span", "x", at));
+  if (!$("view").hidden && w.position) {
+    const b = el("button", "secondary small", "Show in game");
+    b.onclick = () => showInGame(p);
+    r.append(b);
+  }
+  return r;
+}
+function showInGame(p) {
+  if (state.hideView) { state.hideView = false; save(); renderView(); }
+  $("viewframe").contentWindow.postMessage({type: "laken:focus", id: p.topic.replace(/^entity-/, ""), map: p.where.map}, "*");
+  const back = $("viewback");
+  back.hidden = false; back.textContent = "Back to " + p.name;
+  back.onclick = () => {
+    $("viewframe").contentWindow.postMessage({type: "laken:focus", id: null}, "*");
+    back.hidden = true;
+    openChat(p.topic);
+    $("head").scrollIntoView({block: "start"});
+  };
+  $("view").scrollIntoView({block: "nearest"});
+}
 function facts(list) {
   const f = el("div", "facts");
   list.forEach(([k, v]) => { const s = el("div"); s.append(el("span", "", k + ": "), document.createTextNode(v)); f.append(s); });
@@ -309,10 +335,15 @@ function renderHead() {
     head.append(el("div", "kind", p.kind));
     const t = el("div", "title");
     t.append(el("b", "", p.name), el("span", "pill " + statusOf(p), STATUS[statusOf(p)]));
-    if (p.group === "world" && art && artObj(p.topic)) t.append(tabs(p));
+    if ((p.group === "world" || p.group === "cast") && art && artObj(p.topic)) t.append(tabs(p));
     if (p.group !== "game") { const rm = el("button", "danger small", "Remove"); rm.onclick = () => removePart(p); t.append(rm); }
     head.append(t, el("div", "desc", p.description || ""));
     if (p.facts.length) head.append(facts(p.facts));
+    if (p.where) head.append(section("Where", [whereRow(p)]));
+    if (p.involved && p.involved.length) head.append(section("Involved in", p.involved.map(([role, topic]) => {
+      const r = el("div", "item"); r.append(el("span", "k", role), chatLink(topic)); return r;
+    })));
+    if (p.talk && p.talk.length) head.append(section("When you talk to them", [facts(p.talk)]));
     if (p.settings.length) head.append(section("Settings", [facts(p.settings.map(([n, v, u]) => [n.replace(/_/g, " "), v + (u ? " " + u : "")]))]));
     if (p.requests.length) head.append(section("Requests", p.requests.map(q => {
       const r = el("div", "item " + q.status);
@@ -467,7 +498,7 @@ function addPart(group) {
       if (!v) return;
       close();
       const before = new Set(parts.map(p => p.topic));
-      const noun = {mechanic: "mechanic", world: "thing to the world", story: "quest or dialogue"}[group];
+      const noun = {mechanic: "mechanic", world: "place", cast: "character or item", story: "quest"}[group];
       state.chat = null; save();
       await loadChat();
       if (pending) { add("system", "Answer the director's question above first, then add the " + noun + " again."); return; }
@@ -583,7 +614,7 @@ function start() {
   state.home = false; save();
   $("home").hidden = true; $("workspace").hidden = false;
   parts = []; chats = []; brief = {}; gameInfo = {requests: []}; art = null; lastJob = null; clearTimeout(artTimer);
-  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank";
+  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank"; $("viewback").hidden = true;
   $("gamename").textContent = "";
   pending = null;
   refresh().then(() => loadChat().catch((e) => add("system", "Error: " + e.message)),

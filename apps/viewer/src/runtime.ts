@@ -309,6 +309,9 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
+let focus: string | null = null; // the entity the studio asked to show: the camera looks at it until cleared
+let focusMap: string | null = null; // its map, travelled to when it isn't on this one
+
 async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null, map: string | null = null) {
   try {
     await RAPIER.init();
@@ -418,6 +421,15 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       wear();
       if (animateArt) animateArt(dt);
       else wireframe(scene);
+      if (focus && focusMap && !world.entities[focus] && focusMap !== world.zone.id) parent.postMessage({ type: "laken:travel", map: focusMap }, "*");
+      if (focus && !world.entities[focus]) focusMap = null; // asked once; the game restarts on that map
+      // the hero's own object is the spawn marker; the player is where the hero is now
+      const shown = !focus ? undefined : world.entities[focus]?.instance.type === "hero" && you ? you : world.entities[focus]?.object;
+      if (shown) {
+        const at = shown.getWorldPosition(new THREE.Vector3());
+        camera.position.set(at.x + 7, at.y + 6, at.z + 9);
+        camera.lookAt(at.x, at.y + 1, at.z);
+      }
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
     });
@@ -453,5 +465,7 @@ Object.assign(window, { laken: { run, status: snapshot } });
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
     run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null, e.data.map ?? null);
+  if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:focus")
+    [focus, focusMap] = typeof e.data.id === "string" ? [e.data.id, typeof e.data.map === "string" ? e.data.map : null] : [null, null];
 });
 parent.postMessage({ type: "laken:ready" }, "*");
