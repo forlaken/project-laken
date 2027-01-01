@@ -724,7 +724,7 @@ async function artSubmit(v) {
       await api(project("/art/style"), art.style ? {feedback: go ? null : v} : {style: v});
     } else {
       const res = await api(project("/art/looks/" + o.id + "/chat"), {text: v, pick});
-      if (res.build) await api(project("/chat"), {message: res.build, thread_id: res.topic});
+      if (res.build) { await api(project("/chat"), {message: res.build, thread_id: res.topic}); await refresh(); }
     }
   } catch (e) { add("system", "Error: " + e.message); }
   typing.remove();
