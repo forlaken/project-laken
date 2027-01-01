@@ -354,9 +354,15 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     // person). The hero's own object stays put: NPC routines may use it as a waypoint.
     const heroId = art && you ? Object.keys(art.models).find((id) => world.entities[id]?.instance.type === "hero") : undefined;
     const avatar = heroId && you ? new THREE.Group().add(world.entities[heroId].object.children[0]) : undefined;
+    // The player's own body stops being drawn, but its visibility stays the game's: a core may show or hide it
+    // every frame (e.g. in first person), and the model follows that.
+    const body = you ? [...you.children] : [];
+    const wear = () => {
+      if (avatar) avatar.visible = body.some((c) => c.visible);
+    };
     if (avatar && you) {
-      avatar.visible = you.children.some((c) => c.visible);
-      you.children.forEach((c) => (c.visible = false));
+      body.forEach((c) => c.traverse((o) => o.layers.disableAll()));
+      wear();
       you.add(avatar); // turns about the player's feet, keeping the model's fitted offset
     }
     sharedState = shared;
@@ -389,6 +395,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
       if (avatar) avatar.rotation.y = (shared.player?.yaw ?? 0) + Math.PI; // the player looks down -Z at yaw 0
+      wear();
       if (animateArt) animateArt(dt);
       else wireframe(scene);
       placeTags(world.tags, camera);
