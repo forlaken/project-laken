@@ -15,7 +15,7 @@ import { shapeFor } from "./look.ts";
 import { dress, type Art } from "./art.ts";
 import { Prompts } from "./prompts.ts";
 import { type Instance, type Manifest, mapOf, type Whereabouts } from "./manifest.ts";
-import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
+import { groundsOf, surfaceAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
 import { startNpcs } from "./npcs";
@@ -155,7 +155,7 @@ function wireframe(root: THREE.Object3D) {
 function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement, map: string | null, saved: Whereabouts | null) {
   const { zone, start } = mapOf(manifest, map, saved);
   const ground = groundsOf(manifest)[zone.id];
-  const height = (x: number, z: number) => heightAt(ground, x, z);
+  const height = (x: number, z: number) => surfaceAt(ground, x, z);
   scene.background = new THREE.Color("#0b1020");
   scene.fog = new THREE.Fog("#0b1020", 60, ground.look.fog || zone.terrain.size);
   scene.add(new THREE.Mesh(terrainGeometry(ground), new THREE.MeshBasicMaterial({ vertexColors: true, wireframe: true })));

@@ -138,3 +138,37 @@ export function terrainGeometry(ground: Ground): THREE.BufferGeometry {
   geometry.computeVertexNormals();
   return geometry;
 }
+
+const grids = new WeakMap<Ground, Float32Array>();
+
+/** `heightAt` at every corner of the terrain mesh's grid, row by row along z. */
+function gridOf(ground: Ground): Float32Array {
+  let grid = grids.get(ground);
+  if (grid) return grid;
+  const size = ground.terrain.size;
+  const cell = size / SEGMENTS;
+  grid = new Float32Array((SEGMENTS + 1) ** 2);
+  for (let iz = 0; iz <= SEGMENTS; iz++)
+    for (let ix = 0; ix <= SEGMENTS; ix++) grid[iz * (SEGMENTS + 1) + ix] = heightAt(ground, ix * cell - size / 2, iz * cell - size / 2);
+  grids.set(ground, grid);
+  return grid;
+}
+
+/** Height of the drawn terrain mesh at (x, z): `heightAt` between the grid's corners, along the mesh's own
+ * triangles, so whatever stands on it touches the ground that is drawn rather than floating or sinking. */
+export function surfaceAt(ground: Ground, x: number, z: number): number {
+  const size = ground.terrain.size;
+  const cell = size / SEGMENTS;
+  const gx = Math.min(Math.max((x + size / 2) / cell, 0), SEGMENTS);
+  const gz = Math.min(Math.max((z + size / 2) / cell, 0), SEGMENTS);
+  const ix = Math.min(Math.floor(gx), SEGMENTS - 1);
+  const iz = Math.min(Math.floor(gz), SEGMENTS - 1);
+  const fx = gx - ix;
+  const fz = gz - iz;
+  const grid = gridOf(ground);
+  const at = (dx: number, dz: number) => grid[(iz + dz) * (SEGMENTS + 1) + ix + dx];
+  // each cell is two triangles split from (ix, iz + 1) to (ix + 1, iz), as THREE.PlaneGeometry lays them
+  return fx + fz <= 1
+    ? at(0, 0) + (at(1, 0) - at(0, 0)) * fx + (at(0, 1) - at(0, 0)) * fz
+    : at(1, 1) + (at(0, 1) - at(1, 1)) * (1 - fx) + (at(1, 0) - at(1, 1)) * (1 - fz);
+}
