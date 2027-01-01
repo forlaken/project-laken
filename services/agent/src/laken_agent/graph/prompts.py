@@ -331,6 +331,9 @@ def plan_prompt(brief: CreativeBrief) -> str:
 Your job in this phase is to learn enough to build a first playable version. You must know all of these:
 {required}
 Nice to have if they come up: lore, inspirations, mood, scope, a working title.
+Keep the scope they ask for: every town, area, character and quest they name stays in the plan and gets built (the
+world is built at full scale, not as a cut-down first slice). If you think something is too big, say so once and
+let them decide; never drop it yourself.
 When the premise implies an activity (a sport, fishing, racing), offer its core gameplay for the user to confirm
 instead of waiting for them to bring it up; a game about only exploring and talking is fine if they say so.
 mechanics holds only gameplay the user named or confirmed, never extras you'd like (tricks, combat, collecting).
@@ -351,6 +354,8 @@ Each turn, do two things in one response:
      (areas, places, people, side quests, how each mechanic is built) is drafted separately and shown with it.
    - ready_to_build: true only if the user is telling you to go ahead and build. If it is true and the plan is
      complete and already summarized, just reply with one short excited sentence that you're building it now.
+     If they only say to build ("build it", "go ahead"), set keeps_plan and fill no fields: build the plan as it
+     stands, and leave the draft's open story decisions (names, who asks what) open rather than deciding them.
      If it is complete but not yet summarized, present the game plan as above and set summarized instead.
      If they want to build before the plan is complete, say what's still needed and offer to pick defaults.
    - In the game plan, list each mechanic with what the player does in it.
@@ -489,7 +494,8 @@ The world below is built from the approved plan and draft; this is the last step
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest
   needs that doesn't exist yet.
 - SET_DIALOGUE replacing each giver's dialogue (same id) so its lines set up and react to its quests, keeping the
-  character's voice; start_when for what they say after. Lines say what to do, not new story.
+  character's voice; start_when for what they say after. Lines say what to do, not new story. A giver with no
+  dialogue yet gets a new one, plus UPDATE_ENTITY setting their dialogue_graph_id to it.
 - summary: one sentence about the quests.
 {PATCH_GUIDELINES}
 ## Approved plan

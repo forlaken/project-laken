@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -95,6 +96,58 @@ def _transient(exc: Exception) -> bool:
     return not isinstance(exc, (ValidationError, OutputParserException, LookupError, TypeError, NotImplementedError))
 
 
+SOFT_LOCK = re.compile(r".* requires flag '([^']+)', but no quest or dialogue choice sets it \(soft-lock\)$")
+
+
+def without_requirements(patch: WorldPatch, flags: set[str]) -> WorldPatch:
+    """The patch without conditions on `flags`: a start line or reaction that only exists for one goes; a quest or
+    choice gated on one just stops being gated, so whatever it sets or unlocks stays reachable."""
+
+    def clean(v, key=""):
+        if isinstance(v, list):
+            gated = key in ("start_when", "reactions")
+            return [clean(x) for x in v if not (gated and isinstance(x, dict) and flags & set(x.get("requires") or []))]
+        if isinstance(v, dict):
+            out = {k: clean(x, k) for k, x in v.items()}
+            if isinstance(v.get("requires"), list):
+                out["requires"] = [f for f in v["requires"] if f not in flags]
+            return out
+        return v
+
+    def reachable(d: dict) -> dict:
+        """The dialogue without lines no start can lead to any more, so what they set stops counting as set."""
+        nexts = {n["id"]: [c.get("next") for c in n.get("choices", [])] for n in d.get("nodes", [])}
+        todo, seen = [d.get("start_node"), *(w["node"] for w in d.get("start_when", []))], set()
+        while todo:
+            if (n := todo.pop()) in nexts and n not in seen:
+                seen.add(n)
+                todo += nexts[n]
+        return {**d, "nodes": [n for n in d.get("nodes", []) if n["id"] in seen]}
+
+    out = clean(patch.model_dump(mode="json", exclude_unset=True))
+    out["ops"] = [{**op, "dialogue": reachable(op["dialogue"])} if "dialogue" in op else op for op in out["ops"]]
+    return WorldPatch.model_validate(out)
+
+
+DANGLING = re.compile(r"entity '([^']+)' references unknown dialogue '([^']+)'$")
+
+
+def without_dialogue_refs(patch: WorldPatch, refs: set[tuple[str, str]]) -> WorldPatch:
+    """The patch without the given entities' references to dialogues that don't exist."""
+
+    def clean(v):
+        if isinstance(v, list):
+            return [clean(x) for x in v]
+        if isinstance(v, dict):
+            out = {k: clean(x) for k, x in v.items()}
+            if (out.get("id") or out.get("entity_id"), out.get("dialogue_graph_id")) in refs:
+                del out["dialogue_graph_id"]
+            return out
+        return v
+
+    return WorldPatch.model_validate(clean(patch.model_dump(mode="json", exclude_unset=True)))
+
+
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
 
 
@@ -183,6 +236,16 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             [SystemMessage(prompts.plan_prompt(brief)), *history(state)]
         )
         summary_shown = brief.status == "review"
+
+        async def build(brief: CreativeBrief) -> dict:
+            await deps.repo.save_brief(pid, brief)
+            context = {**state["context"], "props": await search_props(brief.render())}
+            return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
+
+        # A plain go-ahead builds the plan and draft as shown, not the model's rewording of them, which would
+        # count as a change and redraw the draft instead of building.
+        if turn.ready_to_build and turn.keeps_plan and summary_shown and brief.draft and not brief.missing():
+            return await build(brief)
         before = brief.render()
         brief = brief.merge(turn)
         complete = not brief.missing()
@@ -191,9 +254,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         changed = brief.render() != before
         seen = summary_shown and brief.draft and not turn.summarized and not changed
         if complete and turn.ready_to_build and seen:
-            await deps.repo.save_brief(pid, brief)
-            context = {**state["context"], "props": await search_props(brief.render())}
-            return {"brief": brief.model_dump(mode="json"), "mode": "build", "context": context}
+            return await build(brief)
         reply = turn.reply
         # When the user asks to build too early, the model's reply would claim a build that isn't happening.
         if turn.ready_to_build and not complete:
@@ -241,6 +302,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def step(state: AgentState, world: WorldState, prompt: Callable[[dict, list[str]], str], check=None):
         """One step of building the world: a patch drafted against `world`, redrafted with its errors."""
         errors: list[str] = []
+        patch = None
         for _ in range(deps.max_draft_attempts):
             ctx = {**state["context"], "world": prompts.dump_world(world)}
             try:
@@ -253,8 +315,30 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 errors = [f"output did not match the WorldPatch schema: {e}"]
             except PatchError as e:
                 errors = e.errors
+            except ValueError as e:  # output JSON can't read at all, e.g. a runaway number thousands of digits long
+                errors = [f"output was not valid JSON: {str(e)[:200]}"]
             if not errors:
                 return patch, after
+        unset: set[str] = set()
+        dangling: set[tuple[str, str]] = set()
+        while patch is not None and errors and all(SOFT_LOCK.match(e) or DANGLING.match(e) for e in errors):
+            # Lines and reactions waiting on a flag nothing sets could never show, and a person pointing at a
+            # dialogue that wasn't written has nothing to say: drop those, not the whole build. Dropping lines can
+            # leave others nothing leads to, whose flags then go unset too: repeat until it settles.
+            flags = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
+            refs = {(m[1], m[2]) for m in map(DANGLING.match, errors) if m}
+            if flags <= unset and refs <= dangling:
+                break
+            unset |= flags
+            dangling |= refs
+            patch = without_dialogue_refs(without_requirements(patch, unset), dangling)
+            try:
+                after = apply_patch(world, patch)
+                if not (errors := check(after) if check else []):
+                    log.warning("build step dropped flags nothing sets %s and missing dialogues %s", unset, dangling)
+                    return patch, after
+            except PatchError as e:
+                errors = e.errors
         raise PatchError(errors)
 
     async def scaffold(state: AgentState) -> WorldPatch:
@@ -296,7 +380,15 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             wanted = 1 + len(draft.challenges)
             if len(w.quests) < wanted:
                 return [f"{len(w.quests)} quests: add the main quest and one per challenge in the draft ({wanted})"]
-            return []
+            # The game plays the dialogue a person names, else one written for them.
+            speakers = {e.id for e in w.entities.values() if e.dialogue_graph_id in w.dialogues}
+            speakers |= {d.entity_id for d in w.dialogues.values()}
+            return [
+                f"quest '{q.id}' giver '{q.giver}' has no dialogue to set it up: SET_DIALOGUE one for them and "
+                "UPDATE_ENTITY their dialogue_graph_id to it"
+                for q in w.quests.values()
+                if q.giver in w.entities and q.giver not in speakers
+            ]
 
         quests, world = await step(state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest)
         patches.append(quests)

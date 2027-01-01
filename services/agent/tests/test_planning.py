@@ -83,6 +83,16 @@ QUESTS = {
                 "steps": [{"kind": "event", "target": "biggest_catch_landed"}],
             },
         },
+        {
+            "op": "SET_DIALOGUE",
+            "dialogue": {
+                "id": "diag_bram",
+                "entity_id": "area_village_bram",
+                "start_node": "hello",
+                "nodes": [{"id": "hello", "speaker": "area_village_bram", "text": "Find my lure."}],
+            },
+        },
+        {"op": "UPDATE_ENTITY", "entity_id": "area_village_bram", "dialogue_graph_id": "diag_bram"},
     ],
 }
 
@@ -300,3 +310,134 @@ async def test_build_request_with_an_incomplete_plan_asks_for_what_is_missing():
         "Before I build, I still need the main goal or first quest. Tell me, or I can pick something."
     ]
     assert (await rt.repo.get_state(pid))[0] == 0
+
+
+async def test_a_build_whose_quests_keep_waiting_on_a_flag_nothing_sets_drops_that_condition():
+    gated = {**QUESTS["ops"][2]["quest"], "requires": ["flag_earned_passage"]}
+    locked = {**QUESTS, "ops": [*QUESTS["ops"][:2], {"op": "ADD_QUEST", "quest": gated}, *QUESTS["ops"][3:]]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, locked, locked, locked],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    _, world = await rt.repo.get_state(pid)
+    assert world.quests["biggest_catch"].requires == []
+
+
+def test_dropping_flag_conditions_keeps_what_sets_flags_and_every_update():
+    from laken_agent.graph.build import without_requirements
+
+    patch = WorldPatch.model_validate(
+        {
+            "summary": "s",
+            "ops": [
+                {"op": "UPDATE_QUEST", "quest_id": "quest_a", "steps": [], "requires": ["gone", "kept"]},
+                {
+                    "op": "SET_DIALOGUE",
+                    "dialogue": {
+                        "id": "diag_inn",
+                        "entity_id": "npc",
+                        "start_node": "hello",
+                        "nodes": [
+                            {
+                                "id": "hello",
+                                "speaker": "Innkeeper",
+                                "text": "Hi",
+                                "choices": [{"text": "Work?", "requires": ["gone"], "sets": ["job_taken"]}],
+                            },
+                            {
+                                "id": "after",
+                                "speaker": "Innkeeper",
+                                "text": "Safe travels",
+                                "choices": [{"text": "Thanks", "sets": ["farewell"]}],
+                            },
+                        ],
+                        "start_when": [{"requires": ["gone"], "node": "after"}, {"requires": ["kept"], "node": "hello"}],
+                    },
+                },
+            ],
+        }
+    )
+    update, dialogue = without_requirements(patch, {"gone"}).ops
+    assert update.requires == ["kept"] and update.steps == []
+    assert dialogue.dialogue.nodes[0].choices[0].requires == []
+    assert dialogue.dialogue.nodes[0].choices[0].sets == ["job_taken"]
+    assert [w.node for w in dialogue.dialogue.start_when] == ["hello"]
+    assert [n.id for n in dialogue.dialogue.nodes] == ["hello"]
+
+
+async def test_a_plain_go_ahead_builds_the_plan_as_shown_even_if_the_model_rewords_it():
+    reworded = PlanTurn(ready_to_build=True, keeps_plan=True, player_character="Arthur, a knight", reply="Building!")
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), reworded],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    assert (await rt.repo.get_brief(pid)).player_character == FULL["player_character"]
+
+
+async def test_a_build_step_whose_output_is_unreadable_json_is_drafted_again():
+    runaway = ValueError("Exceeds the limit (4300 digits) for integer string conversion")
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, runaway, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+
+
+async def test_a_build_whose_people_keep_pointing_at_a_missing_dialogue_builds_them_without_it():
+    person = {**AREA["ops"][0]["entity"], "dialogue_graph_id": "area_village_diag_missing"}
+    broken = {**AREA, "ops": [{**AREA["ops"][0], "entity": person}]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, broken, broken, broken, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    _, world = await rt.repo.get_state(pid)
+    assert world.entities["area_village_bram"].dialogue_graph_id == "diag_bram"  # the quests gave them lines
+
+
+async def test_quests_whose_giver_has_nothing_to_say_are_drafted_again():
+    silent = {**QUESTS, "ops": QUESTS["ops"][:-2]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, silent, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    _, world = await rt.repo.get_state(pid)
+    assert world.entities["area_village_bram"].dialogue_graph_id == "diag_bram"
