@@ -78,9 +78,8 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         return r.artist
 
     drafting: set[str] = set()  # projects with a draft batch running here; a saved batch without one was cut off
-    modelling: set[tuple[str, str]] = (
-        set()
-    )  # (project, object) models being made here; a saved "running" without one was cut off
+    # (project, object) -> concept being modelled here; a saved "running" without one was cut off
+    modelling: dict[tuple[str, str], str] = {}
 
     def cut_off(pid: str, eid: str, look) -> bool:
         return bool(look and look.model and look.model.status == "running" and (pid, eid) not in modelling)
@@ -346,7 +345,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             await r.art.save(project_id, art)
         if maker:
             for i in todo:
-                modelling.add((project_id, i))
+                modelling[(project_id, i)] = art.looks[i].approved
                 spawn(run_model(r, maker, project_id, i, ents[i]))
         return {"queued": len(todo), "waiting_key": maker is None}
 
@@ -364,7 +363,8 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         try:
             await save_model(r, pid, eid, e, fid, out)
         finally:
-            modelling.discard((pid, eid))
+            if modelling.get((pid, eid)) == fid:  # a newer concept's model may have taken the slot
+                del modelling[(pid, eid)]
 
     async def save_model(r, pid: str, eid: str, e, fid: str, out: Model3D) -> None:
         async with lock(pid):
