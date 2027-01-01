@@ -25,7 +25,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
   const [restarts, setRestarts] = useState(0);
-  const focus = useRef<unknown>(null); // the studio's Show in game request, sent again when the game restarts
+  const focus = useRef<unknown>(null); // the studio's Show in game request until the game has done it (sent again after travel)
   const [map, setMap] = useState(() => new URLSearchParams(location.search).get("map"));
   const pickMap = (id: string) => {
     const url = new URL(location.href);
@@ -49,8 +49,10 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       if (e.source === parent && parent !== window && e.data?.type === "laken:focus") {
         focus.current = e.data.id ? e.data : null;
         frame.current?.contentWindow?.postMessage(e.data, "*");
+        frame.current?.focus(); // the keys play the game again, not the studio's button
       }
       if (e.source !== frame.current?.contentWindow) return;
+      if (e.data?.type === "laken:shown") focus.current = null;
       if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
       if (e.data?.type === "laken:travel" && typeof e.data.map === "string") pickMap(e.data.map);
       if (e.data?.type !== "laken:ready") return;
