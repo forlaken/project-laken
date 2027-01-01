@@ -341,8 +341,11 @@ def restore_manifest(
 
     def follow(i: Instance) -> Instance:
         """A moved entity, shifted as far as the nearest thing it stands near that kept its old spot."""
-        near, seen = world.entities[i.id].placement.near if i.id in world.entities else None, set()
-        while near in world.entities and not kept(near) and near not in seen:
+        e = world.entities.get(i.id)
+        if e is None or e.placement.position:  # exact coordinates stay exact
+            return i
+        near, seen = e.placement.near, set()
+        while near in world.entities and not kept(near) and not world.entities[near].placement.position and near not in seen:
             seen.add(near)
             near = world.entities[near].placement.near
         if not kept(near):
