@@ -6,6 +6,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     MetaData,
     PrimaryKeyConstraint,
     Table,
@@ -99,6 +100,25 @@ class Tables:
             Column("text", Text, nullable=False),
             Column("embedding", Vector(embedding_dim), nullable=False),
             PrimaryKeyConstraint("project_id", "rule_id"),
+        )
+        self.art_versions = Table(
+            "art_versions",
+            md,
+            Column("project_id", Text, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False),
+            Column("version", Integer, nullable=False),
+            Column("summary", Text, nullable=False, server_default=""),
+            Column("snapshot", JSONB, nullable=False),
+            Column("created_at", DateTime(timezone=True), server_default=func.now()),
+            PrimaryKeyConstraint("project_id", "version"),
+        )
+        self.art_files = Table(
+            "art_files",
+            md,
+            Column("id", Text, primary_key=True),
+            Column("project_id", Text, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True),
+            Column("mime", Text, nullable=False),
+            Column("data", LargeBinary, nullable=False),
+            Column("created_at", DateTime(timezone=True), server_default=func.now()),
         )
         self.props = Table(
             "props",

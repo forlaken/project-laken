@@ -1,12 +1,14 @@
 import contextlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from langchain_core.embeddings import Embeddings
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from .art import ArtStore, InMemoryArtStore, PgArtStore
 from .config import Settings
 from .db import Tables
 from .graph.build import AgentDeps, build_graph
@@ -24,6 +26,8 @@ class Runtime:
     runner: AgentRunner
     jobs: JobStore
     stack: contextlib.AsyncExitStack
+    art: ArtStore = field(default_factory=InMemoryArtStore)
+    artist: Any = None  # art.Artist, made from the settings on first use
 
     async def reindex_rules(self, project_id: str) -> None:
         """Sync semantic rule memory with the current world version (e.g. after a rollback)."""
@@ -87,7 +91,7 @@ async def build_pg_runtime(
         fast_llm=fast_llm or (gemini_chat(settings, settings.fast_model) if settings.resolved_gemini_key() else llm),
         current_game=jobs.current_game,
     )
-    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), jobs, stack)
+    return Runtime(repo, memory, AgentRunner(build_graph(deps, checkpointer)), jobs, stack, PgArtStore(engine, tables))
 
 
 def build_memory_runtime(llm, embeddings: Embeddings, max_draft_attempts: int = 3, fast_llm=None) -> Runtime:

@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     rules_model: str = "gemini-4-neon"  # translates world data and writes the game during Generate
     fast_model: str = "gemini-3.5-flash-lite"  # sorts change requests by kind (changes.py)
     chat_temperature: float | None = None
+    image_model: str = "gemini-nano-banana-3"  # draws Art-phase concepts
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
     max_draft_attempts: int = 3

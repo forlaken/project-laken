@@ -12,6 +12,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { shapeFor } from "./look.ts";
+import { dress, type Art } from "./art.ts";
 import { Prompts } from "./prompts.ts";
 import type { Instance, Manifest } from "./manifest";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
@@ -291,7 +292,7 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
-async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null) {
+async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null) {
   try {
     await RAPIER.init();
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -307,6 +308,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     addEventListener("resize", resize);
     const scene = new THREE.Scene();
     const world = buildWorld(manifest, scene, document.getElementById("tags")!);
+    const mixers = art ? await dress(scene, world.entities, art) : [];
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
     const input = makeInput(canvas);
@@ -377,7 +379,8 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       }
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
-      wireframe(scene);
+      if (art) mixers.forEach((m) => m.update(dt));
+      else wireframe(scene);
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
     });
@@ -412,6 +415,6 @@ Object.assign(window, { laken: { run, status: snapshot } });
 // other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
-    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null);
+    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null);
 });
 parent.postMessage({ type: "laken:ready" }, "*");
