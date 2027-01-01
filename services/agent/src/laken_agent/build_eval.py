@@ -11,6 +11,7 @@ from collections import Counter
 from contextvars import ContextVar
 
 from .runtime import Runtime
+from .usage import counting
 
 FINISH = "That's everything. Leave anything I haven't said open for me to decide later, and summarize the plan."
 # USD per million tokens (input, output) at list price: an estimate, for comparing runs rather than billing.
@@ -123,7 +124,9 @@ class _Collect(logging.Handler):
 
 def kind(error: str) -> str:
     """The error without its ids and numbers, so errors of one kind count together."""
-    return re.sub(r"\d+", "N", re.sub(r"'[^']*'", "X", error))[:140]
+    e = re.sub(r"\s*For further information.*", "", error)
+    e = re.sub(r"input_value=[^,\]]*", "input_value=V", e)
+    return re.sub(r"\d+", "N", re.sub(r"'[^']*'", "X", e)).replace(chr(10), " | ")[:300]
 
 
 def cost(tokens: dict[str, dict[str, int]]) -> float:
@@ -137,50 +140,45 @@ def cost(tokens: dict[str, dict[str, int]]) -> float:
 async def run_case(rt: Runtime, case: dict, plan_turns: int = 4) -> dict:
     events: list[dict] = []
     _events.set(events)
-    tokens: dict[str, dict[str, int]] = {}
     out: dict = {"name": case["name"], "status": "planning_incomplete", "events": events}
-
-    def add(result) -> None:
-        for model, usage in result.tokens.items():
-            t = tokens.setdefault(model, {})
-            for k, v in usage.items():
-                t[k] = t.get(k, 0) + v
-
-    started = time.monotonic()
-    try:
-        pid = await rt.repo.create_project(case["name"])
-        result = await rt.runner.send(pid, case["brief"])
-        add(result)
-        for _ in range(plan_turns):
-            brief = await rt.repo.get_brief(pid)
-            if brief and brief.status == "review" and brief.draft:
-                break
-            result = await rt.runner.send(pid, FINISH, result.thread_id)
-            add(result)
-        brief = await rt.repo.get_brief(pid)
-        out["plan_s"] = round(time.monotonic() - started)
-        if brief and brief.status == "review" and brief.draft:
-            building = time.monotonic()
-            result = await rt.runner.send(pid, "build it", result.thread_id)
-            add(result)
-            out["build_s"] = round(time.monotonic() - building)
-            out["status"] = (result.outcome or {}).get("status") or "replanned"
-            out["reply"] = result.replies[-1][:600] if result.replies else ""
-            if out["status"] == "committed":
-                _, world = await rt.repo.get_state(pid)
-                out["world"] = {
-                    "areas": sum(e.type == "area" for e in world.entities.values()),
-                    "entities": len(world.entities),
-                    "quests": len(world.quests),
-                    "dialogues": len(world.dialogues),
-                    "shops": len(world.shops),
-                }
-    except Exception as e:  # noqa: BLE001 - a crash is a result too: the user would see it as a 500
-        out["status"] = "crashed"
-        out["reply"] = f"{type(e).__name__}: {str(e)[:400]}"
+    with counting() as tokens:
+        try:
+            await plan_and_build(rt, case, out, plan_turns)
+        except Exception as e:  # noqa: BLE001 - a crash is a result too: the user would see it as a 500
+            out["status"] = "crashed"
+            out["reply"] = f"{type(e).__name__}: {str(e)[:400]}"
     out["tokens"] = tokens
     out["cost_usd"] = round(cost(tokens), 3)
     return out
+
+
+async def plan_and_build(rt: Runtime, case: dict, out: dict, plan_turns: int) -> None:
+    started = time.monotonic()
+    pid = await rt.repo.create_project(case["name"])
+    result = await rt.runner.send(pid, case["brief"])
+    for _ in range(plan_turns):
+        brief = await rt.repo.get_brief(pid)
+        if brief and brief.status == "review" and brief.draft:
+            break
+        result = await rt.runner.send(pid, FINISH, result.thread_id)
+    brief = await rt.repo.get_brief(pid)
+    out["plan_s"] = round(time.monotonic() - started)
+    if not (brief and brief.status == "review" and brief.draft):
+        return
+    building = time.monotonic()
+    result = await rt.runner.send(pid, "build it", result.thread_id)
+    out["build_s"] = round(time.monotonic() - building)
+    out["status"] = (result.outcome or {}).get("status") or "replanned"
+    out["reply"] = result.replies[-1][:600] if result.replies else ""
+    if out["status"] == "committed":
+        _, world = await rt.repo.get_state(pid)
+        out["world"] = {
+            "areas": sum(e.type == "area" for e in world.entities.values()),
+            "entities": len(world.entities),
+            "quests": len(world.quests),
+            "dialogues": len(world.dialogues),
+            "shops": len(world.shops),
+        }
 
 
 def summarize(results: list[dict]) -> dict:
