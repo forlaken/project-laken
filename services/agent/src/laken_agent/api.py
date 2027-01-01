@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
+from .art_api import add_art_routes
 from .auth import LOCAL_USER, TokenVerifier, User, google_verifier
 from .config import Settings
 from .graph.runner import ChatHistory, TurnResult
@@ -298,6 +299,8 @@ def create_app(
         if manifest is None:
             raise HTTPException(404, f"no manifest for job {job_id}")
         return manifest
+
+    add_art_routes(app, Project, settings)
 
     @app.get("/props/search")
     async def search_props(q: str, request: Request, _: CurrentUser, k: int = 8) -> list[dict]:

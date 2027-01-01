@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     rules_model: str = "gemini-4-neon"  # translates world data and writes the game during Generate
     fast_model: str = "gemini-3.5-flash-lite"  # sorts change requests by kind (changes.py)
     chat_temperature: float | None = None
+    image_model: str = "gemini-nano-banana-3"  # draws Art-phase concepts
+    tripo_api_key: str | None = None  # makes 3D models from approved concepts
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
     max_draft_attempts: int = 3
@@ -25,3 +27,6 @@ class Settings(BaseSettings):
 
     def resolved_gemini_key(self) -> str | None:
         return self.gemini_api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+
+    def resolved_tripo_key(self) -> str | None:
+        return self.tripo_api_key or os.environ.get("TRIPO_API_KEY")

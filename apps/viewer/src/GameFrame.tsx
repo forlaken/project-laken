@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Art } from "./art";
 import type { Manifest } from "./manifest";
 import { runtimePage } from "./runtimePage";
 
@@ -19,7 +20,7 @@ function stored<T>(use: () => T): T | null {
   }
 }
 
-export function GameFrame({ manifest }: { manifest: Manifest }) {
+export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: Art | null }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
@@ -39,12 +40,12 @@ export function GameFrame({ manifest }: { manifest: Manifest }) {
       if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
       if (e.data?.type !== "laken:ready") return;
       const save = stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"));
-      frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save }, "*");
+      frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art }, "*");
       frame.current.focus();
     };
     addEventListener("message", onMessage);
     return () => removeEventListener("message", onMessage);
-  }, [manifest, modules, saveKey]);
+  }, [manifest, modules, saveKey, art]);
   if (error) return <div className="msg">Couldn't load the game player ({error}).</div>;
   return (
     <>

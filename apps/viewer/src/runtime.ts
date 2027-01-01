@@ -12,6 +12,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { shapeFor } from "./look.ts";
+import { dress, type Art } from "./art.ts";
 import { Prompts } from "./prompts.ts";
 import type { Instance, Manifest } from "./manifest";
 import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
@@ -291,7 +292,7 @@ function ordered(modules: ModuleSpec[]): ModuleSpec[] {
   return modules.filter((m) => m.name !== "dialogue").sort((a, b) => Number(b.name === "core") - Number(a.name === "core"));
 }
 
-async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null) {
+async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, saved: Progress | null = null, art: Art | null = null) {
   try {
     await RAPIER.init();
     const canvas = document.getElementById("game") as HTMLCanvasElement;
@@ -307,6 +308,7 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     addEventListener("resize", resize);
     const scene = new THREE.Scene();
     const world = buildWorld(manifest, scene, document.getElementById("tags")!);
+    const animateArt = art ? await dress(scene, world.entities, art, renderer) : null;
     camera.position.copy(world.spawn).add(new THREE.Vector3(0, 3, 6));
     camera.lookAt(world.spawn);
     const input = makeInput(canvas);
@@ -348,6 +350,21 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     }
     const you = shared.player?.object;
     if (you) solids.push({ id: "player", at: you.position, hx: 0.35, hz: 0.35, angle: 0, height: 1.8, round: true, moves: true });
+    // The hero's model moves to the player in place of its placeholder, unless the player's body is hidden (first
+    // person). The hero's own object stays put: NPC routines may use it as a waypoint.
+    const heroId = art && you ? Object.keys(art.models).find((id) => world.entities[id]?.instance.type === "hero") : undefined;
+    const avatar = heroId && you ? new THREE.Group().add(world.entities[heroId].object.children[0]) : undefined;
+    // The player's own body stops being drawn, but its visibility stays the game's: a core may show or hide it
+    // every frame (e.g. in first person), and the model follows that.
+    const body = you ? [...you.children] : [];
+    const wear = () => {
+      if (avatar) avatar.visible = body.some((c) => c.visible);
+    };
+    if (avatar && you) {
+      body.forEach((c) => c.traverse((o) => o.layers.disableAll()));
+      wear();
+      you.add(avatar); // turns about the player's feet, keeping the model's fitted offset
+    }
     sharedState = shared;
     status.started = true;
     let last = performance.now();
@@ -377,7 +394,10 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       }
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
-      wireframe(scene);
+      if (avatar) avatar.rotation.y = (shared.player?.yaw ?? 0) + Math.PI; // the player looks down -Z at yaw 0
+      wear();
+      if (animateArt) animateArt(dt);
+      else wireframe(scene);
       placeTags(world.tags, camera);
       renderer.render(scene, camera);
     });
@@ -412,6 +432,6 @@ Object.assign(window, { laken: { run, status: snapshot } });
 // other way, game code would run with the site's origin and storage.
 addEventListener("message", (e) => {
   if (e.source === parent && parent !== window && self.origin === "null" && e.data?.type === "laken:run")
-    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null);
+    run(e.data.manifest, e.data.game ?? null, e.data.save ?? null, e.data.art ?? null);
 });
 parent.postMessage({ type: "laken:ready" }, "*");

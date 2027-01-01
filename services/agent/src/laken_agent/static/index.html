@@ -80,11 +80,31 @@
   #modal h3 { margin:0; } #modal textarea { height:110px; flex:none; }
   #signin { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; }
   #signin p { color:var(--muted); margin:0; }
+  /* studio: phases, in-studio view, art */
+  #phases { display:flex; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:99px; padding:3px; margin-left:18px; }
+  #phases button { background:transparent; color:var(--muted); border-radius:99px; padding:3px 14px; font-size:13px; }
+  #phases button.on { background:#2a3550; color:var(--text); } #phases button.art.on { background:#3a2d4d; color:#d8b4fe; }
+  #phases button:disabled { opacity:1; color:#59607a; } #phases button.done::before { content:"✓ "; color:var(--ok); }
+  #view { height:38vh; min-height:200px; display:flex; flex-direction:column; border-bottom:1px solid var(--line); background:#0b1020; }
+  #view .bar { display:flex; gap:10px; align-items:center; padding:6px 12px; font-size:12px; color:var(--muted); }
+  #view .bar .grow { flex:1; } #view iframe { flex:1; border:0; width:100%; } #view .none { flex:1; display:flex; align-items:center; justify-content:center; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; } .seg button { background:transparent; color:var(--muted); border-radius:0; padding:2px 10px; font-size:12px; }
+  .seg button.on { background:var(--line); color:var(--text); }
+  .tabs { display:flex; gap:4px; } .tabs button { background:transparent; color:var(--muted); border:1px solid var(--line); padding:2px 12px; font-size:12px; }
+  .tabs button.on { background:#2a3550; color:var(--text); } .tabs button.art.on { background:#3a2d4d; color:#d8b4fe; }
+  .thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .thumb { display:flex; flex-direction:column; gap:3px; align-items:center; }
+  .thumb img { width:128px; height:128px; object-fit:cover; border-radius:8px; border:2px solid transparent; cursor:pointer; background:#ddd; }
+  .thumb img.pick { border-color:var(--accent); } .thumb img.ok { border-color:var(--ok); }
+  .pill.art { background:#3a2d4d; color:#d8b4fe; } .pill.yours { background:#1f3340; color:#7dcfff; }
+  .sw { display:flex; gap:4px; margin:6px 0; } .sw i { width:24px; height:24px; border-radius:5px; border:1px solid var(--line); }
+  .quote { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:8px 12px; font-style:italic; }
+  .mini { width:36px; height:36px; object-fit:cover; border-radius:5px; background:#ddd; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="logo">Project Laken</h1>
+  <nav id="phases" hidden><button data-p="ideation">Ideation</button><button data-p="building">Building</button><button data-p="art" class="art">Art</button></nav>
   <span class="id" id="who" style="margin-left:auto"></span>
   <button class="secondary" id="logout" hidden>Sign out</button>
 </header>
@@ -103,6 +123,12 @@
     <div id="tree"></div>
   </aside>
   <section id="chat">
+    <div id="view" hidden>
+      <div class="bar"><span id="viewname"></span><span class="grow"></span>
+        <span class="seg"><button data-v="wire">Wireframe</button><button data-v="textured">Textured</button></span>
+        <a id="viewtab" target="_blank">Open in a new tab</a><span class="link" id="viewhide">Hide view</span></div>
+      <iframe id="viewframe" title="Game view"></iframe>
+    </div>
     <div id="head"></div>
     <div id="log"></div>
     <form id="form">
@@ -111,6 +137,8 @@
     </form>
   </section>
   <aside id="side">
+    <div id="artside" hidden></div>
+    <div id="buildside">
     <h2>Build <span class="pill" id="job">not generated</span></h2>
     <div class="actions">
       <button id="generate" disabled>Generate</button>
@@ -123,6 +151,7 @@
     <div class="note">Rolling back to a build saves a new version; nothing is deleted.</div>
     <div id="versions"></div>
     <details><summary>Plan</summary><div id="brief"></div></details>
+    </div>
   </aside>
 </main>
 <div id="modal" hidden><div class="box" id="mbox"></div></div>
@@ -189,7 +218,7 @@ function statusOf(p) { return jobActive && p.status === "waiting" ? "generating"
 // Games home: every game as a card with its status; open one or start a new one.
 async function showHome() {
   clearTimeout(jobTimer);
-  $("workspace").hidden = true; $("home").hidden = false;
+  $("workspace").hidden = true; $("home").hidden = false; $("phases").hidden = true;
   state.home = true; save();
   const games = await api("/projects");
   const label = {planning: "Planning", generating: "Generating", ready: "Ready", failed: "Last build failed", "not generated": "Not generated yet"};
@@ -212,6 +241,7 @@ async function newGame() {
 // Sidebar: the Whole game chat, then each group's parts (world parts nested under what they're placed near),
 // then chats about parts since removed.
 function renderTree() {
+  if (phase() === "art") return renderArtTree();
   const tree = $("tree");
   tree.replaceChildren();
   const row = (label, open, active, depth, dot, count) => {
@@ -263,6 +293,7 @@ function section(title, items) {
 }
 // The open chat's header card: what the part is and its status, settings, requests, and changes from other chats.
 function renderHead() {
+  if (phase() === "art") return renderArtHead();
   const head = $("head");
   head.replaceChildren();
   const id = currentThread();
@@ -278,6 +309,7 @@ function renderHead() {
     head.append(el("div", "kind", p.kind));
     const t = el("div", "title");
     t.append(el("b", "", p.name), el("span", "pill " + statusOf(p), STATUS[statusOf(p)]));
+    if (p.group === "world" && art && artObj(p.topic)) t.append(tabs(p));
     if (p.group !== "game") { const rm = el("button", "danger small", "Remove"); rm.onclick = () => removePart(p); t.append(rm); }
     head.append(t, el("div", "desc", p.description || ""));
     if (p.facts.length) head.append(facts(p.facts));
@@ -368,7 +400,8 @@ async function refresh() {
   // the Whole game chat is the first main chat, also when this browser hasn't opened it before
   const main = chats.find(c => !isPart(c.thread_id));
   if (!state.thread && main) { state.thread = main.thread_id; save(); if (!state.chat) loadChat(); }
-  renderTree(); renderHead(); renderSide(builds, world.version);
+  renderPhases(); renderTree(); renderHead(); renderSide(builds, world.version);
+  if (brief.status === "built") refreshArt(true).catch(() => {});
   refreshJob();
 }
 
@@ -378,6 +411,7 @@ async function refreshJob() {
   const pid = state.pid;
   const job = await api(project("/jobs/latest"));
   if (pid !== state.pid || state.home) return;
+  lastJob = job; renderView();
   const was = jobActive;
   jobActive = !!job && (job.status === "queued" || job.status === "running");
   const label = !job ? "not generated" : jobActive ? "generating" : job.status === "done" ? "build " + (gameInfo.version || 1) : "failed";
@@ -513,6 +547,8 @@ async function submit(value, label) {
 
 // Shows the open chat's messages from the server, and the question or confirmation it waits on.
 async function loadChat() {
+  if (phase() === "art") return loadArtChat();
+  $("input").placeholder = "Ask for a change to this or any other part… (Enter to send, Shift+Enter for a new line)";
   const id = currentThread();
   $("log").replaceChildren(); // drop the last chat's buttons at once, so they can't act on this one
   actionBar = null;
@@ -534,11 +570,289 @@ function openChat(chat) {
 function start() {
   state.home = false; save();
   $("home").hidden = true; $("workspace").hidden = false;
-  parts = []; chats = []; brief = {}; gameInfo = {requests: []};
+  parts = []; chats = []; brief = {}; gameInfo = {requests: []}; art = null; lastJob = null; clearTimeout(artTimer);
+  $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank";
   $("gamename").textContent = "";
   pending = null;
+  refresh().then(() => loadChat().catch((e) => add("system", "Error: " + e.message)),
+    (e) => e.message.startsWith("404") ? showHome() : add("system", "Error: " + e.message));
+}
+
+// --- Studio: Ideation → Building ⇄ Art. Art is stored per object and never changes size, position or collision.
+let art = null, lastJob = null, artTimer = null, pick = null;
+const ART_GROUPS = [["Characters", ["hero", "npc", "creature"]], ["Buildings", ["landmark"]], ["Props and items", ["prop", "item"]]];
+const ART_STATUS = {ok: ["built", "has a model"], approved: ["waiting", "approved, no model yet"], concept: ["waiting", "concept to approve"],
+  drafted: ["waiting", "draft"], review: ["failed", "type changed: review"], empty: [null, "no look yet"]};
+function phase() { return brief.status !== "built" ? "ideation" : state.phase === "art" ? "art" : "building"; }
+function setPhase(p) {
+  if (brief.status !== "built" || p === "ideation") return;
+  state.phase = p; save();
+  $("artside").hidden = p !== "art"; $("buildside").hidden = p === "art";
+  renderPhases(); renderView(); renderTree(); renderHead();
   loadChat().catch((e) => add("system", "Error: " + e.message));
-  refresh().catch((e) => e.message.startsWith("404") ? showHome() : add("system", "Error: " + e.message));
+  if (p === "art") refreshArt();
+}
+function renderPhases() {
+  const p = phase(), built = brief.status === "built";
+  $("phases").hidden = false;
+  document.querySelectorAll("#phases button").forEach(b => {
+    b.classList.toggle("on", b.dataset.p === p);
+    b.classList.toggle("done", b.dataset.p === "ideation" && built);
+    b.disabled = b.dataset.p === "ideation" ? true : !built;
+    b.title = b.dataset.p === "ideation" ? (built ? "Plan approved; the world is built from it" : "Planning the game")
+      : built ? "" : "Approve the plan first";
+  });
+  $("artside").hidden = p !== "art"; $("buildside").hidden = p === "art";
+}
+// The game view inside the studio: the latest build, as wireframe (Building) or textured with approved art.
+function renderView() {
+  const done = lastJob && lastJob.status === "done";
+  $("view").hidden = !done;
+  if (!done) return;
+  $("viewframe").hidden = !!state.hideView; $("view").style.height = state.hideView ? "auto" : "";
+  $("viewhide").textContent = state.hideView ? "Show view" : "Hide view";
+  const look = state.view || (phase() === "art" ? "textured" : "wire");
+  document.querySelectorAll("#view .seg button").forEach(b => b.classList.toggle("on", b.dataset.v === look));
+  const q = {project: state.pid, job: lastJob.id};
+  if (look === "textured") q.view = "textured";
+  const src = "/play/?" + new URLSearchParams(q) + (look === "textured" && art ? "&art=" + art.version : "");
+  $("viewname").textContent = "Build " + (gameInfo.version || 1) + " · " + (look === "textured" ? "textured" : "wireframe");
+  $("viewtab").href = src;
+  if ($("viewframe").dataset.src !== src) { $("viewframe").dataset.src = src; $("viewframe").src = src; }
+}
+function artObj(id) { return art && art.objects.find(o => o.topic === baseOf(id)); }
+function fileUrl(f) { return project("/art/files/" + f); }
+function renderArtTree() {
+  const tree = $("tree");
+  tree.replaceChildren();
+  const row = (label, open, active, dot, extra) => {
+    const r = el("div", "row" + (active ? " active" : ""));
+    const d = el("span", "dot " + (dot || "")); r.append(d, el("span", "n", label));
+    if (extra) r.append(extra);
+    r.onclick = open; tree.appendChild(r); return r;
+  };
+  row("Art direction", () => openChat(null), !state.chat, art && art.guide && art.guide.approved ? "built" : "waiting");
+  if (!art) return;
+  tree.appendChild(el("div", "note", "Dot: green has a model, yellow in progress, grey no look yet")).style.padding = "4px 6px";
+  for (const [title, types] of ART_GROUPS) {
+    const mine = art.objects.filter(o => types.includes(o.type));
+    if (!mine.length) continue;
+    tree.appendChild(el("h2", "", title));
+    mine.forEach(o => {
+      const [dot, label] = ART_STATUS[o.status];
+      const r = row(o.name, () => openChat(o.topic), baseOf(state.chat) === o.topic, dot, o.yours ? el("span", "pill yours", "yours") : null);
+      r.title = label;
+    });
+  }
+  tree.appendChild(el("div", "note", "Areas, mechanics and quests have no model, so they're only in Building.")).style.padding = "10px 6px";
+}
+function tabs(o) {
+  const t = el("span", "tabs"), p = phase();
+  [["building", "Build"], ["art", "Art"]].forEach(([k, n]) => {
+    const b = el("button", (k === "art" ? "art " : "") + (p === k ? "on" : ""), n);
+    b.onclick = () => setPhase(k); t.append(b);
+  });
+  return t;
+}
+function renderArtHead() {
+  const head = $("head"), o = artObj(state.chat);
+  head.replaceChildren();
+  if (!o) {
+    head.append(el("div", "kind", "Art direction"));
+    const t = el("div", "title"); t.append(el("b", "", brief.title || state.name || "Untitled game"),
+      el("span", "pill " + (art && art.guide && art.guide.approved ? "built" : "waiting"), art && art.guide && art.guide.approved ? "style guide approved" : "style guide not approved"));
+    head.append(t, el("div", "desc", art && art.style ? "Your art style, from the plan: " + art.style : "Your plan has no art style yet. Describe the look you want below; nothing gets a look until you choose one."));
+    return;
+  }
+  head.append(el("div", "kind", o.type + (o.yours ? " · from your story" : "")));
+  const t = el("div", "title"); t.append(el("b", "", o.name), el("span", "pill " + (ART_STATUS[o.status][0] || ""), ART_STATUS[o.status][1]));
+  if (o.yours) t.append(el("span", "pill yours", "yours"));
+  t.append(tabs(o));
+  head.append(t, el("div", "desc", o.look && o.look.description ? o.look.description : "No look yet."));
+  if (o.look && o.look.model) head.append(facts([["3D model", {waiting_key: "waiting for a 3D generator key", running: "being made by " + o.look.model.provider + " (1–5 min)", done: "made by " + o.look.model.provider + (o.look.model.cost != null ? " for $" + o.look.model.cost.toFixed(2) : ""), failed: "failed: " + o.look.model.error}[o.look.model.status]]]));
+}
+function artMsg(m, o) {
+  const box = el("div");
+  if (m.images.length) {
+    const th = el("div", "thumbs");
+    m.images.forEach(f => {
+      const c = el("div", "thumb"), img = el("img");
+      img.src = fileUrl(f); img.title = "Click to pick this one for the next change";
+      if (o && o.look && o.look.approved === f) img.classList.add("ok");
+      if (pick === f) img.classList.add("pick");
+      img.onclick = () => { pick = pick === f ? null : f; document.querySelectorAll(".thumb img").forEach(i => i.classList.toggle("pick", i.src.endsWith("/" + pick))); };
+      c.append(img);
+      if (o && m.role !== "system" && (!o.look || o.look.approved !== f)) {
+        const a = el("span", "link", "Approve"); a.onclick = () => approveLook(o, f); c.append(a);
+      }
+      th.append(c);
+    });
+    box.append(th);
+  }
+  add(m.role === "system" ? "system" : m.role, m.text, m.images.length ? box : undefined);
+}
+async function loadArtChat() {
+  $("input").placeholder = state.chat ? "Describe how it should look, or what to change… (Enter to send)" : "Describe your art style, or what to change in the guide… (Enter to send)";
+  $("log").replaceChildren(); actionBar = null; pending = null; pick = null;
+  if (!art) await refreshArt(true);
+  const o = artObj(state.chat);
+  if (!o) {
+    if (!art.guide) add("director", art.style ? "Your plan's art style is \u201c" + art.style + "\u201d. I'll turn it into a style guide (palette, rendering and shapes) that every concept and model follows. Say \u201cgo\u201d, or tell me anything to add." : "Your plan has no art style yet, and nothing gets a default one. Describe the look you want, e.g. \u201chand-painted watercolor, muted coastal colours\u201d.");
+    art.guide_chat.forEach(m => artMsg(m, null));
+    if (art.guide && !art.guide.approved) {
+      const bar = el("div", "actions"), ok = el("button", "", "Approve style guide");
+      ok.onclick = async () => { await api(project("/art/style"), {approve: true}); await refreshArt(true); await loadChat(); drawWaiting(); };
+      bar.append(ok); add("director", "Approve it to start on looks, or tell me what to change.", bar);
+    }
+    return;
+  }
+  if (!art.guide || !art.guide.approved) { guideGate(o); return; }
+  const chat = o.look ? o.look.chat : [];
+  if (!chat.length) add("director", o.yours ? o.name + " is from your story, so the look is yours to describe. How should " + o.name + " look?" : o.name + " has no look yet. Describe it, or use \u201cDraft looks for the rest\u201d in the Art panel and review the draft.");
+  chat.forEach(m => artMsg(m, o));
+  if (o.look && o.look.model && o.look.model.status === "running") add("system", "Making the 3D model…").classList.add("typing");
+}
+// Looks asked for before the style guide is approved wait here (game -> object -> description), and are drawn
+// once the guide is approved, from whichever chat approves it.
+const waitingLooks = {};
+async function drawWaiting() {
+  const pid = state.pid, waiting = waitingLooks[pid] || {};
+  delete waitingLooks[pid];
+  const ids = Object.keys(waiting);
+  if (!ids.length) return;
+  const typing = add("system", "Drawing concepts for " + ids.length + " waiting look" + (ids.length > 1 ? "s" : "") + "… (about 15 seconds each)"); typing.classList.add("typing");
+  const failed = [];
+  let built = false;
+  for (const id of ids) {
+    try {
+      const res = await api("/projects/" + pid + "/art/looks/" + id + "/chat", {text: waiting[id]});
+      if (res.build) { await api("/projects/" + pid + "/chat", {message: res.build, thread_id: res.topic}); built = true; }
+    } catch (e) { failed.push(id + ": " + e.message); }
+  }
+  typing.remove();
+  if (state.pid !== pid) return;
+  if (built) await refresh();
+  await refreshArt(true);
+  if (phase() === "art") await loadChat();
+  failed.forEach(f => add("system", "Error: " + f));
+}
+function guideGate(o) {
+  if (!art.style) { add("director", "Your plan has no art style yet, and nothing gets a default one. Choose one in Art direction first, then describe " + o.name + " here."); return; }
+  const waiting = (waitingLooks[state.pid] || {})[o.id];
+  if (waiting) add("user", waiting);
+  if (!art.guide) {
+    add("director", "Every concept follows a style guide made from your plan's art style (“" + art.style + "”). Describe how " + o.name + " should look, and I'll write the guide for you to approve, then draw.");
+    return;
+  }
+  const bar = el("div", "actions"), ok = el("button", "", waiting ? "Approve style guide and draw" : "Approve style guide");
+  ok.onclick = async () => {
+    ok.disabled = true;
+    await api(project("/art/style"), {approve: true});
+    await refreshArt(true);
+    await loadChat();
+    drawWaiting();
+  };
+  bar.append(ok);
+  add("director", "Style guide: " + art.guide.shader + ", palette " + art.guide.palette.join(" ") + ". " + art.guide.notes + " Approve it" + (waiting ? " and I'll draw " + o.name + " from your description" : " to start on looks") + ", or change it in Art direction.", bar);
+}
+async function approveLook(o, f) {
+  await api(project("/art/looks/" + o.id + "/approve"), {file: f});
+  await api(project("/art/models"), {ids: [o.id]});
+  await refreshArt(true); await loadChat();
+}
+async function artSubmit(v) {
+  $("send").disabled = true;
+  add("user", v);
+  const o = artObj(state.chat), chat = state.chat;
+  const gated = o && (!art.guide || !art.guide.approved);
+  const typing = add("system", o && !gated ? "Drawing concepts… (about 15 seconds)" : "Writing the style guide…"); typing.classList.add("typing");
+  let failed = null;
+  try {
+    if (gated) {
+      if (!art.style) throw new Error("choose an art style in Art direction first");
+      (waitingLooks[state.pid] = waitingLooks[state.pid] || {})[o.id] = v;
+      if (!art.guide) await api(project("/art/style"), {feedback: null});
+    } else if (!o) {
+      const go = /^(go|ok|okay|yes|sure)\W*$/i.test(v);
+      await api(project("/art/style"), art.style ? {feedback: go ? null : v} : {style: v});
+    } else {
+      const res = await api(project("/art/looks/" + o.id + "/chat"), {text: v, pick});
+      if (res.build) { await api(project("/chat"), {message: res.build, thread_id: res.topic}); await refresh(); }
+    }
+  } catch (e) { failed = e; }
+  typing.remove();
+  $("send").disabled = false;
+  await refreshArt(true);
+  if (state.chat === chat && phase() === "art") await loadChat();
+  if (failed) add("system", "Error: " + failed.message);
+}
+function renderArtSide() {
+  const side = $("artside");
+  side.replaceChildren();
+  if (!art) return;
+  const g = art.guide;
+  side.append(el("h2", "", "Art style"));
+  side.lastChild.append(el("span", "pill", art.style ? "from your plan" : "not chosen"));
+  side.append(art.style ? el("div", "quote", art.style) : el("div", "note", "No art style yet. Choose one in Art direction; nothing gets a default look."));
+  if (g) {
+    const h = el("h2", "", "Style guide"); h.append(el("span", "pill " + (g.approved ? "built" : "waiting"), g.approved ? "approved" : "waiting for you"));
+    const sw = el("div", "sw"); g.palette.forEach(c => { const i = el("i"); i.style.background = c; i.title = c; sw.append(i); });
+    side.append(h, sw, facts([["Rendering", g.shader]]), el("div", "note", g.notes));
+  }
+  const steps = el("div", "note", "1. Describe it in its Art chat, or have the director draft it.\n2. Gemini draws concepts in your style.\n3. You approve one.\n4. A 3D generator makes the model, fitted to the object's size.");
+  steps.style.whiteSpace = "pre-wrap";
+  side.append(el("h2", "", "How a look is made"), steps);
+  const n = s => art.objects.filter(o => s.includes(o.status)).length;
+  const h = el("h2", "", "Progress"); h.append(el("span", "pill art", n(["ok"]) + " of " + art.objects.length + " have a model"));
+  side.append(h, facts([["Approved", n(["approved", "ok"])], ["To approve", n(["concept", "drafted"])], ["No look yet", n(["empty"])]]));
+  const bar = el("div", "actions"); bar.style.flexWrap = "wrap";
+  const rest = art.objects.filter(o => o.status === "empty" && !o.yours).length;
+  const draft = el("button", "secondary small", art.batch ? "Drafting " + art.batch.done + " of " + art.batch.total + "…" : "Draft looks for the rest (" + rest + ")");
+  draft.disabled = !g || !g.approved || !!art.batch || !rest;
+  draft.title = "The director drafts looks for townsfolk, buildings and props, not your story characters";
+  draft.onclick = async () => { await api(project("/art/drafts"), {}); refreshArt(true); };
+  const drafts = art.objects.filter(o => o.look && o.look.by === "director" && o.look.concepts.length && !o.look.approved);
+  const okAll = el("button", "secondary small", "Approve all drafts (" + drafts.length + ")");
+  okAll.disabled = !drafts.length;
+  okAll.onclick = async () => { await api(project("/art/drafts/approve"), {}); refreshArt(true); };
+  const ready = art.objects.filter(o => ["approved", "review"].includes(o.status) && !(o.look.model && o.look.model.status === "running"));
+  const make = el("button", "small", "Make " + ready.length + " 3D model" + (ready.length === 1 ? "" : "s"));
+  make.disabled = !ready.length;
+  make.onclick = async () => { const r = await api(project("/art/models"), {}); if (r.waiting_key) alert("Approved. No 3D generator is connected, so these wait until a Tripo API key is set."); refreshArt(true); };
+  bar.append(draft, okAll, make); side.append(bar);
+  const making = art.objects.filter(o => o.look && o.look.model && o.look.model.status === "running");
+  if (making.length) side.append(el("div", "note typing", "Making 3D models: " + making.map(o => o.name).join(", ") + "… They show in the textured view when ready."));
+  if (art.objects.some(o => o.look && o.look.model && o.look.model.status === "waiting_key")) side.append(el("div", "note", "Models are waiting for a Tripo API key."));
+  if (drafts.length) {
+    side.append(el("h2", "", "Drafts to review"));
+    drafts.forEach(o => {
+      const r = el("div", "ver"), img = el("img", "mini"); img.src = fileUrl(o.look.concepts[o.look.concepts.length - 1]);
+      const x = el("span", "x link", o.name); x.onclick = () => openChat(o.topic);
+      r.append(img, x); side.append(r);
+    });
+  }
+  side.append(el("h2", "", "Art versions"));
+  if (!art.versions.length) side.append(el("div", "empty", "Nothing approved yet."));
+  art.versions.slice().reverse().forEach((v, i) => {
+    const r = el("div", "ver"); r.append(el("span", "x", "Art v" + v.version + ": " + v.summary));
+    if (i === 0) r.append(el("span", "pill built", "current"));
+    else { const b = el("button", "secondary small", "Roll back"); b.onclick = async () => { if (confirm("Restore the looks from art version " + v.version + "? This saves a new version.")) { await api(project("/art/rollback"), {version: v.version}); refreshArt(true); } }; r.append(b); }
+    side.append(r);
+  });
+}
+async function refreshArt(quiet) {
+  clearTimeout(artTimer);
+  const pid = state.pid;
+  const a = await api(project("/art"));
+  if (pid !== state.pid) return;
+  const changed = !art || art.version !== a.version;
+  art = a;
+  if (phase() === "art") {
+    renderArtSide(); renderArtTree(); renderArtHead(); renderView();
+    if (changed && !quiet && !$("send").disabled) loadChat();
+  }
+  const busy = art.batch || art.objects.some(o => o.look && o.look.model && o.look.model.status === "running");
+  if (busy) artTimer = setTimeout(() => refreshArt(false), 3000);
 }
 
 async function boot() {
@@ -586,11 +900,14 @@ async function signIn() {
   };
 }
 
-$("form").onsubmit = (e) => { e.preventDefault(); const v = $("input").value.trim(); if (v && !$("send").disabled) { $("input").value = ""; submit(v); } };
+$("form").onsubmit = (e) => { e.preventDefault(); const v = $("input").value.trim(); if (v && !$("send").disabled) { $("input").value = ""; phase() === "art" ? artSubmit(v) : submit(v); } };
 $("input").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } };
 $("newgame").onclick = newGame;
 $("back").onclick = $("logo").onclick = () => { if (me) showHome(); };
 $("generate").onclick = generate;
+document.querySelectorAll("#phases button").forEach(b => b.onclick = () => setPhase(b.dataset.p));
+document.querySelectorAll("#view .seg button").forEach(b => b.onclick = () => { state.view = b.dataset.v; save(); renderView(); });
+$("viewhide").onclick = () => { state.hideView = !state.hideView; save(); renderView(); };
 $("modal").onclick = (e) => { if (e.target === $("modal")) $("modal").hidden = true; };
 $("logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
 boot().catch((e) => { document.body.append("Error: " + e.message); });
