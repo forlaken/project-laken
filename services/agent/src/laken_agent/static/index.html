@@ -574,8 +574,8 @@ function start() {
   $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank";
   $("gamename").textContent = "";
   pending = null;
-  loadChat().catch((e) => add("system", "Error: " + e.message));
-  refresh().catch((e) => e.message.startsWith("404") ? showHome() : add("system", "Error: " + e.message));
+  refresh().then(() => loadChat().catch((e) => add("system", "Error: " + e.message)),
+    (e) => e.message.startsWith("404") ? showHome() : add("system", "Error: " + e.message));
 }
 
 // --- Studio: Ideation → Building ⇄ Art. Art is stored per object and never changes size, position or collision.
