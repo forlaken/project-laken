@@ -2,6 +2,7 @@
  * The fixed NPC system: characters with a behavior (world data, see Behavior in schema.py) stand, wander, walk
  * routes or follow the player, by a daily schedule on the game clock, and change once quest or dialogue flags
  * are set. They stop and face the player who comes close or talks to them, and say a short line in passing.
+ * They walk paths around buildings, props and water (collision.ts) and don't walk through anyone.
  */
 import * as THREE from "three";
 import type { Behavior, Routine } from "./manifest";
@@ -45,6 +46,9 @@ interface Npc {
   home: THREE.Vector3;
   plan: string; // what `doing` returned last, to restart its routine when that changes
   target: THREE.Vector3 | null;
+  path: THREE.Vector3[]; // waypoints to target
+  pathTo: THREE.Vector3 | null; // the target the path was found for
+  stuck: number; // seconds without getting anywhere
   wait: number;
   leg: number;
   said: number;
@@ -53,11 +57,26 @@ interface Npc {
 export function startNpcs(game: Shared, ui: Ui, flags: () => string[], talking: () => string | null, dayMinutes = 10) {
   const npcs: Npc[] = Object.values(game.entities)
     .filter((e) => e.instance.behavior && (e.instance.type === "npc" || e.instance.type === "creature"))
-    .map((e) => ({ id: e.instance.id, name: e.instance.name, b: e.instance.behavior!, object: e.object, home: e.object.position.clone(), plan: "", target: null, wait: 0, leg: 0, said: -SAY_EVERY }));
+    .map((e) => ({ id: e.instance.id, name: e.instance.name, b: e.instance.behavior!, object: e.object, home: e.object.position.clone(), plan: "", target: null, path: [], pathTo: null, stuck: 0, wait: 0, leg: 0, said: -SAY_EVERY }));
   const timed = npcs.some((n) => n.b.schedule?.length);
   const where = (id: string | null | undefined, n: Npc) => game.entities[id ?? ""]?.object.position ?? n.home;
   let clock = 0;
   let hour = START_HOUR;
+
+  /** One step along a path to `goal`; true once there. */
+  const go = (n: Npc, goal: THREE.Vector3, step: number, dt: number): boolean => {
+    const pos = n.object.position;
+    if (!n.pathTo || n.pathTo.distanceToSquared(goal) > 1) [n.path, n.pathTo] = [game.findPath(pos, goal), goal.clone()];
+    while (n.path.length && Math.hypot(n.path[0].x - pos.x, n.path[0].z - pos.z) < 0.3) n.path.shift();
+    const next = n.path[0];
+    if (!next) return true;
+    const [x, z] = [pos.x, pos.z];
+    if (walk(pos, next, step)) [pos.x, pos.z] = [next.x, next.z];
+    game.collide(pos, 0.35, n.id);
+    n.object.rotation.y = Math.atan2(next.x - x, next.z - z);
+    n.stuck = Math.hypot(pos.x - x, pos.z - z) < step * 0.2 ? n.stuck + dt : 0;
+    return false;
+  };
 
   const act = (n: Npc, dt: number, player: THREE.Vector3 | undefined) => {
     const now = doing(n.b, hour, flags());
@@ -86,10 +105,13 @@ export function startNpcs(game: Shared, ui: Ui, flags: () => string[], talking: 
     }
     if (!n.target) return;
     const speed = (n.b.speed ?? 1.4) * (activity === "follow" && near > 8 ? 2.5 : 1);
-    const goal = n.target.clone();
-    if (!walk(n.object.position, goal, speed * dt)) face(goal);
-    else if (activity === "patrol") n.leg++;
-    else if (activity === "wander") [n.target, n.wait] = [null, 2 + Math.random() * 4];
+    const there = go(n, n.target, speed * dt, dt);
+    const blocked = n.stuck > 2; // e.g. a crowd in the way: give up on this leg, or find a new path
+    if (blocked) [n.stuck, n.pathTo] = [0, null];
+    if (there || blocked) {
+      if (activity === "patrol") n.leg++;
+      else if (activity === "wander") [n.target, n.wait] = [null, 2 + Math.random() * 4];
+    }
     n.object.position.y = game.heightAt(n.object.position.x, n.object.position.z);
   };
 

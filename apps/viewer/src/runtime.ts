@@ -18,6 +18,7 @@ import { groundsOf, heightAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
 import { startNpcs } from "./npcs";
+import { type Solid, findPath, floorAt, navGrid, pushOut, sight, solidsOf } from "./collision.ts";
 import { type Story, startStory } from "./story";
 
 /** An entity from the world data and the wireframe placeholder standing for it (hidden for the hero). */
@@ -65,6 +66,11 @@ export interface Shared {
   mode: string; // what controls the player: "walking", or the id of the mechanic in use
   player?: { object: THREE.Object3D; velocity: THREE.Vector3; onGround: boolean; yaw: number }; // set by core
   story?: Story; // fixed: emit(event) completes quest steps waiting for that event; flags lists the world's flags
+  solids: Solid[]; // buildings, props and characters (and the player, once core set it), see collision.ts
+  collide(p: THREE.Vector3, radius: number, skip?: string): boolean; // pushes p out of solids; true if it hit any
+  floorAt(x: number, z: number, y: number): number; // the ground, or the top of what feet at y stand on
+  sight(from: THREE.Vector3, to: THREE.Vector3): number; // how much of the line is clear of walls and hills, 0..1
+  findPath(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3[]; // waypoints around buildings and water
   [shared: string]: unknown; // whatever a module shares under its name
 }
 
@@ -188,7 +194,9 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement)
   }
   const [sx, , sz] = hero?.position ?? zone.spawn;
   const spawn = new THREE.Vector3(sx, height(sx, sz), sz);
-  return { zone, height, entities, spawn, tags };
+  const lakes = ground.features.flatMap((f, i) => (f.kind === "lake" ? [{ f, level: ground.levels[i] }] : []));
+  const water = (x: number, z: number) => lakes.some(({ f, level }) => Math.hypot(x - f.points[0].x, z - f.points[0].z) < f.width && height(x, z) < level);
+  return { zone, height, entities, spawn, tags, water };
 }
 
 /** A name tag: the entity it follows (characters move), its height above it, the tag, and whether it's an area's. */
@@ -303,9 +311,15 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     camera.lookAt(world.spawn);
     const input = makeInput(canvas);
     const ui = makeHud(hud);
+    const solids = solidsOf(world.entities);
+    const nav = navGrid(world.zone.terrain.size, solids, world.water);
     const shared: Shared = {
       THREE, RAPIER, scene, camera, manifest, zone: world.zone, heightAt: world.height, entities: world.entities,
-      spawn: world.spawn, input, ui: ui.ui("core"), mode: "walking",
+      spawn: world.spawn, input, ui: ui.ui("core"), mode: "walking", solids,
+      collide: (p, radius, skip) => pushOut(p, radius, solids, skip),
+      floorAt: (x, z, y) => floorAt(x, z, y, solids, world.height),
+      sight: (from, to) => sight(from, to, solids, world.height),
+      findPath: (from, to) => findPath(nav, from, to).map((p) => new THREE.Vector3(p.x, world.height(p.x, p.z), p.z)),
     };
     story = shared.story = startStory(shared, ui.ui("dialogue"), saved, (progress) => parent.postMessage({ type: "laken:save", progress }, "*"));
     npcs = startNpcs(shared, ui.ui("npcs"), () => story?.flags ?? [], () => story?.talking ?? null);
@@ -332,6 +346,8 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
         throw new Error(`${m.name}: ${(e as Error)?.stack || e}`);
       }
     }
+    const you = shared.player?.object;
+    if (you) solids.push({ id: "player", at: you.position, hx: 0.35, hz: 0.35, angle: 0, height: 1.8, round: true, moves: true });
     sharedState = shared;
     status.started = true;
     let last = performance.now();
