@@ -239,11 +239,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             if not look or body.file not in look.concepts:
                 raise HTTPException(400, "approve one of this object's concepts")
             look.approved, look.fit, look.model = body.file, e.type, None
-            look.chat.append(
-                Message(
-                    role="system", text="Concept approved. Make its 3D model from the Art panel.", images=[body.file]
-                )
-            )
+            look.chat.append(Message(role="system", text="Concept approved.", images=[body.file]))
             await r.art.save(project_id, art, f"{e.name}: concept approved")
         return {"version": art.version}
 
@@ -342,6 +338,14 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 art.looks[i].model = Model3D(
                     status="running" if maker else "waiting_key", provider=maker and maker.name
                 )
+                art.looks[i].chat.append(
+                    Message(
+                        role="system",
+                        text=f"Making its 3D model with {maker.name} (usually 2–5 minutes). I'll post here when it's ready."
+                        if maker
+                        else "Its 3D model waits until a 3D generator key is set.",
+                    )
+                )
             await r.art.save(project_id, art)
         if maker:
             for i in todo:
@@ -374,7 +378,14 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
                 look.model = out
                 done = out.status == "done"
                 look.chat.append(
-                    Message(role="system", text="3D model made." if done else f"3D model failed: {out.error}")
+                    Message(
+                        role="system",
+                        text=f"3D model ready, made by {out.provider}"
+                        + (f" for ${out.cost:.2f}" if out.cost is not None else "")
+                        + ". It's in the textured view now."
+                        if done
+                        else f"3D model failed: {out.error}. Use Make 3D models in the Art panel to try again.",
+                    )
                 )
                 await r.art.save(pid, art, f"{e.name}: 3D model" if done else "")
 

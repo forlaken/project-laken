@@ -710,6 +710,7 @@ async function loadArtChat() {
   const chat = o.look ? o.look.chat : [];
   if (!chat.length) add("director", o.yours ? o.name + " is from your story, so the look is yours to describe. How should " + o.name + " look?" : o.name + " has no look yet. Describe it, or use \u201cDraft looks for the rest\u201d in the Art panel and review the draft.");
   chat.forEach(m => artMsg(m, o));
+  if (o.look && o.look.model && o.look.model.status === "running") add("system", "Making the 3D model…").classList.add("typing");
 }
 // Looks asked for before the style guide is approved wait here (game -> object -> description), and are drawn
 // once the guide is approved, from whichever chat approves it.
@@ -756,7 +757,8 @@ function guideGate(o) {
 }
 async function approveLook(o, f) {
   await api(project("/art/looks/" + o.id + "/approve"), {file: f});
-  await refreshArt(true); loadChat();
+  await api(project("/art/models"), {ids: [o.id]});
+  await refreshArt(true); await loadChat();
 }
 async function artSubmit(v) {
   $("send").disabled = true;
@@ -818,6 +820,8 @@ function renderArtSide() {
   make.disabled = !ready.length;
   make.onclick = async () => { const r = await api(project("/art/models"), {}); if (r.waiting_key) alert("Approved. No 3D generator is connected, so these wait until a Tripo API key is set."); refreshArt(true); };
   bar.append(draft, okAll, make); side.append(bar);
+  const making = art.objects.filter(o => o.look && o.look.model && o.look.model.status === "running");
+  if (making.length) side.append(el("div", "note typing", "Making 3D models: " + making.map(o => o.name).join(", ") + "… They show in the textured view when ready."));
   if (art.objects.some(o => o.look && o.look.model && o.look.model.status === "waiting_key")) side.append(el("div", "note", "Models are waiting for a Tripo API key."));
   if (drafts.length) {
     side.append(el("h2", "", "Drafts to review"));
