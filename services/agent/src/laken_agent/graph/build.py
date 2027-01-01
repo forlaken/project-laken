@@ -296,6 +296,8 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 errors = [f"output did not match the WorldPatch schema: {e}"]
             except PatchError as e:
                 errors = e.errors
+            except ValueError as e:  # output JSON can't read at all, e.g. a runaway number thousands of digits long
+                errors = [f"output was not valid JSON: {str(e)[:200]}"]
             if not errors:
                 return patch, after
         unset: set[str] = set()

@@ -378,3 +378,19 @@ async def test_a_plain_go_ahead_builds_the_plan_as_shown_even_if_the_model_rewor
     result = await rt.runner.send(pid, "build it", first.thread_id)
     assert result.outcome["status"] == "committed"
     assert (await rt.repo.get_brief(pid)).player_character == FULL["player_character"]
+
+
+async def test_a_build_step_whose_output_is_unreadable_json_is_drafted_again():
+    runaway = ValueError("Exceeds the limit (4300 digits) for integer string conversion")
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, runaway, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
