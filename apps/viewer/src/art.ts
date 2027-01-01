@@ -128,7 +128,7 @@ export async function dress(
         });
       model.scale.set(s, s * v.height, s);
       model.position.set(-centre.x * s, -box.min.y * s * v.height, -centre.z * s);
-      e.object.remove(placeholder);
+      e.object.remove(...e.object.children); // a building's placeholder is walls, roof and door
       e.object.add(model);
       if (gltf.animations.length) tickers.push(animate(gltf.scene, gltf.animations));
     } catch {
