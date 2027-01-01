@@ -730,7 +730,7 @@ function artMsg(m, o) {
   }
   const lib = (o && m.library) || [];
   if (lib.length) {
-    const th = el("div", "thumbs"), live = !!o.look && lib.some(id => o.look.suggested.includes(id)); // the offer still open
+    const th = el("div", "thumbs"), live = !!o.look && lib.length === o.look.suggested.length && lib.every(id => o.look.suggested.includes(id)); // the offer still open
     lib.forEach(id => th.append(libThumb(o, id, undefined, live)));
     if (live) {
       const b = el("button", "secondary small", "Draw new concepts instead"); b.onclick = () => drawNew(o, b); th.append(b);
