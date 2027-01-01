@@ -701,7 +701,7 @@ async function loadArtChat() {
     art.guide_chat.forEach(m => artMsg(m, null));
     if (art.guide && !art.guide.approved) {
       const bar = el("div", "actions"), ok = el("button", "", "Approve style guide");
-      ok.onclick = async () => { await api(project("/art/style"), {approve: true}); await refreshArt(true); loadChat(); };
+      ok.onclick = async () => { await api(project("/art/style"), {approve: true}); await refreshArt(true); await loadChat(); drawWaiting(); };
       bar.append(ok); add("director", "Approve it to start on looks, or tell me what to change.", bar);
     }
     return;
@@ -711,11 +711,31 @@ async function loadArtChat() {
   if (!chat.length) add("director", o.yours ? o.name + " is from your story, so the look is yours to describe. How should " + o.name + " look?" : o.name + " has no look yet. Describe it, or use \u201cDraft looks for the rest\u201d in the Art panel and review the draft.");
   chat.forEach(m => artMsg(m, o));
 }
-// A look asked for before the style guide is approved waits here, and is drawn once the guide is approved.
-let waitingLook = null;
+// Looks asked for before the style guide is approved wait here (game -> object -> description), and are drawn
+// once the guide is approved, from whichever chat approves it.
+const waitingLooks = {};
+async function drawWaiting() {
+  const pid = state.pid, waiting = waitingLooks[pid] || {};
+  delete waitingLooks[pid];
+  const ids = Object.keys(waiting);
+  if (!ids.length) return;
+  const typing = add("system", "Drawing concepts for " + ids.length + " waiting look" + (ids.length > 1 ? "s" : "") + "… (about 15 seconds each)"); typing.classList.add("typing");
+  const failed = [];
+  for (const id of ids) {
+    try {
+      const res = await api("/projects/" + pid + "/art/looks/" + id + "/chat", {text: waiting[id]});
+      if (res.build) await api("/projects/" + pid + "/chat", {message: res.build, thread_id: res.topic});
+    } catch (e) { failed.push(id + ": " + e.message); }
+  }
+  typing.remove();
+  if (state.pid !== pid) return;
+  await refreshArt(true);
+  if (phase() === "art") await loadChat();
+  failed.forEach(f => add("system", "Error: " + f));
+}
 function guideGate(o) {
   if (!art.style) { add("director", "Your plan has no art style yet, and nothing gets a default one. Choose one in Art direction first, then describe " + o.name + " here."); return; }
-  const waiting = waitingLook && waitingLook.id === o.id ? waitingLook.text : null;
+  const waiting = (waitingLooks[state.pid] || {})[o.id];
   if (waiting) add("user", waiting);
   if (!art.guide) {
     add("director", "Every concept follows a style guide made from your plan's art style (“" + art.style + "”). Describe how " + o.name + " should look, and I'll write the guide for you to approve, then draw.");
@@ -726,8 +746,8 @@ function guideGate(o) {
     ok.disabled = true;
     await api(project("/art/style"), {approve: true});
     await refreshArt(true);
-    loadChat();
-    if (waitingLook && waitingLook.id === o.id) { const v = waitingLook.text; waitingLook = null; artSubmit(v); }
+    await loadChat();
+    drawWaiting();
   };
   bar.append(ok);
   add("director", "Style guide: " + art.guide.shader + ", palette " + art.guide.palette.join(" ") + ". " + art.guide.notes + " Approve it" + (waiting ? " and I'll draw " + o.name + " from your description" : " to start on looks") + ", or change it in Art direction.", bar);
@@ -746,7 +766,7 @@ async function artSubmit(v) {
   try {
     if (gated) {
       if (!art.style) throw new Error("choose an art style in Art direction first");
-      waitingLook = {id: o.id, text: v};
+      (waitingLooks[state.pid] = waitingLooks[state.pid] || {})[o.id] = v;
       if (!art.guide) await api(project("/art/style"), {feedback: null});
     } else if (!o) {
       const go = /^(go|ok|okay|yes|sure)\W*$/i.test(v);
