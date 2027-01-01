@@ -25,6 +25,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
   const [page, setPage] = useState<string>();
   const [error, setError] = useState<string>();
   const [restarts, setRestarts] = useState(0);
+  const picking = useRef(false); // the studio's pick mode, sent again when the game restarts
   const focus = useRef<unknown>(null); // the studio's Show in game request until the game has done it (sent again after travel)
   const [map, setMap] = useState(() => new URLSearchParams(location.search).get("map"));
   const pickMap = (id: string) => {
@@ -51,7 +52,16 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
         frame.current?.contentWindow?.postMessage(e.data, "*");
         frame.current?.focus(); // the keys play the game again, not the studio's button
       }
+      if (e.source === parent && parent !== window && e.data?.type === "laken:pick") {
+        picking.current = !!e.data.on;
+        frame.current?.contentWindow?.postMessage(e.data, "*");
+      }
       if (e.source !== frame.current?.contentWindow) return;
+      // what the player picked in the game, or pick mode ended there: for the studio
+      if (e.data?.type === "laken:picked" || e.data?.type === "laken:picking") {
+        if (e.data.type === "laken:picking") picking.current = !!e.data.on;
+        if (parent !== window) parent.postMessage(e.data, "*");
+      }
       if (e.data?.type === "laken:shown") {
         focus.current = null;
         frame.current?.blur(); // focus again once the player is placed: a first focus can land before the game takes keys
@@ -63,6 +73,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       const save = stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"));
       frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art, map }, "*");
       if (focus.current) frame.current.contentWindow!.postMessage(focus.current, "*");
+      if (picking.current) frame.current.contentWindow!.postMessage({ type: "laken:pick", on: true }, "*");
       frame.current.focus();
     };
     addEventListener("message", onMessage);

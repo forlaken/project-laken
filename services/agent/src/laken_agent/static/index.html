@@ -105,6 +105,7 @@
   #view .bar .grow { flex:1; } #view iframe { flex:1; border:0; width:100%; } #view .none { flex:1; display:flex; align-items:center; justify-content:center; }
   .seg { display:flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; } .seg button { background:transparent; color:var(--muted); border-radius:0; padding:2px 10px; font-size:12px; }
   .seg button.on { background:var(--line); color:var(--text); }
+  #viewpick.on { background:#2a3550; color:var(--text); }
   .tabs { display:flex; gap:4px; } .tabs button { background:transparent; color:var(--muted); border:1px solid var(--line); padding:2px 12px; font-size:12px; }
   .tabs button.on { background:#2a3550; color:var(--text); } .tabs button.art.on { background:#3a2d4d; color:#d8b4fe; }
   .thumbs { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; } .thumb { display:flex; flex-direction:column; gap:3px; align-items:center; }
@@ -142,7 +143,7 @@
     <div id="view" hidden>
       <div class="bar"><span id="viewname"></span><span id="viewstale" style="color:#fbbf24;margin-left:10px"></span><span class="grow"></span>
         <span class="seg"><button data-v="wire">Wireframe</button><button data-v="textured">Textured</button></span>
-        <a id="viewtab" target="_blank">Open in a new tab</a><span class="link" id="viewhide">Hide view</span><button class="secondary small" id="viewback" hidden></button></div>
+        <a id="viewtab" target="_blank">Open in a new tab</a><span class="link" id="viewhide">Hide view</span><button class="secondary small" id="viewback" hidden></button><button class="secondary small" id="viewpick" title="Click a character, building or spot in the game to open its chat">Pick in game</button></div>
       <iframe id="viewframe" title="Game view"></iframe>
     </div>
     <div id="head"></div>
@@ -190,7 +191,7 @@ const STATUS = {built: "Built", waiting: "Changes waiting", failed: "Last change
 const $ = (id) => document.getElementById(id);
 let me = null, state = {};
 let pending = null, actionBar = null;
-let jobTimer = null, jobActive = false, hasWorld = false, zones = {};
+let jobTimer = null, jobActive = false, hasWorld = false, zones = {}, picking = false;
 let chats = [];      // this game's saved chats, oldest first
 let parts = [];      // the game's parts (see modules.py), each with its chat topic
 let gameInfo = {requests: []};
@@ -792,6 +793,7 @@ function start() {
   $("home").hidden = true; $("workspace").hidden = false;
   parts = []; chats = []; brief = {}; gameInfo = {requests: []}; art = null; lastJob = null; clearTimeout(artTimer);
   $("view").hidden = true; $("viewframe").dataset.src = ""; $("viewframe").src = "about:blank"; $("viewback").hidden = true;
+  setPicking(false, false);
   $("gamename").textContent = "";
   pending = null;
   refresh().then(() => loadChat().catch((e) => add("system", "Error: " + e.message)),
@@ -845,8 +847,34 @@ function renderView() {
   $("viewstale").textContent = code.length ? "Not up to date: " + code.length + (code.length > 1 ? " changes need" : " change needs") + " a Generate" : "";
   $("viewname").textContent = "Playing build " + shown.version + " · " + (look === "textured" ? "textured" : "wireframe") + next;
   $("viewtab").href = src;
-  if ($("viewframe").dataset.src !== src) { $("viewframe").dataset.src = src; $("viewframe").src = src; }
+  if ($("viewframe").dataset.src !== src) { $("viewframe").dataset.src = src; $("viewframe").src = src; setPicking(false, false); }
 }
+// Pick in game: the game frees the mouse, and clicking a character, building or prop there opens its chat. Clicking the
+// ground opens the nearest area's chat with that spot written into the message box, ready for "put a well here".
+function setPicking(on, tell = true) {
+  picking = on;
+  $("viewpick").textContent = on ? "Picking: click the game (Esc to stop)" : "Pick in game";
+  $("viewpick").classList.toggle("on", on);
+  if (tell) $("viewframe").contentWindow?.postMessage({type: "laken:pick", on}, "*");
+}
+addEventListener("message", (e) => {
+  if (e.source !== $("viewframe").contentWindow || !e.data) return;
+  const d = e.data;
+  if (d.type === "laken:picking") setPicking(!!d.on, false);
+  if (d.type !== "laken:picked") return;
+  const box = $("input");
+  if (d.id) {
+    const p = partOf("entity-" + d.id);
+    if (!p) return add("system", "That isn't in the world data any more: Generate to update the game view.");
+    if (baseOf(currentThread()) !== p.topic) openChat(p.topic);
+  } else if (Array.isArray(d.at)) {
+    const area = d.area && partOf("entity-" + d.area), map = zones[d.map];
+    if (baseOf(currentThread()) !== (area ? area.topic : "game") || state.board) openChat(area ? area.topic : null);
+    box.value = "At x " + d.at[0] + ", z " + d.at[1] + (area ? " near " + area.name : "")
+      + (map && Object.keys(zones).length > 1 ? " on the " + map.name + " map" : "") + ": ";
+  }
+  box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+});
 function artObj(id) { return art && art.objects.find(o => o.topic === baseOf(id)); }
 function fileUrl(f) { return project("/art/files/" + f); }
 function renderArtTree() {
@@ -1185,6 +1213,7 @@ $("generate").onclick = generate;
 document.querySelectorAll("#phases button").forEach(b => b.onclick = () => setPhase(b.dataset.p));
 document.querySelectorAll("#view .seg button").forEach(b => b.onclick = () => { state.view = b.dataset.v; save(); renderView(); });
 $("navfilter").oninput = (e) => { filter = e.target.value; renderTree(); };
+$("viewpick").onclick = () => setPicking(!picking);
 $("viewhide").onclick = () => { state.hideView = !state.hideView; save(); renderView(); };
 $("modal").onclick = (e) => { if (e.target === $("modal")) $("modal").hidden = true; };
 $("logout").onclick = async () => { await api("/auth/logout", {}); location.reload(); };
