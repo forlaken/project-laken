@@ -271,7 +271,8 @@ def yours(brief: CreativeBrief, e: Entity) -> bool:
 
 
 def words(text: str) -> list[str]:
-    return "".join(c if c.isalnum() or c in "-'" else " " for c in text.lower()).split()
+    spaced = "".join(c if c.isalnum() or c in "-'" else " " for c in text.lower())
+    return [w for w in (w.strip("-'") for w in spaced.split()) if w]
 
 
 def artable(world: WorldState) -> dict[str, Entity]:
