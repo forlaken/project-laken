@@ -245,7 +245,7 @@ async function showHome() {
     const c = el("div", "card");
     const pill = el("span", "pill " + (cls[p.status] || ""), label[p.status] || p.status);
     c.append(el("div", "name", p.title || p.name), pill, el("div", "meta", "Created " + when(p.created_at) + (p.changed_at !== p.created_at ? " · last build " + when(p.changed_at) : "")));
-    c.onclick = () => { state = {pid: p.id, name: p.title || p.name}; save(); start(); };
+    c.onclick = () => { state = {pid: p.id, name: p.title || p.name, open: state.open}; save(); start(); };
     return c;
   }) : [el("div", "empty", "No games yet. Start one and the director will plan it with you.")]));
 }
