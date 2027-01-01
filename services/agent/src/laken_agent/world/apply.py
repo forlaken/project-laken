@@ -19,6 +19,7 @@ from .schema import (
     RemoveShop,
     RemoveZone,
     Request,
+    SetChapters,
     SetDialogue,
     SetEconomy,
     SetGood,
@@ -96,6 +97,8 @@ def _apply_op(state: WorldState, op) -> None:
         case RemoveQuest():
             _require(state.quests, op.quest_id, "quest")
             del state.quests[op.quest_id]
+            for c in state.chapters:
+                c.quests = [q for q in c.quests if q != op.quest_id]
         case SetDialogue():
             state.dialogues[op.dialogue.id] = op.dialogue
         case RemoveDialogue():
@@ -128,6 +131,8 @@ def _apply_op(state: WorldState, op) -> None:
             del state.shops[op.shop_id]
         case SetEconomy():
             state.economy = op.economy
+        case SetChapters():
+            state.chapters = op.chapters
         case AddRequest():
             if op.module not in state.mechanics and op.module not in (GAME, "walking"):
                 raise PatchError([f'request about unknown module {op.module!r}: use a mechanic id or "game"'])
@@ -185,6 +190,17 @@ def _quest_cycle(state: WorldState) -> list[str] | None:
 def validate_world(state: WorldState) -> list[str]:
     errors: list[str] = []
     ents = state.entities
+
+    chaptered: set[str] = set()
+    if len({c.id for c in state.chapters}) < len(state.chapters):
+        errors.append("chapter ids must be unique")
+    for c in state.chapters:
+        for q in c.quests:
+            if q not in state.quests:
+                errors.append(f"chapter '{c.id}' holds unknown quest '{q}'")
+            elif q in chaptered:
+                errors.append(f"quest '{q}' is in more than one chapter")
+            chaptered.add(q)
 
     heroes = [e.id for e in ents.values() if e.type == "hero"]
     if len(heroes) > 1:

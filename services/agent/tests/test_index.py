@@ -1,5 +1,6 @@
-from laken_agent.world.index import display_names, involvement, talk_order, where
-from laken_agent.world.schema import WorldState
+from laken_agent.world.apply import apply_patch, validate_world
+from laken_agent.world.index import display_names, involvement, story_order, storyboard, talk_order, where
+from laken_agent.world.schema import Chapter, WorldPatch, WorldState
 
 WORLD = WorldState.model_validate(
     {
@@ -103,3 +104,44 @@ def test_talk_order_puts_story_lines_first_then_the_quest_then_the_rest():
         ["Otherwise", "Welcome."],
         ["In passing", "Careful near the edge."],
     ]
+
+
+def test_story_order_puts_each_quest_after_the_quests_it_needs():
+    world = WORLD.model_copy(deep=True)
+    world.quests = {"pier": world.quests["pier"], "report": world.quests["report"]}
+    assert story_order(world) == ["report", "pier"]
+
+
+def test_storyboard_groups_quests_into_the_users_chapters_and_flags_extra_quests():
+    world = WORLD.model_copy(deep=True)
+    world.chapters = [Chapter(id="ch_a", name="The valley", quests=["pier"])]
+    world.quests["extra"] = world.quests["pier"].model_copy(update={"id": "extra", "title": "Extra", "requires": []})
+    board = storyboard(world)
+    assert [(c["name"], [q["title"] for q in c["quests"]]) for c in board["chapters"]] == [
+        ("The valley", ["Pier Check"])
+    ]
+    assert [q["title"] for q in board["loose"]] == ["Guard Report", "Extra"]
+    assert board["chapters"][0]["quests"][0]["after"] == ["Guard Report"]
+    assert board["warnings"] == [
+        "Innkeeper (Town 3) gives 2 quests (Pier Check, Extra); for now each character gives one"
+    ]
+
+
+def test_chapters_must_hold_known_quests_once_and_lose_removed_ones():
+    bad = WORLD.model_copy(
+        update={
+            "chapters": [
+                Chapter(id="ch_a", name="A", quests=["pier", "nope"]),
+                Chapter(id="ch_b", name="B", quests=["pier"]),
+            ]
+        }
+    )
+    errors = validate_world(bad)
+    assert (
+        "chapter 'ch_a' holds unknown quest 'nope'" in errors and "quest 'pier' is in more than one chapter" in errors
+    )
+    world = WORLD.model_copy(update={"chapters": [Chapter(id="ch_a", name="A", quests=["pier", "report"])]})
+    after = apply_patch(
+        world, WorldPatch.model_validate({"summary": "x", "ops": [{"op": "REMOVE_QUEST", "quest_id": "pier"}]})
+    )
+    assert after.chapters[0].quests == ["report"]

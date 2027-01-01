@@ -199,7 +199,7 @@ PATCH_GUIDELINES = """Guidelines:
   something in that area, with placement.near. Layout spreads the areas across the zone and arranges the rest.
 - The summary describes only what the ops do; never claim a change the ops don't make.
 - Quests are data the game's fixed quest system runs; no code is written for them. A quest has an npc giver
-  (talk to them to start it) and steps done in order, each with a short text the player reads: talk (target: an
+  (talk to them to start it; each character gives at most one quest, and there is only the main story) and steps done in order, each with a short text the player reads: talk (target: an
   entity), reach (target: an entity), collect (items: item entities, each placed in the world, picked up by
   walking over them), use (target: a mechanic id, done when the player starts it) or event (target: an event name
   a mechanic reports, only for a mechanic that has or will get a request to report it). Then the player returns

@@ -24,8 +24,9 @@ from .runtime import Runtime, build_pg_runtime
 from .usage import counting
 from .world.apply import PatchError
 from .world.brief import CreativeBrief
+from .world.index import storyboard
 from .world.repo import ChatInfo, ProjectNotFound, VersionNotFound, WorldVersion
-from .world.schema import WorldPatch
+from .world.schema import Chapter, WorldPatch
 from .world.topics import members, topic_of
 
 log = logging.getLogger(__name__)
@@ -47,6 +48,11 @@ class ResumeRequest(BaseModel):
 
 class RemovePart(BaseModel):
     topic: str
+
+
+class SetChapters(BaseModel):
+    chapters: list[Chapter]
+    summary: str = "Organized the main story's chapters"
 
 
 class RollbackRequest(BaseModel):
@@ -306,6 +312,23 @@ def create_app(
         except PatchError as e:
             raise HTTPException(409, "; ".join(e.errors))
         return {"version": version, "live": await shown_live(r, project_id)}
+
+    @app.get("/projects/{project_id}/story")
+    async def story(project_id: Project, request: Request) -> dict:
+        """The main story's storyboard: chapters with their quests in story order, and quests in no chapter."""
+        _, world = await rt(request).repo.get_state(project_id)
+        return storyboard(world)
+
+    @app.post("/projects/{project_id}/story/chapters")
+    async def set_chapters(project_id: Project, body: SetChapters, request: Request) -> dict:
+        """Saves the user's chapters (made, renamed, removed or with quests dragged in) as a new world version."""
+        op = {"op": "SET_CHAPTERS", "chapters": [c.model_dump() for c in body.chapters]}
+        patch = WorldPatch.model_validate({"summary": body.summary, "ops": [op], "source": "ui"})
+        try:
+            version = await rt(request).repo.commit_patch(project_id, patch)
+        except PatchError as e:
+            raise HTTPException(409, "; ".join(e.errors))
+        return {"version": version}
 
     @app.get("/projects/{project_id}/games")
     async def game_history(project_id: Project, request: Request) -> list[GameVersion]:
