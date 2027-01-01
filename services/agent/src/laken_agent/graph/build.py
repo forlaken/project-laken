@@ -255,11 +255,28 @@ def _within(text: str, want: list[str]) -> bool:
     return bool(want) and any(have[i : i + len(want)] == want for i in range(len(have) - len(want) + 1))
 
 
+# What every game's fixed systems already run: a mechanic named only with these would be a second copy of them
+_BUILT_IN_WORDS = (
+    "walk walking run running talk talking dialogue dialog conversation conversations chat chatting "
+    "quest quests questing daily routine routines schedule schedules npc npcs shop shops shopping buy "
+    "buying sell selling trade trading item items good goods inventory money currency coin coins economy "
+    "save saving load loading progress travel travelling traveling fast clock time day night cycle and "
+    "or with the of"
+)
+BUILT_IN = set(_BUILT_IN_WORDS.split())
+
+
+def built_in(name: str) -> bool:
+    """Whether a mechanic named `name` is one of the fixed systems, e.g. 'Buying items' or 'Saving/loading'."""
+    words = _words(name)
+    return bool(words) and all(w in BUILT_IN for w in words)
+
+
 def plan_mechanics(world: WorldState, draft: WorldDraft) -> list[WorldPatch]:
     """The draft's mechanics the core step left out, added by code from the draft so a build never fails on one."""
     ops, ids = [], set(world.mechanics)
     for m in draft.mechanics:
-        if has_mechanic(world, m.name):
+        if built_in(m.name) or has_mechanic(world, m.name):
             continue
         base = _slug(m.name)[:60]
         mid = next(i for i in (base, *(f"{base}_{n}" for n in range(2, 99))) if i not in ids)
@@ -613,7 +630,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             return errors
 
         core_prompt = lambda c, e: prompts.scaffold_core_prompt(c, brief, e)
+        before = world
         core, world = await kept("core", world, lambda: step(state, world, core_prompt, has_hero, "core"))
+        copies = [o for o in core.ops if isinstance(o, SetMechanic) and built_in(o.mechanic.name)]
+        if copies:  # a shop or clock module would draw a second purse and clock beside the fixed ones
+            log.warning("build core: dropped built-in mechanics", extra={"repaired": [o.mechanic.name for o in copies]})
+            core = core.model_copy(update={"ops": [o for o in core.ops if o not in copies]})
+            world = apply_patch(before, core)
         areas = [op.entity for op in core.ops if isinstance(op, AddEntity) and op.entity.type == "area"]
         progress.plan(pid, [("core", "Map and hero"), *((a.id, a.name) for a in areas), ("quests", "Quests")])
 

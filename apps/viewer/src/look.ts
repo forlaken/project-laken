@@ -31,7 +31,12 @@ export interface Shape {
   height: number;
   width: number;
   color: string;
+  building?: boolean; // drawn as walls, a roof and a door on its front (+Z), in the same box
 }
+
+/** Places people go inside, by name: an inn or a shop reads as a house, a well or a statue stays a block. */
+const BUILDING =
+  /\b(inn|tavern|pub|shop|store|market|stall|house|home|hall|cottage|cabin|hut|lodge|smithy|forge|bakery|mill|barn|stable|church|temple|chapel|shrine|school|library|guild|bank|office|station|workshop|warehouse|manor|castle|keep|fort|barracks|clinic|hospital|apothecary|hotel|cafe|restaurant|bar)s?\b/i;
 
 type Solid = Exclude<Instance["type"], "area">;
 
@@ -45,7 +50,9 @@ const SHAPES: Record<Solid, Omit<Shape, "kind">> = {
 };
 
 export function shapeFor(instance: Instance): Shape {
-  return { kind: instance.placeholder === "capsule" ? "capsule" : "box", ...SHAPES[instance.type as Solid] };
+  const shape: Shape = { kind: instance.placeholder === "capsule" ? "capsule" : "box", ...SHAPES[instance.type as Solid] };
+  if (instance.type === "landmark" && shape.kind === "box" && BUILDING.test(`${instance.name} ${instance.asset_query ?? ""}`)) shape.building = true;
+  return shape;
 }
 
 /** A zone's colours and light: the translation stage's, or ones made from its biome and sky preset. */

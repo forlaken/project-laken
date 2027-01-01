@@ -1,7 +1,7 @@
 from fakes import HashEmbedding, ScriptedLLM
 
 from laken_agent.graph import progress
-from laken_agent.graph.build import RouteDecision
+from laken_agent.graph.build import RouteDecision, built_in
 from laken_agent.runtime import build_memory_runtime
 from laken_agent.world.brief import (
     CreativeBrief,
@@ -675,3 +675,26 @@ async def test_a_quest_that_stays_an_errand_after_every_try_is_built_as_it_is():
     first = await rt.runner.send(pid, "everything")
     assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
     assert "errand" in (await rt.repo.get_state(pid))[1].quests
+
+
+def test_mechanics_the_fixed_systems_run_are_built_in():
+    for name in ["Buying items", "Saving/loading", "Daily routines", "Talking", "Shop", "Day/night clock"]:
+        assert built_in(name), name
+    for name in ["Fishing from the dock", "Combat encounter", "Time trial", "Fishing shop"]:
+        assert not built_in(name), name
+
+
+async def test_a_shop_mechanic_the_core_step_adds_is_dropped_so_the_hud_has_one_purse_and_clock():
+    shop = {"op": "SET_MECHANIC", "mechanic": {"id": "shop", "name": "Shop", "spec": "Buy and sell with a clock"}}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [{**CORE, "ops": [*CORE["ops"], shop]}, AREA, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    assert set((await rt.repo.get_state(pid))[1].mechanics) == {"fishing"}

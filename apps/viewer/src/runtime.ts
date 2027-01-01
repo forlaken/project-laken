@@ -11,14 +11,14 @@
  */
 import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
-import { shapeFor } from "./look.ts";
+import { type Shape, shapeFor } from "./look.ts";
 import { dress, type Art } from "./art.ts";
 import { Prompts } from "./prompts.ts";
 import { type Instance, type Manifest, mapOf, type Whereabouts } from "./manifest.ts";
 import { groundsOf, surfaceAt, terrainGeometry } from "./terrain.ts";
 import { walking } from "./walking.ts";
 import type { Progress } from "./quests";
-import { startNpcs } from "./npcs";
+import { START_HOUR, startNpcs } from "./npcs";
 import { type Solid, findPath, floorAt, navGrid, pushOut, sight, solidsOf } from "./collision.ts";
 import { type Story, startStory } from "./story";
 
@@ -64,6 +64,7 @@ export interface Shared {
   spawn: THREE.Vector3; // where the player starts, on the ground
   input: Input;
   ui: Ui;
+  readonly hour: number; // the game clock, 0-24: what routines and shop hours follow, shown on the HUD
   mode: string; // what controls the player: "walking", or the id of the mechanic in use
   player?: { object: THREE.Object3D; velocity: THREE.Vector3; onGround: boolean; yaw: number }; // set by core
   story?: Story; // fixed: emit(event) completes quest steps waiting for that event; flags lists the world's flags
@@ -178,11 +179,14 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement,
       const shape = shapeFor(instance);
       size = shape;
       const r = shape.width / 2;
-      const geometry =
-        shape.kind === "capsule" ? new THREE.CapsuleGeometry(r, shape.height - 2 * r, 4, 8) : new THREE.BoxGeometry(shape.width, shape.height, shape.width);
-      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: shape.color }));
-      mesh.position.y = shape.height / 2;
-      object.add(mesh);
+      if (shape.building) object.add(...buildingMeshes(shape));
+      else {
+        const geometry =
+          shape.kind === "capsule" ? new THREE.CapsuleGeometry(r, shape.height - 2 * r, 4, 8) : new THREE.BoxGeometry(shape.width, shape.height, shape.width);
+        const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: shape.color }));
+        mesh.position.y = shape.height / 2;
+        object.add(mesh);
+      }
       object.visible = instance.type !== "hero"; // the game's player stands in for the hero
     }
     scene.add(object);
@@ -198,6 +202,19 @@ function buildWorld(manifest: Manifest, scene: THREE.Scene, labels: HTMLElement,
   const lakes = ground.features.flatMap((f, i) => (f.kind === "lake" ? [{ f, level: ground.levels[i] }] : []));
   const water = (x: number, z: number) => lakes.some(({ f, level }) => Math.hypot(x - f.points[0].x, z - f.points[0].z) < f.width && height(x, z) < level);
   return { zone, height, entities, spawn, tags, water };
+}
+
+/** A building's placeholder in its box: walls, a four-sided roof and a door on the front (+Z). */
+function buildingMeshes(shape: Shape): THREE.Mesh[] {
+  const { width: w, height: h } = shape;
+  const wall = h * 0.65;
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(w, wall, w), new THREE.MeshBasicMaterial({ color: shape.color }));
+  walls.position.y = wall / 2;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(w * Math.SQRT1_2, h - wall, 4).rotateY(Math.PI / 4), new THREE.MeshBasicMaterial({ color: "#7c4a3a" }));
+  roof.position.y = wall + (h - wall) / 2;
+  const door = new THREE.Mesh(new THREE.BoxGeometry(w * 0.28, wall * 0.6, 0.05), new THREE.MeshBasicMaterial({ color: "#3f2a1d" }));
+  door.position.set(0, wall * 0.3, w / 2 + 0.03);
+  return [walls, roof, door];
 }
 
 /** A name tag: the entity it follows (characters move), its height above it, the tag, and whether it's an area's. */
@@ -318,6 +335,9 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     const shared: Shared = {
       THREE, RAPIER, scene, camera, manifest, zone: world.zone, heightAt: world.height, entities: world.entities,
       spawn: world.spawn, input, ui: ui.ui("core"), mode: "walking", solids,
+      get hour() {
+        return npcs?.hour ?? START_HOUR;
+      },
       collide: (p, radius, skip) => pushOut(p, radius, solids, skip),
       floorAt: (x, z, y) => floorAt(x, z, y, solids, world.height),
       sight: (from, to) => sight(from, to, solids, world.height),
