@@ -46,6 +46,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
     const onMessage = (e: MessageEvent) => {
       if (e.source !== frame.current?.contentWindow) return;
       if (e.data?.type === "laken:save") stored(() => localStorage.setItem(saveKey, JSON.stringify(e.data.progress)));
+      if (e.data?.type === "laken:travel" && typeof e.data.map === "string") pickMap(e.data.map);
       if (e.data?.type !== "laken:ready") return;
       const save = stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"));
       frame.current.contentWindow!.postMessage({ type: "laken:run", manifest, game: modules && { modules }, save, art, map }, "*");
@@ -61,7 +62,7 @@ export function GameFrame({ manifest, art = null }: { manifest: Manifest; art?: 
       <div className="hud">
         {modules ? `Game v${game?.version ?? 1} · ${game?.controls}` : "No game written yet: Generate writes one."} · click the game to play
         {manifest.zones.length > 1 ? (
-          <select value={mapOf(manifest, map).zone.id} onChange={(e) => pickMap(e.target.value)} title="Map to play">
+          <select value={mapOf(manifest, map, stored(() => JSON.parse(localStorage.getItem(saveKey) ?? "null"))).zone.id} onChange={(e) => pickMap(e.target.value)} title="Map to play">
             {manifest.zones.map((z) => (
               <option key={z.id} value={z.id}>
                 {z.name}

@@ -6,7 +6,7 @@
  * to a shop's keeper offers its wares, I shows the bag, and modules use owns/count/give/take/earn/pay.
  */
 import * as THREE from "three";
-import type { DialogueNode, Instance } from "./manifest";
+import { arrival, type DialogueNode, type Instance } from "./manifest";
 import { buy, count, currency, earn, give, nameOfGood, pay, priceIn, sell, sellable, sellPrice, shopOf } from "./shops";
 import type { Shop } from "./manifest";
 import { money } from "./quests";
@@ -16,6 +16,7 @@ import type { Shared, Ui } from "./runtime";
 const TALK = 3; // metres
 const NEAR = 2.5;
 const AREA = 12; // reaching a named area counts within this
+const KEEP_MS = 5000; // how often the player's spot is saved while walking
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export interface Story {
@@ -33,7 +34,14 @@ export interface Story {
   pay(amount: number): boolean; // false when the player can't afford it
 }
 
-export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (p: Progress) => void): Story {
+/** `travel` loads another map once the save says the player is there (GameFrame restarts the game on it). */
+export function startStory(
+  game: Shared,
+  ui: Ui,
+  saved: Progress | null,
+  save: (p: Progress) => void,
+  travel: (map: string) => void = () => {},
+): Story {
   const m = game.manifest;
   // settled against this build: a quest shortened since the save finishes instead of pointing past its steps
   const settled = saved?.quests && saved.flags ? advance(m, saved, {}) : { progress: fresh(), notes: [] };
@@ -45,6 +53,8 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
   let shopping: { shop: Shop; selling: boolean; page: number } | null = null;
   const PAGE = 9;
   let bagOpen = false;
+  let leaving = false;
+  let kept = performance.now();
   const markers = new Map<string, THREE.Mesh>();
   const marker = (color: string) => new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.7, 4).rotateX(Math.PI), new THREE.MeshBasicMaterial({ color }));
 
@@ -178,7 +188,13 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
       lastMode = game.mode;
       if (game.input.pressed("KeyI")) ((bagOpen = !bagOpen), redraw());
       const at = game.player?.object.position;
-      if (!at || game.mode !== "walking") return ui.prompt(null);
+      if (leaving || !at || game.mode !== "walking") return ui.prompt(leaving ? "Travelling…" : null);
+      if (performance.now() - kept > KEEP_MS) {
+        kept = performance.now();
+        const spot = [at.x, at.y, at.z].map((v) => Math.round(v * 100) / 100) as [number, number, number];
+        const [x, , z] = p.at ?? [Infinity, 0, Infinity];
+        if (p.map !== game.zone.id || Math.hypot(spot[0] - x, spot[2] - z) > 1) ((p = { ...p, map: game.zone.id, at: spot }), save(p));
+      }
       let nearest: Instance | undefined;
       let best = TALK;
       for (const [id, e] of Object.entries(game.entities)) {
@@ -190,8 +206,22 @@ export function startStory(game: Shared, ui: Ui, saved: Progress | null, save: (
         else if (d >= near + 1) inside.delete(id);
         if ((t === "npc" || t === "creature") && d < best && (dialogueOf(m, e.instance) || shopOf(m, id) || offers(m, p).has(id) || goals(m, p).has(id))) [nearest, best] = [e.instance, d];
       }
-      ui.prompt(nearest ? `E: talk to ${nearest.name}` : null);
+      let door: Instance | undefined;
+      let closest = Infinity;
+      for (const e of Object.values(game.entities)) {
+        const to = e.instance.leads_to;
+        const d = Math.hypot(e.object.position.x - at.x, e.object.position.z - at.z);
+        if (to && to !== game.zone.id && e.object.visible && d < e.width / 2 + NEAR && d < closest) [door, closest] = [e.instance, d];
+      }
+      const there = door && m.zones.find((z) => z.id === door.leads_to);
+      ui.prompt(nearest ? `E: talk to ${nearest.name}` : there ? `E: go to ${there.name}` : null);
       if (nearest && game.input.pressed("KeyE")) talk(nearest);
+      else if (there && game.input.pressed("KeyE")) {
+        leaving = true;
+        p = { ...p, map: there.id, at: arrival(m, there.id, game.zone.id) };
+        save(p);
+        travel(there.id);
+      }
     },
     state: () => ({ ...p, talking: talking?.who.id ?? null, shopping: shopping?.shop.id ?? null }),
     get money() {
