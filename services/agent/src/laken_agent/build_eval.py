@@ -183,6 +183,7 @@ async def plan_and_build(rt: Runtime, case: dict, out: dict, plan_turns: int) ->
 
 def summarize(results: list[dict]) -> dict:
     statuses = Counter(r["status"] for r in results)
+    attempted = len(results) - statuses["planning_incomplete"]
     steps: Counter = Counter()
     errors: Counter = Counter()
     repaired = 0
@@ -197,7 +198,9 @@ def summarize(results: list[dict]) -> dict:
     return {
         "cases": len(results),
         "built": statuses["committed"],
-        "success_rate": round(statuses["committed"] / len(results), 2) if results else 0,
+        # Over the cases that reached a build: a plan still missing required items never asks for one.
+        "builds_attempted": attempted,
+        "success_rate": round(statuses["committed"] / attempted, 2) if attempted else 0,
         "statuses": dict(statuses),
         "failed_attempts_by_step": dict(steps),
         "steps_saved_by_repair": repaired,
