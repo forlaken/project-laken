@@ -87,6 +87,9 @@ def test_story_characters_are_found_across_punctuation():
     assert yours(brief, Entity(id="tobias", zone_id="town", type="npc", name="Tobias"))
     assert yours(brief, Entity(id="mara", zone_id="town", type="npc", name="Mara."))
     assert not yours(brief, Entity(id="jo", zone_id="town", type="npc", name="Jo"))
+    hyphen = CreativeBrief(key_characters=["Anne-Marie, the keeper"])
+    assert yours(hyphen, Entity(id="anne_marie", zone_id="town", type="npc", name="Anne-Marie"))
+    assert not yours(hyphen, Entity(id="anne_sophie", zone_id="town", type="npc", name="Anne-Sophie"))
 
 
 def test_an_older_concept_is_not_added_under_a_newer_description():
