@@ -297,14 +297,22 @@ SOFT = re.compile(r"^(the draft's |quest '[^']+' is only talking and walking)")
 def _people(before: WorldState, after: WorldState, area: DraftArea) -> list[tuple[Any, Entity | None]]:
     """The area's people in the draft, each with the npc the step added for them, or None if it left them out."""
     npcs = [e for i, e in after.entities.items() if e.type == "npc" and i not in before.entities]
-    matched = []
-    for p in area.people:
-        names = [_words(n) for n in (p.character, p.role) if n]
-        npc = next((e for e in npcs if any(_within(e.name, w) or _within(e.id, w) for w in names)), None)
+    matched: dict[int, Entity] = {}
+
+    def claim(i: int, want: list[str]) -> None:
+        npc = next((e for e in npcs if _within(e.name, want) or _within(e.id, want)), None)
         if npc is not None:
             npcs.remove(npc)
-        matched.append((p, npc))
-    return matched
+            matched[i] = npc
+
+    # named characters first, so a townsperson with the same role isn't taken for them
+    for i, p in enumerate(area.people):
+        if p.character:
+            claim(i, _words(p.character))
+    for i, p in enumerate(area.people):
+        if i not in matched:
+            claim(i, _words(p.role))
+    return [(p, matched.get(i)) for i, p in enumerate(area.people)]
 
 
 def plan_gaps(before: WorldState, after: WorldState, area: Entity, drafted: DraftArea) -> list[str]:
@@ -522,6 +530,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
         errors: list[str] = []
         patch = None
         previous: str | None = None  # the last readable patch: a retry fixes it, not redrafts
+        buildable = None  # the last patch whose only errors are gaps code can fill or live with
         started = time.monotonic()
         for attempt in range(1, deps.max_draft_attempts + 1):
             if errors:
@@ -545,7 +554,13 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             if not errors:
                 log.info("build %s: done in %.0fs, %d attempts", name, time.monotonic() - started, attempt)
                 return patch, after
+            if patch is not None and all(SOFT.match(e) for e in errors):
+                buildable = (patch, errors)
         log.info("build %s: attempt %d failed", name, attempt, extra={"build_step": name, "errors": errors})
+        if buildable and not all(
+            SOFT_LOCK.match(e) or DANGLING.match(e) or STRAY.match(e) or SOFT.match(e) for e in errors
+        ):  # a retry for a gap broke the patch: build the one before it
+            patch, errors = buildable
         unset: set[str] = set()
         dangling: set[tuple[str, str]] = set()
         stray: set[tuple[str, str]] = set()

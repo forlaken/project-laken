@@ -698,3 +698,40 @@ async def test_a_shop_mechanic_the_core_step_adds_is_dropped_so_the_hud_has_one_
     first = await rt.runner.send(pid, "everything")
     assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
     assert set((await rt.repo.get_state(pid))[1].mechanics) == {"fishing"}
+
+
+async def test_a_townsperson_sharing_a_named_characters_role_is_not_taken_for_them():
+    fisher = DraftPerson(role="old fisherman", routine="Mends nets")
+    village = DRAFT.areas[0].model_copy(update={"people": [*DRAFT.areas[0].people, fisher]})
+    townsperson = {**BRAM, "id": "area_village_fisherman", "name": "Old fisherman"}
+    area = {**AREA, "ops": [{"op": "ADD_ENTITY", "entity": townsperson}, *AREA["ops"]]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT.model_copy(update={"areas": [village]})],
+            WorldPatch: [CORE, area, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    people = [e.name for e in (await rt.repo.get_state(pid))[1].entities.values() if e.type == "npc"]
+    assert sorted(people) == ["Bram", "Old fisherman"]
+
+
+async def test_a_town_whose_retries_for_a_missing_shop_break_it_is_built_from_the_try_before():
+    no_shop = {**AREA, "ops": AREA["ops"][:2]}
+    broken = {**AREA, "ops": [{"op": "UPDATE_ENTITY", "entity_id": "nobody", "name": "x"}]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, no_shop, broken, broken, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    assert (await rt.runner.send(pid, "build it", first.thread_id)).outcome["status"] == "committed"
+    assert "area_village_bram" in (await rt.repo.get_state(pid))[1].entities
