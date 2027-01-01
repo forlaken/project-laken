@@ -79,7 +79,13 @@ def involvement(world: WorldState, eid: str) -> list[dict]:
 
     for q in world.quests.values():
         if q.giver == eid:
-            say(q.id, f"Gives this quest: the player gets it by talking to {them}")
+            hero = e and e.type == "hero"
+            say(
+                q.id,
+                "Gives this quest: it starts on its own once it's open"
+                if hero
+                else f"Gives this quest: the player gets it by talking to {them}",
+            )
         for i, s in enumerate(q.plan(), 1):
             step = f"Step {i}" + (f" “{s.text}”" if s.text else "")
             verb = {"talk": f"the player talks to {them}", "reach": f"the player goes to {them}"}.get(s.kind)
@@ -89,10 +95,12 @@ def involvement(world: WorldState, eid: str) -> list[dict]:
                 say(q.id, f"{step}: the player picks {them} up")
 
     def after(requires: list[str], what: str) -> None:
-        quests = list({q.id: q for f in requires for q in setters.get(f, [])}.values())
-        for q in quests:
-            others = [o.title for o in quests if o.id != q.id]
-            say(q.id, f"Once it's done{' and ' + ', '.join(others) if others else ''}: {what}")
+        # every flag is needed; any one quest that sets a flag is enough for that flag
+        need = {f: " or ".join(q.title for q in setters.get(f, [])) or f"‘{f}’ is set" for f in requires}
+        for f in requires:
+            for q in setters.get(f, []):
+                rest = [need[g] for g in requires if g != f]
+                say(q.id, f"Once it's done{' (and ' + ', '.join(rest) + ')' if rest else ''}: {what}")
 
     d = world.dialogues.get(e.dialogue_graph_id or "") if e else None
     if d:
