@@ -497,7 +497,7 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
             log.warning("3D model failed for %s/%s", pid, eid, exc_info=True)
             out = Model3D(status="failed", provider=maker.name, error=str(ex)[:300])
         # only a concept drawn for the look's current description is indexed under it
-        drawn = next((m.images for m in reversed(art.looks[eid].chat) if m.role == "director" and m.images), [])
+        drawn = next((m.images for m in reversed(art.looks[eid].chat) if m.role == "director" and (m.images or m.library)), [])
         if out.status == "done" and share and fid in drawn and r.library and art.guide:
             try:
                 about = art.looks[eid].description or f"{e.name}. {e.description}"
