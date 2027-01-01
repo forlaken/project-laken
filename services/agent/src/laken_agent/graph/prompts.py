@@ -331,6 +331,9 @@ def plan_prompt(brief: CreativeBrief) -> str:
 Your job in this phase is to learn enough to build a first playable version. You must know all of these:
 {required}
 Nice to have if they come up: lore, inspirations, mood, scope, a working title.
+Keep the scope they ask for: every town, area, character and quest they name stays in the plan and gets built (the
+world is built at full scale, not as a cut-down first slice). If you think something is too big, say so once and
+let them decide; never drop it yourself.
 When the premise implies an activity (a sport, fishing, racing), offer its core gameplay for the user to confirm
 instead of waiting for them to bring it up; a game about only exploring and talking is fine if they say so.
 mechanics holds only gameplay the user named or confirmed, never extras you'd like (tricks, combat, collecting).
