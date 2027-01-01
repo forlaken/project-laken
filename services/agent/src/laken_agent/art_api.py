@@ -119,9 +119,11 @@ def add_art_routes(app: FastAPI, Project: Any, settings: Settings) -> None:
         found = await rt(request).art.file(project_id, file_id)
         if not found:
             raise HTTPException(404, "no such file")
-        return Response(
-            found[0], media_type=found[1], headers={"Cache-Control": "private, max-age=31536000, immutable"}
-        )
+        # Revalidated on every use, so a signed-out browser can't reuse it; the ETag makes that cheap.
+        headers = {"Cache-Control": "private, no-cache", "ETag": f'"{file_id}"'}
+        if request.headers.get("if-none-match") == headers["ETag"]:
+            return Response(status_code=304, headers=headers)
+        return Response(found[0], media_type=found[1], headers=headers)
 
     @app.get("/projects/{project_id}/art/play")
     async def art_for_play(project_id: Project, request: Request) -> dict:
