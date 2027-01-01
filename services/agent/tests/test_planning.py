@@ -493,3 +493,7 @@ def test_a_mechanic_named_its_own_way_counts_but_a_lookalike_does_not():
     assert not has_mechanic(world, "Rafting")
     world = WorldState(mechanics={"chairlift_ride": Mechanic(id="chairlift_ride", name="Riding up", spec="s")})
     assert has_mechanic(world, "Chairlift")
+    world = WorldState(mechanics={"ride": Mechanic(id="ride", name="骑马", spec="s")})
+    assert not has_mechanic(world, "钓鱼") and has_mechanic(world, "骑马")
+    world = WorldState(mechanics={"race": Mechanic(id="race", name="Fast 2 player race", spec="s")})
+    assert has_mechanic(world, "2 player race")
