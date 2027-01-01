@@ -300,3 +300,22 @@ async def test_build_request_with_an_incomplete_plan_asks_for_what_is_missing():
         "Before I build, I still need the main goal or first quest. Tell me, or I can pick something."
     ]
     assert (await rt.repo.get_state(pid))[0] == 0
+
+
+async def test_a_build_whose_quests_keep_waiting_on_a_flag_nothing_sets_drops_that_condition():
+    gated = {**QUESTS["ops"][2]["quest"], "requires": ["flag_earned_passage"]}
+    locked = {**QUESTS, "ops": [*QUESTS["ops"][:2], {"op": "ADD_QUEST", "quest": gated}]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, locked, locked, locked],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    _, world = await rt.repo.get_state(pid)
+    assert world.quests["biggest_catch"].requires == []

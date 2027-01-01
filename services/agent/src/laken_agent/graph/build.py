@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -93,6 +94,26 @@ log = logging.getLogger(__name__)
 def _transient(exc: Exception) -> bool:
     # Provider SDKs wrap 5xx/429 in their own exception types; schema and lookup errors are never worth retrying.
     return not isinstance(exc, (ValidationError, OutputParserException, LookupError, TypeError, NotImplementedError))
+
+
+SOFT_LOCK = re.compile(r".* requires flag '([^']+)', but no quest or dialogue choice sets it \(soft-lock\)$")
+
+
+def without_requirements(patch: WorldPatch, flags: set[str]) -> WorldPatch:
+    """The patch without conditions on `flags`: an entry gated on one (a line, choice or reaction) goes; a quest
+    that requires one just stops requiring it."""
+
+    def clean(v):
+        if isinstance(v, list):
+            return [clean(x) for x in v if not (isinstance(x, dict) and flags & set(x.get("requires") or []))]
+        if isinstance(v, dict):
+            out = {k: clean(x) for k, x in v.items()}
+            if isinstance(v.get("requires"), list):
+                out["requires"] = [f for f in v["requires"] if f not in flags]
+            return out
+        return v
+
+    return WorldPatch.model_validate(clean(patch.model_dump(mode="json", exclude_unset=True)))
 
 
 GEMINI_RETRY = RetryPolicy(max_attempts=3, initial_interval=1.0, retry_on=_transient)
@@ -241,6 +262,7 @@ def build_graph(deps: AgentDeps, checkpointer=None):
     async def step(state: AgentState, world: WorldState, prompt: Callable[[dict, list[str]], str], check=None):
         """One step of building the world: a patch drafted against `world`, redrafted with its errors."""
         errors: list[str] = []
+        patch = None
         for _ in range(deps.max_draft_attempts):
             ctx = {**state["context"], "world": prompts.dump_world(world)}
             try:
@@ -255,6 +277,17 @@ def build_graph(deps: AgentDeps, checkpointer=None):
                 errors = e.errors
             if not errors:
                 return patch, after
+        unset = {m[1] for m in map(SOFT_LOCK.match, errors) if m}
+        if patch is not None and errors and len(unset) and all(SOFT_LOCK.match(e) for e in errors):
+            # Lines and reactions waiting on a flag nothing sets could never show: drop them, not the whole build.
+            patch = without_requirements(patch, unset)
+            try:
+                after = apply_patch(world, patch)
+                if not (errors := check(after) if check else []):
+                    log.warning("build step dropped conditions on flags nothing sets: %s", sorted(unset))
+                    return patch, after
+            except PatchError as e:
+                errors = e.errors
         raise PatchError(errors)
 
     async def scaffold(state: AgentState) -> WorldPatch:
