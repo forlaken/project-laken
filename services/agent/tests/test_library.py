@@ -3,9 +3,9 @@ import time
 from fakes import ScriptedLLM
 from test_art import GUIDE, OPS, make
 
-from laken_agent.art import ArtTurn, StyleGuide
+from laken_agent.art import ArtTurn, StyleGuide, yours
 from laken_agent.world.brief import CreativeBrief
-from laken_agent.world.schema import WorldPatch
+from laken_agent.world.schema import Entity, WorldPatch
 
 
 class Maker:
@@ -68,7 +68,7 @@ def test_finished_looks_join_the_library_and_another_game_reuses_or_changes_them
     client.post(f"/projects/{second}/art/looks/baker/library", json={"asset": asset})
     used = next(o for o in client.get(f"/projects/{second}/art").json()["objects"] if o["id"] == "baker")
     assert used["status"] == "ok" and used["look"]["model"]["provider"] == "library"
-    assert used["look"]["model"]["cost"] == 0
+    assert used["look"]["model"]["cost"] == 0 and used["look"]["description"] == "flour apron, round cheeks"
     played = client.get(f"/projects/{second}/art/play").json()["models"]["baker"]
     assert client.get(played).content.startswith(b"glb:img")
 
@@ -79,4 +79,23 @@ def test_finished_looks_join_the_library_and_another_game_reuses_or_changes_them
 
     other = new_game(client, "pixel art")
     assert client.get(f"/projects/{other}/art/looks/baker/library").json() == []
+    client.__exit__(None, None, None)
+
+
+def test_story_characters_are_found_across_punctuation():
+    brief = CreativeBrief(key_characters=["Tobias: the old ferryman", "Mara, the baker"])
+    assert yours(brief, Entity(id="tobias", zone_id="town", type="npc", name="Tobias"))
+    assert yours(brief, Entity(id="mara", zone_id="town", type="npc", name="Mara."))
+    assert not yours(brief, Entity(id="jo", zone_id="town", type="npc", name="Jo"))
+
+
+def test_an_older_concept_is_not_added_under_a_newer_description():
+    turns = [ArtTurn(look="flour apron", reply="Three."), ArtTurn(look="green hat", reply="Three.")]
+    client, pid, _ = make(ScriptedLLM({StyleGuide: [GUIDE], ArtTurn: turns}), maker=Maker())
+    client.post(f"/projects/{pid}/art/style", json={})
+    client.post(f"/projects/{pid}/art/style", json={"approve": True})
+    first = client.post(f"/projects/{pid}/art/looks/baker/chat", json={"text": "flour apron"}).json()
+    client.post(f"/projects/{pid}/art/looks/baker/chat", json={"text": "green hat"})
+    model_for(client, pid, "baker", first["images"][0])
+    assert len(client.app.state.rt.library.rows) == 0
     client.__exit__(None, None, None)
