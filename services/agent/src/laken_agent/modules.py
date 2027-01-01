@@ -114,7 +114,8 @@ def parts(
                     (
                         "Sells",
                         ", ".join(
-                            f"{world.goods[i.good].name} ({i.price or world.goods[i.good].price})" for i in sells
+                            f"{world.goods[i.good].name} ({world.goods[i.good].price if i.price is None else i.price})"
+                            for i in sells
                         ),
                     ),
                     ("Buys", "the player's goods at half price" if s.buys else "nothing"),
