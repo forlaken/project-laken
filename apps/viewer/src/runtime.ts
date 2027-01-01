@@ -350,6 +350,12 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
     }
     const you = shared.player?.object;
     if (you) solids.push({ id: "player", at: you.position, hx: 0.35, hz: 0.35, angle: 0, height: 1.8, round: true, moves: true });
+    // The hero's model stands in for the player's placeholder, unless the player's body is hidden (first person).
+    const hero = art && you ? Object.values(world.entities).find((e) => e.instance.type === "hero" && art.models[e.instance.id]) : undefined;
+    if (hero && you) {
+      hero.object.visible = you.children.some((c) => c.visible);
+      you.children.forEach((c) => (c.visible = false));
+    }
     sharedState = shared;
     status.started = true;
     let last = performance.now();
@@ -379,6 +385,10 @@ async function run(manifest: Manifest, spec: { modules: ModuleSpec[] } | null, s
       }
       input.endFrame();
       shownPrompt = ui.draw(shared.mode);
+      if (hero && you) {
+        hero.object.position.copy(you.position);
+        hero.object.rotation.y = (shared.player?.yaw ?? 0) + Math.PI; // the player looks down -Z at yaw 0
+      }
       if (animateArt) animateArt(dt);
       else wireframe(scene);
       placeTags(world.tags, camera);
