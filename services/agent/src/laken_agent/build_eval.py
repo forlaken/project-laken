@@ -165,6 +165,7 @@ async def plan_and_build(rt: Runtime, case: dict, out: dict, plan_turns: int) ->
     out["plan_s"] = round(time.monotonic() - started)
     if not (brief and brief.status == "review" and brief.draft):
         return
+    out["build_started"] = True
     building = time.monotonic()
     result = await rt.runner.send(pid, "build it", result.thread_id)
     out["build_s"] = round(time.monotonic() - building)
@@ -183,7 +184,7 @@ async def plan_and_build(rt: Runtime, case: dict, out: dict, plan_turns: int) ->
 
 def summarize(results: list[dict]) -> dict:
     statuses = Counter(r["status"] for r in results)
-    attempted = len(results) - statuses["planning_incomplete"]
+    attempted = sum(bool(r.get("build_started")) for r in results)
     steps: Counter = Counter()
     errors: Counter = Counter()
     repaired = 0
@@ -198,7 +199,7 @@ def summarize(results: list[dict]) -> dict:
     return {
         "cases": len(results),
         "built": statuses["committed"],
-        # Over the cases that reached a build: a plan still missing required items never asks for one.
+        # Over the cases that said "build it": a plan missing required items or a planning crash never does.
         "builds_attempted": attempted,
         "success_rate": round(statuses["committed"] / attempted, 2) if attempted else 0,
         "statuses": dict(statuses),
