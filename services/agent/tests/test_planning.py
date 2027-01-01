@@ -83,6 +83,16 @@ QUESTS = {
                 "steps": [{"kind": "event", "target": "biggest_catch_landed"}],
             },
         },
+        {
+            "op": "SET_DIALOGUE",
+            "dialogue": {
+                "id": "diag_bram",
+                "entity_id": "area_village_bram",
+                "start_node": "hello",
+                "nodes": [{"id": "hello", "speaker": "area_village_bram", "text": "Find my lure."}],
+            },
+        },
+        {"op": "UPDATE_ENTITY", "entity_id": "area_village_bram", "dialogue_graph_id": "diag_bram"},
     ],
 }
 
@@ -304,7 +314,7 @@ async def test_build_request_with_an_incomplete_plan_asks_for_what_is_missing():
 
 async def test_a_build_whose_quests_keep_waiting_on_a_flag_nothing_sets_drops_that_condition():
     gated = {**QUESTS["ops"][2]["quest"], "requires": ["flag_earned_passage"]}
-    locked = {**QUESTS, "ops": [*QUESTS["ops"][:2], {"op": "ADD_QUEST", "quest": gated}]}
+    locked = {**QUESTS, "ops": [*QUESTS["ops"][:2], {"op": "ADD_QUEST", "quest": gated}, *QUESTS["ops"][3:]]}
     llm = ScriptedLLM(
         {
             PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
@@ -412,4 +422,22 @@ async def test_a_build_whose_people_keep_pointing_at_a_missing_dialogue_builds_t
     result = await rt.runner.send(pid, "build it", first.thread_id)
     assert result.outcome["status"] == "committed"
     _, world = await rt.repo.get_state(pid)
-    assert world.entities["area_village_bram"].dialogue_graph_id is None
+    assert world.entities["area_village_bram"].dialogue_graph_id == "diag_bram"  # the quests gave them lines
+
+
+async def test_quests_whose_giver_has_nothing_to_say_are_drafted_again():
+    silent = {**QUESTS, "ops": QUESTS["ops"][:-2]}
+    llm = ScriptedLLM(
+        {
+            PlanTurn: [PlanTurn(**FULL, summarized=True, reply="Plan..."), PlanTurn(ready_to_build=True, reply="!")],
+            WorldDraft: [DRAFT],
+            WorldPatch: [CORE, AREA, silent, QUESTS],
+        }
+    )
+    rt = runtime(llm)
+    pid = await rt.repo.create_project("t")
+    first = await rt.runner.send(pid, "everything")
+    result = await rt.runner.send(pid, "build it", first.thread_id)
+    assert result.outcome["status"] == "committed"
+    _, world = await rt.repo.get_state(pid)
+    assert world.entities["area_village_bram"].dialogue_graph_id == "diag_bram"

@@ -380,7 +380,12 @@ def build_graph(deps: AgentDeps, checkpointer=None):
             wanted = 1 + len(draft.challenges)
             if len(w.quests) < wanted:
                 return [f"{len(w.quests)} quests: add the main quest and one per challenge in the draft ({wanted})"]
-            return []
+            return [
+                f"quest '{q.id}' giver '{q.giver}' has no dialogue to set it up: SET_DIALOGUE one for them and "
+                "UPDATE_ENTITY their dialogue_graph_id to it"
+                for q in w.quests.values()
+                if (giver := w.entities.get(q.giver)) and giver.dialogue_graph_id not in w.dialogues
+            ]
 
         quests, world = await step(state, world, lambda c, e: prompts.scaffold_quests_prompt(c, brief, e), has_quest)
         patches.append(quests)

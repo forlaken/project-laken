@@ -494,7 +494,8 @@ The world below is built from the approved plan and draft; this is the last step
 - The quest items they need (type "item", placed where the quest sends the player), and any other entity a quest
   needs that doesn't exist yet.
 - SET_DIALOGUE replacing each giver's dialogue (same id) so its lines set up and react to its quests, keeping the
-  character's voice; start_when for what they say after. Lines say what to do, not new story.
+  character's voice; start_when for what they say after. Lines say what to do, not new story. A giver with no
+  dialogue yet gets a new one, plus UPDATE_ENTITY setting their dialogue_graph_id to it.
 - summary: one sentence about the quests.
 {PATCH_GUIDELINES}
 ## Approved plan
