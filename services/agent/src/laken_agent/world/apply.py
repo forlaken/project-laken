@@ -62,6 +62,8 @@ def _merge(base: dict, changes: dict) -> dict:
 def _update(coll: dict, key: str, op: BaseModel, kind: str, id_field: str) -> None:
     current = _require(coll, key, kind)
     changes = op.model_dump(exclude={"op", id_field}, exclude_none=True, exclude_unset=True)
+    if "leads_to" in op.model_fields_set and getattr(op, "leads_to") is None:
+        changes["leads_to"] = None  # an explicit null unlinks a travel point
     if "near" in changes.get("placement", {}):
         changes["placement"]["position"] = None  # anchoring near something replaces fixed coordinates
     try:
