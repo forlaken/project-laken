@@ -14,8 +14,8 @@ import { advance, choicesOf, collected, dialogueOf, fresh, goals, type Happening
 import type { Shared, Ui } from "./runtime";
 
 const TALK = 3; // metres
-const NEAR = 2.5;
-const AREA = 12; // reaching a named area counts within this
+export const NEAR = 2.5; // coming this close reaches or picks up an entity
+export const AREA = 12; // reaching a named area counts within this
 const KEEP_MS = 5000; // how often the player's spot is saved while walking
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
