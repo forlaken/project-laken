@@ -210,6 +210,7 @@ class WorldManifest(BaseModel):
     sources: dict[str, str] = {}  # set by the translation stage: unit id -> fingerprint of the data it translated
     translation_problems: list[str] = []  # set by the translation stage: units left on the fixed layout, and why
     game: GameModule | None = None  # set by the game stage when generated games are on
+    live: bool = False  # published right after a world edit, with the last Generate's game and settings
 
 
 class ManifestError(Exception):
@@ -317,10 +318,18 @@ def place_entities(world: WorldState) -> dict[str, Point]:
     return placed
 
 
-def restore_manifest(world: WorldState, project_id: str, version: int, assets: dict[str, str], older: dict | None):
+def restore_manifest(
+    world: WorldState,
+    project_id: str,
+    version: int,
+    assets: dict[str, str],
+    older: dict | None,
+    moved: set[str] = frozenset(),
+):
     """The manifest for a rolled-back world without running Generate: `world` compiled, with the viewer settings
     and game of `older` (the newest finished manifest at or before that version), if any. Units whose data
-    changed since `older` are translated again on the next Generate, as their sources won't match."""
+    changed since `older` are translated again on the next Generate, as their sources won't match. Entities in
+    `moved` take their newly compiled spot instead of their old one."""
     manifest = compile_manifest(project_id, version, world, assets)
     if older is None:
         return manifest
@@ -339,7 +348,7 @@ def restore_manifest(world: WorldState, project_id: str, version: int, assets: d
             ],
             "instances": [
                 i.model_copy(update={"position": placed[i.id].position, "rotation_y": placed[i.id].rotation_y})
-                if i.id in placed and i.zone_id == placed[i.id].zone_id
+                if i.id in placed and i.zone_id == placed[i.id].zone_id and i.id not in moved
                 else i
                 for i in manifest.instances
             ],

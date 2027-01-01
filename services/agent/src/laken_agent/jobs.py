@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from .db import Tables
 from .game import build_game
-from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets
+from .manifest import GameModule, PropSearch, WorldManifest, compile_manifest, match_assets, restore_manifest
 from .quests import check_quests
 from .translation import translate
 from .usage import counting
@@ -56,7 +56,7 @@ class GameVersion(BaseModel):
 
 def _game_version(job: Job, manifest: dict | None) -> GameVersion | None:
     game = (manifest or {}).get("game") or {}
-    if not game.get("modules"):
+    if not game.get("modules") or (manifest or {}).get("live"):  # a live edit isn't a build of the game
         return None
     return GameVersion(
         job_id=job.id,
@@ -102,6 +102,29 @@ class JobStore(Protocol):
 async def current_game(jobs: JobStore, project_id: str) -> GameModule | None:
     manifest = await jobs.last_manifest(project_id)
     return WorldManifest.model_validate(manifest).game if manifest else None
+
+
+async def publish_live(repo: WorldRepo, jobs: JobStore, search: PropSearch, project_id: str) -> Job | None:
+    """Shows a world edit right away: the current world compiled with the last build's game and viewer settings,
+    published as a live build. None while there's no build yet or a Generate is running."""
+    older = await jobs.last_manifest(project_id)
+    latest = await jobs.latest(project_id)
+    if older is None or (latest and latest.status in ACTIVE):
+        return None
+    version, world = await repo.get_state(project_id)
+    if not world.zones:
+        return None
+    before = await repo.get_version(project_id, older["world_version"])
+    moved = {
+        e.id
+        for e in world.entities.values()
+        if (o := before.entities.get(e.id)) is None or o.zone_id != e.zone_id or o.placement != e.placement
+    }
+    while more := {e.id for e in world.entities.values() if e.placement.near in moved} - moved:
+        moved |= more  # what stands near a moved thing moves with it
+    manifest = restore_manifest(world, project_id, version, await match_assets(world, search), older, moved)
+    manifest = await asyncio.to_thread(check_quests, manifest)
+    return await jobs.publish(project_id, version, manifest.model_copy(update={"live": True}).model_dump(mode="json"))
 
 
 def _republished(manifest: dict, world_version: int) -> dict:
@@ -370,6 +393,7 @@ class PgJobStore:
                 game["version"].label("game_version"),
                 game["changes"].label("changes"),
                 game["last_build"]["tokens"].label("tokens"),
+                j.c.manifest["live"].label("live"),
             )
             .where(j.c.project_id == project_id, j.c.status == "done")
             .order_by(j.c.created_at)
@@ -382,7 +406,7 @@ class PgJobStore:
             job = Job(**{f: m[f] for f in Job.model_fields})
             game_data = {"modules": m["modules"], "version": m["game_version"], "changes": m["changes"] or []}
             game_data["last_build"] = {"tokens": m["tokens"] or {}}
-            found.append(_game_version(job, {"game": game_data}))
+            found.append(_game_version(job, {"game": game_data, "live": m["live"]}))
         return [g for g in found if g]
 
     async def current_game(self, project_id: str) -> GameModule | None:

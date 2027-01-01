@@ -125,7 +125,34 @@ def test_parts_list_changes_from_other_chats_and_can_be_removed():
         assert found["entity-jo"]["activity"][-1] == {"version": 2, "from": "entity-dock", "summary": "Jo waves"}
         assert found["entity-dock"]["activity"] == [{"version": 1, "from": "abc123", "summary": "seed"}]
         assert found["game"]["group"] == "game" and found["dialogue-hi"]["of"] == "entity-jo"
-        assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "entity-dock"}).json() == {"version": 3}
+        assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "entity-dock"}).json() == {"version": 3, "live": False}
         assert {p["topic"] for p in client.get(f"/projects/{pid}/parts").json()} == {"game"}
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "game"}).status_code == 400
         assert client.get("/projects").json()[0]["status"] == "not generated"
+
+
+def test_a_world_edit_after_a_build_is_published_live_with_that_build():
+    from laken_agent.jobs import publish_live
+    from laken_agent.manifest import compile_manifest
+    from laken_agent.world.schema import WorldPatch
+
+    with make_client() as client:
+        pid = client.post("/projects", json={"name": "demo", "skip_planning": True}).json()["project_id"]
+        client.post(f"/projects/{pid}/chat", json={"message": "make a cove"})
+        rt = client.app.state.rt
+        add = lambda eid, kind: {"op": "ADD_ENTITY", "entity": {"id": eid, "zone_id": "cove", "type": kind, "name": eid}}
+        commit = lambda *ops: client.portal.call(rt.repo.commit_patch, pid, WorldPatch(summary="x", ops=list(ops)))
+        assert client.portal.call(publish_live, rt.repo, rt.jobs, rt.memory.search_props, pid) is None  # no build yet
+        commit(add("well", "landmark"))
+        _, world = client.portal.call(rt.repo.get_state, pid)
+        built = compile_manifest(pid, 2, world, {}).model_dump(mode="json")
+        built["instances"] = [i | {"position": [9.0, 0.0, 9.0]} for i in built["instances"]]  # as translated
+        built["game"] = {"contract": 3, "version": 4, "modules": [{"name": "core", "code": "x"}]}
+        client.portal.call(rt.jobs.publish, pid, 2, built)
+        commit(add("fence", "prop"))
+        job = client.portal.call(publish_live, rt.repo, rt.jobs, rt.memory.search_props, pid)
+        live = client.get(f"/projects/{pid}/jobs/{job.id}/manifest").json()
+        spots = {i["id"]: i["position"] for i in live["instances"]}
+        assert live["live"] and live["world_version"] == 3 and live["game"]["version"] == 4
+        assert spots["well"] == [9.0, 0.0, 9.0] and "fence" in spots and spots["fence"] != [9.0, 0.0, 9.0]
+        assert [(g["world_version"], g["version"]) for g in client.get(f"/projects/{pid}/games").json()] == [(2, 4)]
