@@ -233,11 +233,15 @@ def test_a_quest_added_in_another_chat_shows_in_its_giver_chat():
     quest = {"summary": "Jo asks for the lure", "source": "abc123~x1", "ops": [{"op": "ADD_QUEST", "quest": find}]}
     states = [WorldState()]
     history = [WorldVersion(version=0, summary="new", patch=None, created_at=datetime.now(UTC))]
-    for i, raw in enumerate((seed, quest), 1):
+    moved = {"op": "UPDATE_ENTITY", "entity_id": "lure", "placement": {"position": [12, 0, -40]}}
+    move = {"summary": "Move the lure", "source": "abc123", "ops": [moved]}
+    for i, raw in enumerate((seed, quest, move), 1):
         patch = WorldPatch.model_validate(raw)
         states.append(apply_patch(states[-1], patch))
         history.append(WorldVersion(version=i, summary=raw["summary"], patch=raw, created_at=datetime.now(UTC)))
-    jo = part_changes(history, states)["entity-jo"][-1]
+    found = part_changes(history, states)
+    assert found["entity-lure"][-1]["lines"] == ["Placed at: x 12, z -40"]
+    jo = found["entity-jo"][-1]
     assert jo["version"] == 2 and jo["from"] == "abc123" and jo["summary"] == "Jo asks for the lure"
     assert "In “Find the lure”: Gives this quest: the player gets it by talking to them" in jo["lines"]
     assert "Says (quest offer): Find the lure" in jo["lines"]

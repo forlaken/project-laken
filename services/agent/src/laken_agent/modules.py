@@ -263,13 +263,28 @@ def _diff(old: dict[str, str] | None, new: dict[str, str] | None) -> list[str]:
     return lines
 
 
+def _details(world: WorldState) -> dict[str, dict[str, str]]:
+    """What a part's page doesn't spell out but a change can touch: fixed coordinates, each dialogue line, and the
+    requests asked for a mechanic or the game."""
+    out: dict[str, dict[str, str]] = {}
+    for e in world.entities.values():
+        if at := e.placement.position:
+            out[f"entity-{e.id}"] = {"Placed at": f"x {at[0]:.0f}, z {at[2]:.0f}"}
+    for d in world.dialogues.values():
+        out[f"dialogue-{d.id}"] = {f"Line {n.id}": f"{n.speaker}: {n.text}" for n in d.nodes}
+    for q in world.requests:
+        out.setdefault(request_topic(q.module), {})[f"Asked “{_short(q.text, 60)}”"] = q.kind or "waiting to be sorted"
+    return out
+
+
 def part_changes(history: list[WorldVersion], states: list[WorldState]) -> dict[str, list[dict]]:
     """Each part's changes made from other chats, oldest first: the version, the chat it was asked in (None for a
     rollback), its summary, when, and what changed in that part in plain lines. `states` is each version's world."""
     out: dict[str, list[dict]] = {}
     before: dict[str, dict[str, str]] = {}
     for v, world in zip(history, states, strict=True):
-        now = {p["topic"]: _view(p) for p in parts(world, GameModule(), [], None)}
+        extra = _details(world)
+        now = {p["topic"]: _view(p) | extra.get(p["topic"], {}) for p in parts(world, GameModule(), [], None)}
         source = ((v.patch or {}).get("source") or "").split("~")[0] or None
         for t in dict.fromkeys([*before, *now]) if v.version else ():
             lines = _diff(before.get(t), now.get(t))
