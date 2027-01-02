@@ -231,7 +231,7 @@ function chatName(id) {
   return p ? p.name : baseOf(id).split("-").slice(1).join("-") + " (removed)";
 }
 function chatLink(id) {
-  const a = el("span", "link", chatName(id));
+  const a = el("span", id === "ui" ? "" : "link", chatName(id));
   if (id !== "ui") a.onclick = () => openChat(isPart(id) ? id : null, isPart(id) ? undefined : id);
   return a;
 }
