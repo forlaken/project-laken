@@ -156,6 +156,8 @@ def test_parts_list_changes_from_other_chats_and_can_be_removed():
         assert found["entity-jo"]["sub"] == "walks dock → jo"
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "routine-jo"}).status_code == 400
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "shop-bait"}).json()["version"] == 4
+        gone = client.get(f"/projects/{pid}/parts/shop-bait/changes").json()
+        assert [(a["version"], a["lines"]) for a in gone] == [(3, ["Added"]), (4, ["Removed"])]
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "good-worm"}).json()["version"] == 5
         assert client.post(f"/projects/{pid}/parts/remove", json={"topic": "entity-dock"}).json() == {
             "version": 6,

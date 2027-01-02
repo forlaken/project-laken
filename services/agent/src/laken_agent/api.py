@@ -287,6 +287,12 @@ def create_app(
         history = await r.repo.history(project_id)
         return parts(world, game, history, generated, positions, await changes_of(r, project_id, history))
 
+    @app.get("/projects/{project_id}/parts/{topic}/changes")
+    async def part_changes_of(project_id: Project, topic: str, request: Request) -> list[dict]:
+        """A part's changes from other chats, also once it's removed (its removal is the last one)."""
+        r = rt(request)
+        return (await changes_of(r, project_id, await r.repo.history(project_id))).get(topic, [])
+
     # versions are only ever appended, so each game's replayed worlds and changes stay valid as it grows
     worlds: dict[str, list[WorldState]] = {}
     changes: dict[str, tuple[int, dict]] = {}
