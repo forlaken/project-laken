@@ -141,14 +141,6 @@ def _apply_op(state: WorldState, op) -> None:
             raise PatchError([f"unsupported op {op!r}"])
 
 
-def replay(state: WorldState, patch: WorldPatch) -> WorldState:
-    """A saved patch applied again, without the checks it passed when it was saved."""
-    new = state.model_copy(deep=True)
-    for op in patch.ops:
-        _apply_op(new, op)
-    return new
-
-
 def obtainable(state: WorldState) -> set[str]:
     """Goods the player can come to own: sold somewhere or given by a quest."""
     return {i.good for s in state.shops.values() for i in s.stock} | {

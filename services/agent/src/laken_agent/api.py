@@ -9,7 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 from starlette.middleware.sessions import SessionMiddleware
 
 from .art_api import add_art_routes
@@ -22,7 +22,7 @@ from .manifest import GameModule, match_assets, restore_manifest
 from .modules import part_changes, parts
 from .runtime import Runtime, build_pg_runtime
 from .usage import counting
-from .world.apply import PatchError, replay
+from .world.apply import PatchError
 from .world.brief import CreativeBrief
 from .world.index import storyboard
 from .world.repo import ChatInfo, ProjectNotFound, VersionNotFound, WorldVersion
@@ -295,13 +295,8 @@ def create_app(
         if changes.get(project_id, (None,))[0] == len(history):
             return changes[project_id][1]
         done = worlds.get(project_id, [])[: len(history)]
-        for v in history[len(done) :]:
-            try:  # replaying a patch is fast; a rollback (no patch) or an old patch that no longer fits is read back
-                if not (v.patch and done):
-                    raise PatchError(["no patch to replay"])
-                done.append(replay(done[-1], WorldPatch.model_validate(v.patch)))
-            except (PatchError, ValidationError):
-                done.append(await r.repo.get_version(project_id, v.version))
+        for v in history[len(done) :]:  # each saved world is read once, then kept
+            done.append(await r.repo.get_version(project_id, v.version))
         worlds[project_id] = done
         found = await run_in_threadpool(part_changes, history, done)
         changes[project_id] = (len(history), found)
